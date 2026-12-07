@@ -47,7 +47,7 @@ export async function sendVerificationEmail(email: string, code: string) {
   console.log(code)
   try {
     await resend.emails.send({
-      from: process.env.FROM_EMAIL || 'no-reply@lunadrone.com',
+      from: process.env.FROM_EMAIL || 'no-reply@lunadynamic.com',
       to: email,
       subject: 'Verify Your Email Address',
       html: `
@@ -71,7 +71,7 @@ export async function sendVerificationEmail(email: string, code: string) {
 export async function sendPasswordResetEmail(email: string, code: string) {
   try {
     await resend.emails.send({
-      from: process.env.FROM_EMAIL || 'no-reply@lunadrone.com',
+      from: process.env.FROM_EMAIL || 'no-reply@lunadynamic.com',
       to: email,
       subject: 'Password Reset Request',
       html: `
@@ -95,7 +95,7 @@ export async function sendPasswordResetEmail(email: string, code: string) {
 export async function sendConfirmationStartupEmail({email, token, name}:{email:string, token: string, name:string}) {
   const confirmationUrl = `${getEnvironmentVariable('APP_ORIGIN')}/email/verify?token=${token}`;
   const { data, error } = await resend.emails.send({
-    from: "LunaDrone <verification@lunadrone.com>",
+    from: "lunadynamic <verification@lunadynamic.com>",
     to: [email],
     subject: "Confirm your Email",
     react: EmailVerificationTemplate({  confirmationUrl, username: name, }),
@@ -134,7 +134,7 @@ export async function NOtifyAdminuser({
 
   try {
     const { data, error } = await resend.emails.send({
-      from: "LunaDrone <newtasks@lunadrone.com>",
+      from: "lunadynamic <newtasks@lunadynamic.com>",
       to: [email],
       subject: "New Task Assigned - Luna",
       react: NotifyTaskAssigned({  
@@ -225,7 +225,7 @@ export function getEmailContentPreview(htmlContent: string, maxLength: number = 
 export async function SendPWDResetEmail({token, email, name}:{token:string, email:string, name:string}){
   const confirmationUrl = `${getEnvironmentVariable('APP_ORIGIN')}/auth/reset-password?token=${token}`;
   const { data, error } = await resend.emails.send({
-    from: "LunaDrone <reset-password@lunadrone.com>",
+    from: "lunadynamic <reset-password@lunadynamic.com>",
     to: [email],
     subject: "Reset Your password",
     react: ResetPasswordEmailTemplate({  resetUrl:confirmationUrl, username: name, }),
@@ -243,7 +243,7 @@ export async function SendPWDResetEmail({token, email, name}:{token:string, emai
 export async function sendPasswordChangedEmail({ email, name}:{ email:string, name:string}){
 
   const { data, error } = await resend.emails.send({
-    from: "LunaDrone <reset-password@lunadrone.com>",
+    from: "lunadynamic <reset-password@lunadynamic.com>",
     to: [email],
     subject: "Password Changed Successfully",
     react: PasswordResetSuccessTemplate({   username: name, }),
