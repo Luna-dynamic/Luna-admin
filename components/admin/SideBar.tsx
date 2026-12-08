@@ -85,13 +85,13 @@ const Sidebar: React.FC<SidebarProps> = ({
       description: "System activity and audit trail",
       href: "/logs",
     },
-    {
-      id: "tasks",
-      label: "Tasks",
-      icon: LucideWorkflow,
-      description: "Assigned tasks",
-      href: "/tasks",
-    },
+    // {
+    //   id: "tasks",
+    //   label: "Tasks",
+    //   icon: LucideWorkflow,
+    //   description: "Assigned tasks",
+    //   href: "/tasks",
+    // },
   ];
 
   const profileMenuItems = [
