@@ -55,13 +55,13 @@ const Sidebar: React.FC<SidebarProps> = ({
       description: "Manage partnerships",
       href: "/partners",
     },
-    {
-      id: "subscribers",
-      label: "Subscribers",
-      icon: Mail,
-      description: "Email list management",
-      href: "/subscribers",
-    },
+    // {
+    //   id: "subscribers",
+    //   label: "Subscribers",
+    //   icon: Mail,
+    //   description: "Email list management",
+    //   href: "/subscribers",
+    // },
     {
       id: "users",
       label: "Users",
@@ -99,13 +99,13 @@ const Sidebar: React.FC<SidebarProps> = ({
       description: "Manage partnerships",
       href: "/partners",
     },
-    {
-      id: "subscribers",
-      label: "Subscribers",
-      icon: Mail,
-      description: "Email list management",
-      href: "/subscribers",
-    },
+    // {
+    //   id: "subscribers",
+    //   label: "Subscribers",
+    //   icon: Mail,
+    //   description: "Email list management",
+    //   href: "/subscribers",
+    // },
     {
       id: "users",
       label: "Users",
