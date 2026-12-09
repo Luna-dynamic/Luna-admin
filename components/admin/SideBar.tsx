@@ -69,6 +69,14 @@ const Sidebar: React.FC<SidebarProps> = ({
       description: "User management",
       href: "/users",
     },
+
+    {
+      id: "tasks",
+      label: "Tasks",
+      icon: LucideWorkflow,
+      description: "Task management",
+      href: "/tasks",
+    },
     // ADDED: Expenditure navigation item
     {
       id: "expenditure",
