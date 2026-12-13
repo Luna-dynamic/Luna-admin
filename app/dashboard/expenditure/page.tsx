@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { Plus, Download, Filter, BarChart3, TrendingUp, TrendingDown, CheckCircle, Settings, Wallet } from "lucide-react";
+import { Plus, Download, Filter, BarChart3, TrendingUp, TrendingDown, CheckCircle, Settings, Wallet, FileText } from "lucide-react";
 import { FinancialRecord, FinancialSummary,  } from "@/types/expenditure";
 import { Expense, ExpenseFilters } from "@/types/expenditure";
 import ExpenseTable from "@/components/expenditure/ExpenseTable";
@@ -196,6 +196,14 @@ export default function ExpenditureDashboard() {
         >
           <Settings size={18} />
           Manage Expenses
+        </Link>
+
+        <Link
+          href="/dashboard/expenditure/invoices"
+          className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-yellow-400 to-orange-500 text-white rounded-lg hover:from-yellow-500 hover:to-orange-600 transition-all"
+        >
+          <FileText size={18} />
+          Generate Invoice
         </Link>
       </div>
 
