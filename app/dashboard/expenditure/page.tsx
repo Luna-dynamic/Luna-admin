@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { Plus, Download, Filter, BarChart3, TrendingUp, TrendingDown, CheckCircle, Settings, Wallet } from "lucide-react";
+import { Plus, Download, Filter, BarChart3, TrendingUp, TrendingDown, CheckCircle, Settings, Wallet, FileText, Receipt } from "lucide-react";
 import { FinancialRecord, FinancialSummary,  } from "@/types/expenditure";
 import { Expense, ExpenseFilters } from "@/types/expenditure";
 import ExpenseTable from "@/components/expenditure/ExpenseTable";
@@ -132,7 +132,7 @@ export default function ExpenditureDashboard() {
         );
       default:
         return (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Link 
               href="/dashboard/expenditure/income/create"
               className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-green-500 to-green-600 text-white rounded-lg hover:from-green-600 hover:to-green-700 transition-all"
@@ -163,12 +163,12 @@ export default function ExpenditureDashboard() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+      <div className="flex flex-col xl:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-3xl font-bold text-gray-900">Financial Management</h1>
           <p className="text-gray-600 mt-1">Track income and expenditures</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <ExportDropdown
             records={records}
             filteredRecords={filteredRecords}
@@ -176,6 +176,20 @@ export default function ExpenditureDashboard() {
             activeTab={activeTab}
             filters={filters}
           />
+          <Link
+            href="/dashboard/expenditure/invoices"
+            className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-yellow-400 to-orange-500 text-white rounded-lg hover:from-yellow-500 hover:to-orange-600 transition-all"
+          >
+            <FileText size={18} />
+            Generate Invoice
+          </Link>
+          <Link
+            href="/dashboard/expenditure/claims"
+            className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-blue-500 to-blue-600 text-white rounded-lg hover:from-blue-600 hover:to-blue-700 transition-all"
+          >
+            <Receipt size={18} />
+            Expense Claim
+          </Link>
           {getActionButton()}
         </div>
       </div>
@@ -303,7 +317,7 @@ export default function ExpenditureDashboard() {
 
               <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
                 <h4 className="font-medium text-yellow-900 mb-2">Quick Actions</h4>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <Link
                     href="/dashboard/expenditure/approval"
                     className="px-4 py-2 bg-yellow-100 hover:bg-yellow-200 text-yellow-800 rounded-lg transition-colors"

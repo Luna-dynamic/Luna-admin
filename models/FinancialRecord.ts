@@ -2,7 +2,7 @@
 import mongoose, { Schema, Document, Query } from 'mongoose';
 import { Types } from 'mongoose';
 
-export interface IFinancialRecord extends Document {
+export interface IFinancialRecord extends Document<string> {
   _id: string;
   title: string;
   description: string;
