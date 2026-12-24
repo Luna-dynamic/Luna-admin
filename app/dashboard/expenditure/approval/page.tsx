@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import RecordAudit from "@/components/expenditure/RecordAudit";
 import React, { useState, useEffect } from "react";
 import { CheckCircle, XCircle, Clock, Check, X, TrendingUp, TrendingDown } from "lucide-react";
 import { FinancialRecord } from "@/types/expenditure";
@@ -260,6 +261,7 @@ export default function ApprovalPage() {
                       <td className="px-4 py-3">
                         <div>
                           <Link href={"/dashboard/expenditure/" + (record.type === "income" ? "income" : "expenses") + "/" + record._id} className="font-medium text-orange-700 hover:underline">{record.title}</Link>
+                          <RecordAudit record={record}/>
                           <div className="text-sm text-gray-600 truncate max-w-xs">
                             {record.description}
                           </div>

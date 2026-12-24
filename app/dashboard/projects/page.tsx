@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { Plus, Search, Users, CalendarDays, FolderKanban, CircleCheck, Clock3, Activity, ArrowUpRight } from "lucide-react";
 import { statuses, type Project, type Member } from "@/lib/projects";
-import { Badge, Progress, ProjectForm, TaskForm, request, field, panel, dates, mainButton, plainButton } from "@/components/projects/ProjectForms";
+import { Badge, Progress, ProjectAvatar, ProjectForm, TaskForm, request, field, panel, dates, mainButton, plainButton } from "@/components/projects/ProjectForms";
 
 export default function ProjectsPage() {
   const [data, setData] = useState<{ projects: Project[]; people: Member[]; admin: boolean }>();
@@ -56,7 +56,7 @@ export default function ProjectsPage() {
           <option value="">All categories</option>{[...new Set(projects.map(p => p.category).filter(Boolean))].sort().map(c => <option key={c}>{c}</option>)}
         </select>
         <select className={field} aria-label="Sort projects" value={sort} onChange={e => setSort(e.target.value)}>
-          <option value="updated">Last updated</option><option value="name">Name A?Z</option>
+          <option value="updated">Last updated</option><option value="name">Name A-Z</option>
           <option value="progress">Highest progress</option><option value="end">Completion date</option>
         </select>
       </section>
@@ -65,14 +65,17 @@ export default function ProjectsPage() {
         {filtered.map(p => <Link key={p.id} href={"/dashboard/projects/" + p.id}
           className={panel + " flex flex-col gap-4 hover:shadow-md hover:border-orange-300 transition-all"}>
           <div className="flex items-start justify-between gap-3"><span className="text-xs uppercase text-slate-500 font-medium">{p.category || "Uncategorized"}</span><Badge status={p.status}/></div>
-          <div className="flex-1">
+          <div className="flex items-start gap-3 flex-1">
+            <ProjectAvatar project={p}/>
+            <div className="min-w-0 flex-1">
             <h2 className="font-semibold text-xl flex justify-between gap-2"><span className="break-words min-w-0">{p.name}</span><ArrowUpRight size={18} className="shrink-0 text-slate-400"/></h2>
             <p className="text-sm text-slate-600 line-clamp-2 mt-2">{p.description}</p>
+            </div>
           </div>
           <div className="flex flex-wrap gap-3 justify-between text-sm"><span>{owner(p)}</span><span className="flex gap-1 items-center"><Users size={16}/>{p.members.length} members</span></div>
           <Progress value={p.progress}/>
           <div className="border-t border-slate-100 pt-3 text-sm text-slate-600 space-y-2">
-            <p className="flex gap-2 items-center"><CalendarDays size={15}/>{dates(p.start)} ? {dates(p.end)}</p>
+            <p className="flex gap-2 items-center"><CalendarDays size={15}/>{dates(p.start)} to {dates(p.end)}</p>
             <p className="text-xs text-slate-500">Updated {dates(p.updatedAt)}</p>
           </div>
         </Link>)}

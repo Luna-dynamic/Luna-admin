@@ -15,6 +15,29 @@ const colors = {
   Active: "bg-emerald-50 text-emerald-700", "On Hold": "bg-amber-50 text-amber-800",
   Completed: "bg-indigo-50 text-indigo-700", Archived: "bg-slate-200 text-slate-700",
 };
+export function ProjectAvatar({ project }: { project: Pick<Project, "name" | "avatar"> }) {
+  return project.avatar
+    ? <img className="h-14 w-14 rounded-xl object-cover shrink-0" src={project.avatar} alt="" />
+    : <span className="h-14 w-14 shrink-0 flex items-center justify-center rounded-xl bg-orange-50 text-orange-700 font-bold text-xl">{project.name.trim().slice(0, 1).toUpperCase() || "P"}</span>;
+}
+
+async function thumbnail(file: File) {
+  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 8 * 1024 * 1024) {
+    throw new Error("Choose a JPEG, PNG or WebP image up to 8 MB.");
+  }
+  const image = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 192;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, 192, 192);
+    const size = Math.min(image.width, image.height);
+    context.drawImage(image, (image.width - size) / 2, (image.height - size) / 2, size, size, 0, 0, 192, 192);
+    return canvas.toDataURL("image/jpeg", 0.85);
+  } finally { image.close(); }
+}
+
 export function Badge({ status }: { status: Project["status"] }) {
   return <span className={"inline-flex rounded-full font-medium px-3 py-1 text-xs whitespace-nowrap " + colors[status]}>{status}</span>;
 }
@@ -56,13 +79,14 @@ export function ProjectForm({ people, close, saved, project, admin }: Props & { 
     milestones: [], status: "Draft", progress: 0,
   });
   const [search, setSearch] = useState("");
+  const [processing, setProcessing] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const change = (patch: Partial<Project>) => set({ ...value, ...patch });
   const milestones = value.milestones ?? [];
   const members = value.members ?? [];
   async function submit(status: Project["status"]) {
-    if (busy) return;
+    if (busy || processing) return;
     setBusy(true);
     try {
       const result = await request("", { ...value, status });
@@ -72,6 +96,27 @@ export function ProjectForm({ people, close, saved, project, admin }: Props & { 
   }
   return <Drawer title={project ? "Edit project" : "Create new project"} close={close}>
     <form className="space-y-4 text-sm" onSubmit={e => { e.preventDefault(); void submit(value.status!); }}>
+      <div className="flex items-center gap-4">
+        <ProjectAvatar project={{ name: value.name || "", avatar: value.avatar }}/>
+        <div className="min-w-0">
+          <label className="font-medium">Project image
+            <input className="block w-full mt-1 text-xs" type="file" accept="image/png,image/jpeg,image/webp" disabled={processing}
+              onChange={async event => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (!file) return;
+                setProcessing(true);
+                setError("");
+                try {
+                  const avatar = await thumbnail(file);
+                  set(previous => ({ ...previous, avatar }));
+                } catch { setError("Choose a valid JPEG, PNG or WebP image up to 8 MB."); }
+                finally { setProcessing(false); }
+              }}/>
+          </label>
+          {value.avatar && <button type="button" className="text-red-700 mt-1 text-xs" disabled={processing} onClick={() => change({ avatar: "" })}>Remove image</button>}
+        </div>
+      </div>
       <label className="block font-medium">Project name<input className={field} maxLength={150} required value={value.name} onChange={e => change({ name: e.target.value })}/></label>
       <label className="block font-medium">Description<textarea className={field} rows={3} maxLength={4000} value={value.description} onChange={e => change({ description: e.target.value })}/></label>
       <div className="grid sm:grid-cols-2 gap-4">
@@ -111,8 +156,8 @@ export function ProjectForm({ people, close, saved, project, admin }: Props & { 
       {!milestones.length && <label>Progress (%)<input className={field} type="number" min="0" max="100" value={value.progress} onChange={e => change({ progress: Number(e.target.value) })}/></label>}
       {error && <p role="alert" className="text-red-700">{error}</p>}
       <div className="flex gap-3 flex-wrap pt-3">
-        {!project && <button type="button" className={plainButton} disabled={busy} onClick={() => submit("Draft")}>Save draft</button>}
-        <button disabled={busy} className={mainButton}>{busy ? "Saving..." : project ? "Save changes" : "Create project"}</button>
+        {!project && <button type="button" className={plainButton} disabled={busy || processing} onClick={() => submit("Draft")}>Save draft</button>}
+        <button disabled={busy || processing} className={mainButton}>{busy ? "Saving..." : project ? "Save changes" : "Create project"}</button>
       </div>
     </form>
   </Drawer>;

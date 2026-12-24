@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
+import RecordAudit from "@/components/expenditure/RecordAudit";
 import DocumentGenerator from "../../DocumentGenerator";
 import AssignRecord from "@/components/expenditure/AssignRecord";
 import { useAuth } from "@/context/AuthContext";
@@ -79,7 +80,11 @@ export default function ExpenseDetailPage() {
     }).format(new Date(date));
   };
 
-  if (record?.generatorId) return <DocumentGenerator kind={record.type === "income" ? "invoice" : "claim"} id={record.generatorId} recordId={record._id}/>;
+  if (record?.generatorId) return <div className="space-y-4">
+    <RecordAudit record={record}/>
+    {record.project && <Link href={"/dashboard/projects/" + record.project + "?tab=Expenditure"} className="text-orange-700">Back to project expenditure</Link>}
+    <DocumentGenerator kind={record.type === "income" ? "invoice" : "claim"} id={record.generatorId} recordId={record._id}/>
+  </div>;
 
   if (isLoading) {
     return (
@@ -146,6 +151,8 @@ export default function ExpenseDetailPage() {
           </button>
         </div>}
       </div>
+      {record.project && <Link href={"/dashboard/projects/" + record.project + "?tab=Expenditure"} className="text-orange-700">Back to project expenditure</Link>}
+      <RecordAudit record={record}/>
       {user?.fullAdmin && <AssignRecord id={record._id} status={record.status} />}
 
       {/* Header */}

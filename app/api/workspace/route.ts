@@ -1,3 +1,4 @@
+import { actorName } from "@/lib/financialAudit";
 import Project from "@/models/Project";
 import { isAdministrator } from "@/lib/projects";
 import { NextRequest, NextResponse } from "next/server";
@@ -71,7 +72,7 @@ const action = z.discriminatedUnion("action", [
 async function createDraft(user: IUser, fields: { title: string; description: string; amount: number }, type: string, project: string) {
   const record = new FinancialRecord({
     ...fields, type, project, category: type === "income" ? "Invoice" : "Expense claim",
-    currency: "KES", status: "draft", date: new Date(), submittedBy: user._id,
+    currency: "KES", status: "draft", date: new Date(), submittedBy: user._id, creatorName: actorName(user),
   });
   record.documentNumber = await allocateNumber(type === "income" ? "invoice" : "claim",
     String(record._id), record.date.toISOString().slice(0, 10), String(user._id));
@@ -188,7 +189,7 @@ async function change(request: Request) {
     const result = await FinancialRecord.updateOne({
       ...financeScope(team, user), _id: data.id, status: "pending", submittedBy: { $ne: user._id },
       type: "expenditure", currency: "KES", amount: { $lte: team.approvalLimit },
-    }, { $set: { status: "approved", approvedBy: user._id, dateApproved: new Date() } });
+    }, { $set: { status: "approved", approvedBy: user._id, dateApproved: new Date(), reviewerName: actorName(user), reviewedAt: new Date() } });
     if (!result.modifiedCount) return deny("Check the approval limit, record status and submitter.");
   }
   return NextResponse.json({ message: "Saved." });

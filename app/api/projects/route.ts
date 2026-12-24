@@ -12,6 +12,7 @@ type Request = NextRequest & { user: IUser };
 const id = z.string().regex(/^[a-f0-9]{24}$/i);
 const date = z.union([z.string().date(), z.literal("")]);
 const schema = z.object({
+  avatar: z.union([z.literal(""), z.string().max(100000).regex(/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/=]+$/)]).optional(),
   name: z.string().trim().min(1).max(150), description: z.string().trim().max(4000),
   category: z.string().trim().max(100), owner: id, members: z.array(id).max(1000),
   start: date, end: date, objectives: z.string().trim().max(5000),
@@ -87,6 +88,7 @@ async function save(request: Request) {
   if (removed.length && await Task.exists({ pathwayId: id, "assignedTo.userId": { $in: removed },
     status: { $in: ["pending", "in_progress"] } })) return fail("Reassign or complete open tasks before removing members.");
   const changes = [];
+  if (fields.avatar !== undefined && fields.avatar !== existing.avatar) changes.push(fields.avatar ? "Updated project image" : "Removed project image");
   if (fields.status !== existing.status) changes.push("Status changed to " + fields.status);
   if (fields.progress !== existing.progress) changes.push("Progress updated to " + fields.progress + "%");
   if (added.length || removed.length) changes.push("Updated members");

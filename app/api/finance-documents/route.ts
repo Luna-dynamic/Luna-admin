@@ -1,3 +1,4 @@
+import { financialProject, actorName } from "@/lib/financialAudit";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
@@ -32,6 +33,9 @@ async function read(request: Request) {
   if (kind !== "invoice" && kind !== "claim") return fail("Invalid document.");
   const query = { category: kind === "invoice" ? "Invoice" : "Expense claim",
     generatorId: { $exists: true }, ...(!isAdministrator(user.role) && { submittedBy: user._id }) };
+  const project = request.nextUrl.searchParams.get("project");
+  if (project && !await financialProject(user, project)) return fail("Project unavailable.", 403);
+  if (project) Object.assign(query, { project });
   if (key) {
     if (!id.safeParse(key).success) return fail("Invalid document.");
     const record = await FinancialRecord.findOne({ ...query, generatorId: key }).select("+document");
@@ -39,13 +43,15 @@ async function read(request: Request) {
     return NextResponse.json({ document: { ...record.document, status: record.status,
       locked: String(record.submittedBy) !== String(user._id) || !["draft", "rejected"].includes(record.status) } });
   }
-  const rows = await FinancialRecord.find(query).select("title date amount status generatorId currency documentNumber submittedBy")
-    .sort({ updatedAt: -1 }).populate("submittedBy", "name pfNumber").lean();
+  const rows = await FinancialRecord.find(query).select("title date amount status generatorId currency documentNumber submittedBy creatorName createdAt reviewerName reviewedAt dateApproved approvedBy project")
+    .sort({ updatedAt: -1 }).populate("submittedBy", "name pfNumber").populate("approvedBy", "name pfNumber").lean();
   return NextResponse.json({ profile: profile(user), superAdmin: user.role === "super_admin",
     history: rows.map((r: any) => ({
       id: r.generatorId, number: r.documentNumber, date: r.date.toISOString().slice(0, 10),
       currency: r.currency, total: r.amount, status: r.status, customer: { name: r.title },
-      emp: { name: r.submittedBy?.name || r.title }, project: "", locked: String(r.submittedBy?._id) !== String(user._id),
+      creatorName: r.creatorName || r.submittedBy?.name, createdAt: r.createdAt,
+      reviewerName: r.reviewerName || r.approvedBy?.name, reviewedAt: r.reviewedAt || r.dateApproved,
+      emp: { name: r.submittedBy?.name || r.title }, project: r.project || "", locked: String(r.submittedBy?._id) !== String(user._id),
     })),
   });
 }
@@ -80,6 +86,9 @@ async function save(request: Request) {
   if (!Number.isFinite(total) || total < 0 || total > 1e12) return fail("Check the document total.");
   await connectDB();
   const current = await FinancialRecord.findOne({ generatorId: doc.id });
+  const project = body.project || current?.project;
+  if (current && body.project && body.project !== current.project) return fail("This document belongs to a different project.", 403);
+  if (project && !await financialProject(user, project, true)) return fail("Choose an open project you can access.", 403);
   if (current && (String(current.submittedBy) !== String(user._id) || current.category !== (invoice ? "Invoice" : "Expense claim") ||
       !["draft", "rejected"].includes(current.status))) return fail("This document is locked.", 403);
   const status = doc.status === "pending" && (invoice || doc.sigs.claimant) ? "pending" : "draft";
@@ -99,7 +108,7 @@ async function save(request: Request) {
       { $set: fields }, { runValidators: true });
     if (!result.modifiedCount) return fail("The document changed. Open it again.", 409);
   } else {
-    await FinancialRecord.create({ ...fields, generatorId: doc.id, submittedBy: user._id });
+    await FinancialRecord.create({ ...fields, project, generatorId: doc.id, submittedBy: user._id, creatorName: actorName(user) });
   }
   return NextResponse.json({ document: doc });
 }

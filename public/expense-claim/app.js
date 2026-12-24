@@ -772,7 +772,7 @@
     const list = index.filter((h) => !q || [h.number, h.emp?.name, h.project, STATUS[h.status]].some((s) => lc(s).includes(q)));
     $("#history-body").innerHTML = list.length ? list.map((h) => `
       <tr data-id="${esc(h.id)}">
-        <td>${esc(h.number)}</td><td>${esc(fmtShort(h.date))}</td><td>${esc(h.emp?.name)}</td>
+        <td>${esc(h.number)}<br><small>${esc(financeAudit(h))}</small></td><td>${esc(fmtShort(h.date))}</td><td>${esc(h.emp?.name)}</td>
         <td><span class="chip ${esc(h.status)}">${esc(STATUS[h.status] || "Draft")}</span></td>
         <td class="num">${esc(money(h.total, h.currency))}</td>
         <td><button data-h="open">Open</button> <button data-h="copy" title="New claim with the same claimant and expenses (without receipts)">Duplicate</button></td>

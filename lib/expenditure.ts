@@ -645,6 +645,7 @@ export const uploadFiles = async (files: File[]): Promise<any[]> => {
 
 
 export interface GetRecordsOptions {
+  project?: string;
   type?: 'income' | 'expenditure';
   category?: string;
   startDate?: string;
@@ -663,16 +664,6 @@ export interface FinancialSummary {
   expenditureCount: number;
 }
 
-
-export interface GetRecordsOptions {
-  type?: 'income' | 'expenditure';
-  category?: string;
-  startDate?: string;
-  endDate?: string;
-  page?: number;
-  limit?: number;
-  status?:string;
-}
 
 export interface FinancialSummary {
   totalIncome: number;
@@ -690,13 +681,21 @@ export async function getFinancialRecords(
   options: GetRecordsOptions = {}
 ): Promise<FinancialRecord[]> {
   try {
-    const response = await financialRecordsApi.getAll(options);
+    const response = await financialRecordsApi.getAll({ ...options, limit: options.limit ?? 200 });
 
     if (!response.success) {
       throw new Error((response as any).error || 'Failed to fetch records');
     }
 
-    return response.data || [];
+    const records = response.data || [];
+    if (!options.page && !options.limit) {
+      for (let page = 2; page <= response.pagination.pages; page++) {
+        const next = await financialRecordsApi.getAll({ ...options, page, limit: 200 });
+        if (!next.success) throw new Error("Failed to fetch financial records.");
+        records.push(...next.data);
+      }
+    }
+    return records;
   } catch (error) {
     console.error('Error fetching financial records:', error);
     throw error;

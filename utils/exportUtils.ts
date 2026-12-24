@@ -22,13 +22,13 @@ export const exportToCSV = (
     'Currency',
     'Category',
     'Status',
-    'Submitted By',
-    'Submitted By Email',
-    'Date Submitted',
-    'Date Approved',
-    'Date Paid',
-    'Approved By',
-    'Approved By Email'
+    'Created By',
+    'Created At (UTC)',
+    'Submitted At (UTC)',
+    'Reviewed At (UTC)',
+    'Paid At (UTC)',
+    'Reviewed By',
+    'Paid By'
   ];
 
   const escapeCSVValue = (value: string | number | undefined | null): string => {
@@ -59,13 +59,6 @@ export const exportToCSV = (
     return user.name || '';
   };
 
-  // Helper function to extract user email from object
-  const getUserEmail = (user: { name: string; _id: string; email: string } | string | undefined): string => {
-    if (!user) return '';
-    if (typeof user === 'string') return '';
-    return user.email || '';
-  };
-
   // Convert records to CSV rows
   const csvRows = records.map(record => [
     escapeCSVValue(formatDateSafely(record.date)),
@@ -76,13 +69,13 @@ export const exportToCSV = (
     escapeCSVValue(record.currency),
     escapeCSVValue(record.category),
     escapeCSVValue(record.status),
-    escapeCSVValue(getUserName(record.submittedBy)),
-    escapeCSVValue(getUserEmail(record.submittedBy)),
-    escapeCSVValue(formatDateSafely(record.dateSubmitted)),
-    escapeCSVValue(formatDateSafely(record.dateApproved)),
-    escapeCSVValue(formatDateSafely(record.datePaid)),
-    escapeCSVValue(getUserName(record.approvedBy)),
-    escapeCSVValue(getUserEmail(record.approvedBy))
+    escapeCSVValue(record.creatorName || getUserName(record.submittedBy)),
+    escapeCSVValue(record.createdAt && new Date(record.createdAt).toISOString()),
+    escapeCSVValue(record.dateSubmitted && new Date(record.dateSubmitted).toISOString()),
+    escapeCSVValue((record.reviewedAt || record.dateApproved) && new Date(record.reviewedAt || record.dateApproved!).toISOString()),
+    escapeCSVValue(record.datePaid && new Date(record.datePaid).toISOString()),
+    escapeCSVValue(record.reviewerName || getUserName(record.approvedBy)),
+    escapeCSVValue(record.paidByName)
   ]);
 
   // Create CSV content

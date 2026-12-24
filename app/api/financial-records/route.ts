@@ -1,3 +1,4 @@
+import { financialProject, actorName } from "@/lib/financialAudit";
 import { isAdministrator } from "@/lib/projects";
 // app/api/financial-records/route.ts
 import { NextRequest, NextResponse } from 'next/server';
@@ -23,6 +24,11 @@ async function getFinancialRecordsHandler(request: NextRequest) {
     // Build query
     const actor = (request as any).user as IUser;
     const query: any = isAdministrator(actor.role) ? {} : { submittedBy: actor._id };
+    const project = searchParams.get("project");
+    if (project) {
+      if (!await financialProject(actor, project)) return NextResponse.json({ error: "Project unavailable." }, { status: 403 });
+      query.project = project;
+    }
     if (type) query.type = type;
     if (category) query.category = category;
     if (status) query.status = status;
@@ -35,7 +41,7 @@ async function getFinancialRecordsHandler(request: NextRequest) {
     // Execute query with pagination
     const skip = (page - 1) * limit;
     const [records, total] = await Promise.all([
-      FinancialRecord.find(query).populate("submittedBy", "name pfNumber")
+      FinancialRecord.find(query).populate("submittedBy", "name pfNumber").populate("approvedBy", "name pfNumber")
         .sort({ date: -1 })
         .skip(skip)
         .limit(limit)
@@ -71,6 +77,9 @@ async function createFinancialRecordHandler(request: NextRequest) {
     const user = (request as any).user as IUser;
     const userId = user._id;
 
+    if (body.project && !await financialProject(user, body.project, true)) {
+      return NextResponse.json({ error: "Choose an open project you can access." }, { status: 403 });
+    }
     // Extract record data
     const recordData = {
       title: body.title,
@@ -85,6 +94,8 @@ async function createFinancialRecordHandler(request: NextRequest) {
       attachments: body.attachments || [],
       // Track creation
       submittedBy: userId,
+      creatorName: actorName(user),
+      project: body.project || undefined,
       dateSubmitted: new Date(),
     };
 

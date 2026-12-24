@@ -364,7 +364,7 @@
     const list = history.filter((h) => !q || h.number.toLowerCase().includes(q) || h.customer.name.toLowerCase().includes(q));
     $("#history-body").innerHTML = list.length ? list.map((h) => `
       <tr data-id="${esc(h.id)}">
-        <td>${esc(h.number)}</td><td>${esc(fmtDate(h.date))}</td><td>${esc(h.customer.name)}</td>
+        <td>${esc(h.number)}<br><small>${esc(financeAudit(h))}</small></td><td>${esc(fmtDate(h.date))}</td><td>${esc(h.customer.name)}</td>
         <td class="num">${esc(money(h.total, h.currency))}</td>
         <td><button data-h="open">Open</button> <button data-h="copy" title="New invoice with the same client and items">Duplicate</button></td>
       </tr>`).join("") : `<tr><td colspan="5" class="empty">No saved invoices yet.</td></tr>`;

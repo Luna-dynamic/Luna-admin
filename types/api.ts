@@ -130,6 +130,7 @@ export interface FinancialStats {
 }
 
 export interface FinancialRecordFilters {
+  project?: string;
   type?: 'income' | 'expenditure';
   category?: string;
   startDate?: string;
@@ -137,4 +138,3 @@ export interface FinancialRecordFilters {
   page?: number;
   limit?: number;
 }
-

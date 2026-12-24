@@ -4,16 +4,19 @@ import { deleteFinancialRecord } from "@/lib/expenditure";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 
-export default function DocumentGenerator({ kind, id, recordId }: { kind: "invoice" | "claim"; id?: string; recordId?: string }) {
+export default function DocumentGenerator({ kind, id, recordId, project }: { kind: "invoice" | "claim"; id?: string; recordId?: string; project?: string }) {
   const { user } = useAuth();
   const invoice = kind === "invoice";
   const title = invoice ? "Generate Invoice" : "Expense Claim";
   const base = "/dashboard/expenditure";
+  const params = new URLSearchParams();
+  if (id) params.set("id", id);
+  if (project) params.set("project", project);
   const linkStyle = "flex items-center gap-2 px-3 py-2 rounded-lg text-gray-700 hover:bg-gray-100";
 
   return (
     <div className="space-y-4">
-      <nav aria-label="Finance" className="flex flex-wrap gap-2">
+      {!project && <nav aria-label="Finance" className="flex flex-wrap gap-2">
         <Link href={base} className={linkStyle}>
           <ArrowLeft size={20} /> Back to Expense Dashboard
         </Link>
@@ -21,7 +24,7 @@ export default function DocumentGenerator({ kind, id, recordId }: { kind: "invoi
         <Link href={base + (invoice ? "/claims" : "/invoices")} className={linkStyle}>
           {invoice ? "Claims" : "Invoices"}
         </Link>
-      </nav>
+      </nav>}
       <div className="flex justify-between items-center gap-3">
         <h1 className="text-3xl font-bold text-gray-900">{title}</h1>
         {recordId && user?.role === "super_admin" && <button className="text-red-700" onClick={async () => {
@@ -31,7 +34,7 @@ export default function DocumentGenerator({ kind, id, recordId }: { kind: "invoi
         }}>Delete record</button>}
       </div>
       <iframe
-        src={(invoice ? "/invoice-generator/index.html" : "/expense-claim/index.html") + (id ? "?id=" + encodeURIComponent(id) : "")}
+        src={(invoice ? "/invoice-generator/index.html" : "/expense-claim/index.html") + "?" + params.toString()}
         title={title}
         className="w-full rounded-xl border border-gray-200 bg-white"
         style={{ height: "calc(100vh - 200px)", minHeight: 480 }}

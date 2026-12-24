@@ -1,3 +1,4 @@
+import { financialProject } from "@/lib/financialAudit";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
@@ -25,11 +26,12 @@ async function recipients(request: NextRequest) {
   return NextResponse.json({ people, assignedTo: record.assignedTo, project: record.project || "" });
 }
 
-async function allocate(request: NextRequest) {
+async function allocate(request: NextRequest & { user: IUser }) {
   const parsed = input.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return unavailable();
   const { record, to, project } = parsed.data;
   await connectDB();
+  if (project && !await financialProject(request.user, project, true)) return unavailable();
   const person = await User.findOne({ _id: to, isActive: true, isEmailVerified: true });
   if (!person || external(person.role) || !activeAssignments(person).some(a =>
     a.department === "Finance & Accounts" && a.project === project)) return unavailable();
@@ -37,7 +39,7 @@ async function allocate(request: NextRequest) {
     _id: record, status: { $in: ["draft", "pending"] }, project: { $in: [null, "", project] },
   }, { $set: { assignedTo: person._id, project } });
   if (!result.matchedCount) return unavailable();
-  return NextResponse.json({ message: "Assigned. This record is now available in their workspace." });
+  return NextResponse.json({ message: "Assignment saved." });
 }
 
 export const GET = withAuth(recipients, { roles: ["admin", "super_admin"] });

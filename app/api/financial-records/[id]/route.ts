@@ -1,3 +1,4 @@
+import { actorName } from "@/lib/financialAudit";
 import { isAdministrator } from "@/lib/projects";
 // app/api/financial-records/[id]/route.ts
 import { NextRequest, NextResponse } from 'next/server';
@@ -111,6 +112,10 @@ async function updateFinancialRecordHandler(
       return NextResponse.json({ error: "Review financial changes before approval." }, { status: 403 });
     }
 
+    if (statusChanged && ["approved", "rejected"].includes(newStatus)) {
+      updateData.reviewerName = actorName(user);
+      updateData.reviewedAt = new Date();
+    }
     // Track approval
     if (statusChanged && newStatus === 'approved') {
       updateData.approvedBy = userId;
@@ -120,6 +125,7 @@ async function updateFinancialRecordHandler(
     // Track payment
     if (statusChanged && newStatus === 'paid') {
       updateData.datePaid = new Date();
+      updateData.paidByName = actorName(user);
       // If not already approved, set approval info
       if (originalStatus !== 'approved' && !existingRecord.approvedBy) {
         updateData.approvedBy = userId;

@@ -1,6 +1,11 @@
 export interface FinancialRecord {
   _id: string;
   generatorId?: string;
+  project?: string;
+  creatorName?: string;
+  reviewerName?: string;
+  reviewedAt?: Date;
+  paidByName?: string;
   documentNumber?: string;
   title: string;
   description: string;
@@ -15,11 +20,13 @@ export interface FinancialRecord {
   datePaid?: Date;
   submittedBy?: {
     name:string,
+    pfNumber?: string,
     _id:string,
     email:string
   };
   approvedBy?: {
     name:string,
+    pfNumber?: string,
     _id:string,
     email:string
   };

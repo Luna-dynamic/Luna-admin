@@ -3,11 +3,12 @@
 import { useEffect, useState, Suspense } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import ProjectFinance from "@/components/projects/ProjectFinance";
 import { ArrowLeft, Plus, Upload, Download, Pencil } from "lucide-react";
 import { type Project, type ProjectDoc, type ProjectTask, type Activity, type Member, statuses } from "@/lib/projects";
-import { Badge, Progress, ProjectForm, TaskForm, request, field, panel, dates, mainButton, plainButton } from "@/components/projects/ProjectForms";
+import { Badge, Progress, ProjectAvatar, ProjectForm, TaskForm, request, field, panel, dates, mainButton, plainButton } from "@/components/projects/ProjectForms";
 
-const tabs = ["Overview", "Milestones", "Tasks", "Members", "Documents", "Activity History"];
+const tabs = ["Overview", "Milestones", "Tasks", "Expenditure", "Members", "Documents", "Activity History"];
 type Detail = { project: Project & { activity: Activity[] }; people: Member[]; tasks: ProjectTask[];
   documents: ProjectDoc[]; admin: boolean; userId: string };
 
@@ -44,7 +45,7 @@ function Details() {
   return <main className="max-w-6xl mx-auto space-y-5 text-slate-900">
     <Link href="/dashboard/projects" className="flex gap-2 items-center text-sm text-slate-600"><ArrowLeft size={18}/>Pathways / Projects</Link>
     <header className="flex flex-wrap items-center justify-between gap-3">
-      <div><p className="text-sm text-slate-500">{p.category}</p><h1 className="text-3xl font-bold break-words">{p.name}</h1></div>
+      <div className="flex gap-3 items-center min-w-0"><ProjectAvatar project={p}/><div className="min-w-0"><p className="text-sm text-slate-500">{p.category}</p><h1 className="text-3xl font-bold break-words">{p.name}</h1></div></div>
       <div className="flex flex-wrap gap-2 items-center">
         {p.managed && (admin || p.status !== "Archived") ? <select aria-label="Project status" disabled={busy} value={p.status}
           className={field + " !w-auto"} onChange={e => change({ status: e.target.value as Project["status"] })}>
@@ -108,6 +109,7 @@ function Details() {
           </select> : <span className="capitalize">{t.status.replace("_", " ")}</span>}
       </div>)}
     </section>}
+    {tab === "Expenditure" && <ProjectFinance project={p} />}
     {tab === "Members" && <section className={panel + " space-y-4"}>
       <div className="flex justify-between items-center"><h2 className="font-semibold">{members.length} members</h2>
         {admin && <button className={plainButton} onClick={() => setDrawer("project")}>Manage members</button>}

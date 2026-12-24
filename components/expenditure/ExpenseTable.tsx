@@ -3,6 +3,7 @@
 import { useAuth } from "@/context/AuthContext";
 import React, { useState } from "react";
 import { FinancialRecord } from "@/types/expenditure";
+import RecordAudit from "./RecordAudit";
 import StatusBadge from "./StatusBadge";
 import { Eye, Edit, Trash2, MoreVertical, TrendingUp, TrendingDown } from "lucide-react";
 import Link from "next/link";
@@ -90,6 +91,7 @@ export default function ExpenseTable({
               <td className="px-4 py-3">
                 <div>
                   <div className="font-medium text-gray-900">{record.title}</div>
+                  <RecordAudit record={record}/>
                   <div className="text-sm text-gray-600 truncate max-w-xs">
                     {record.description}
                   </div>
@@ -129,7 +131,7 @@ export default function ExpenseTable({
                     >
                       <Eye size={16} />
                     </Link>
-                    {user?.role === "super_admin" && <Link
+                    {user?.role === "super_admin" && !record.generatorId && <Link
                       href={`/dashboard/expenditure/${record.type === 'income' ? 'income' : 'expenses'}/${record._id}/edit`}
                       className="p-1.5 text-gray-400 hover:text-orange-600 hover:bg-orange-50 rounded transition-colors"
                       title="Edit"
