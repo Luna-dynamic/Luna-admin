@@ -28,6 +28,8 @@ export async function GET(request: NextRequest) {
           name: authResult?.user?.name,
           email: authResult?.user?.email,
           role: authResult.user.role,
+          pfNumber: authResult.user.pfNumber,
+          profileComplete: !!authResult.user.profileComplete,
           fullAdmin: fullAdmin(authResult.user),
           canManageStaff: canManageStaff(authResult.user),
           navigation: navigation(authResult.user),

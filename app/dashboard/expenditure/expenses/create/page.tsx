@@ -1,5 +1,6 @@
 "use client";
 
+import { useAuth } from "@/context/AuthContext";
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -11,6 +12,7 @@ import { uploadMultipleToImgbb, validateFiles } from "@/lib/imgbb-upload";
 
 export default function CreateExpensePage() {
   const router = useRouter();
+  const { user } = useAuth();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [availableBudget, setAvailableBudget] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
@@ -45,15 +47,15 @@ export default function CreateExpensePage() {
         // Upload files to ImgBB
         setUploadProgress(`Uploading ${files.length} file(s)...`);
         const uploadedAttachments = await uploadMultipleToImgbb(files);
-        
+
         // Add attachments to data
         data.attachments = uploadedAttachments;
       }
 
       setUploadProgress("Saving expense...");
-      
+
       await createFinancialRecord(data);
-      
+
       // Redirect to expenses list on success
       router.push("/dashboard/expenditure/expenses");
       router.refresh();
@@ -73,7 +75,7 @@ export default function CreateExpensePage() {
     <div className="space-y-6">
       {/* Return Button */}
       <div className="flex items-center">
-        <Link 
+        <Link
           href="/dashboard/expenditure/expenses"
           className="flex items-center gap-2 px-3 py-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
         >
@@ -110,7 +112,7 @@ export default function CreateExpensePage() {
           onSubmit={handleSubmit}
           onCancel={handleCancel}
           isSubmitting={isSubmitting}
-          availableBudget={availableBudget}
+          availableBudget={user?.role === "admin" || user?.role === "super_admin" ? availableBudget : undefined}
         />
       </div>
     </div>

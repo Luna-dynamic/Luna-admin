@@ -1,7 +1,11 @@
+"use client";
+import { useAuth } from "@/context/AuthContext";
+import { deleteFinancialRecord } from "@/lib/expenditure";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 
-export default function DocumentGenerator({ kind }: { kind: "invoice" | "claim" }) {
+export default function DocumentGenerator({ kind, id, recordId }: { kind: "invoice" | "claim"; id?: string; recordId?: string }) {
+  const { user } = useAuth();
   const invoice = kind === "invoice";
   const title = invoice ? "Generate Invoice" : "Expense Claim";
   const base = "/dashboard/expenditure";
@@ -18,9 +22,16 @@ export default function DocumentGenerator({ kind }: { kind: "invoice" | "claim" 
           {invoice ? "Claims" : "Invoices"}
         </Link>
       </nav>
-      <h1 className="text-3xl font-bold text-gray-900">{title}</h1>
+      <div className="flex justify-between items-center gap-3">
+        <h1 className="text-3xl font-bold text-gray-900">{title}</h1>
+        {recordId && user?.role === "super_admin" && <button className="text-red-700" onClick={async () => {
+          if (!confirm("Permanently delete this financial record?")) return;
+          try { await deleteFinancialRecord(recordId); window.location.assign(base); }
+          catch { alert("Unable to delete this record."); }
+        }}>Delete record</button>}
+      </div>
       <iframe
-        src={invoice ? "/invoice-generator/index.html" : "/expense-claim/index.html"}
+        src={(invoice ? "/invoice-generator/index.html" : "/expense-claim/index.html") + (id ? "?id=" + encodeURIComponent(id) : "")}
         title={title}
         className="w-full rounded-xl border border-gray-200 bg-white"
         style={{ height: "calc(100vh - 200px)", minHeight: 480 }}

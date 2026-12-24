@@ -1,3 +1,4 @@
+import { isAdministrator } from "@/lib/projects";
 // app/api/financial-records/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import FinancialRecord from '@/models/FinancialRecord';
@@ -16,11 +17,12 @@ async function getFinancialRecordsHandler(request: NextRequest) {
     const startDate = searchParams.get('startDate');
     const endDate = searchParams.get('endDate');
     const status = searchParams.get('status')
-    const page = parseInt(searchParams.get('page') || '1');
-    const limit = parseInt(searchParams.get('limit') || '50');
+    const page = Math.max(parseInt(searchParams.get("page") || "1") || 1, 1);
+    const limit = Math.min(Math.max(parseInt(searchParams.get("limit") || "50") || 50, 1), 200);
 
     // Build query
-    const query: any = {};
+    const actor = (request as any).user as IUser;
+    const query: any = isAdministrator(actor.role) ? {} : { submittedBy: actor._id };
     if (type) query.type = type;
     if (category) query.category = category;
     if (status) query.status = status;
@@ -33,7 +35,7 @@ async function getFinancialRecordsHandler(request: NextRequest) {
     // Execute query with pagination
     const skip = (page - 1) * limit;
     const [records, total] = await Promise.all([
-      FinancialRecord.find(query)
+      FinancialRecord.find(query).populate("submittedBy", "name pfNumber")
         .sort({ date: -1 })
         .skip(skip)
         .limit(limit)
@@ -69,14 +71,6 @@ async function createFinancialRecordHandler(request: NextRequest) {
     const user = (request as any).user as IUser;
     const userId = user._id;
 
-    // Check authorization
-    if (user.role !== 'super_admin' && user.role !== 'admin') {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized - Insufficient permissions' },
-        { status: 403 }
-      );
-    }
-    
     // Extract record data
     const recordData = {
       title: body.title,
@@ -108,9 +102,9 @@ async function createFinancialRecordHandler(request: NextRequest) {
   } catch (error: any) {
     console.error('Error creating financial record:', error);
     return NextResponse.json(
-      { 
-        success: false, 
-        error: error.message || 'Failed to create financial record' 
+      {
+        success: false,
+        error: error.message || 'Failed to create financial record'
       },
       { status: 500 }
     );
@@ -118,5 +112,5 @@ async function createFinancialRecordHandler(request: NextRequest) {
 }
 
 // Export with middleware
-export const GET = withAuth(getFinancialRecordsHandler, { roles: ["admin", "super_admin"] });
-export const POST = withAuth(createFinancialRecordHandler, { roles: ["admin", "super_admin"] });
+export const GET = withAuth(getFinancialRecordsHandler);
+export const POST = withAuth(createFinancialRecordHandler);

@@ -1,3 +1,4 @@
+import { isAdministrator } from "@/lib/projects";
 // app/api/financial-records/[id]/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import FinancialRecord, { IFinancialRecord } from '@/models/FinancialRecord';
@@ -19,7 +20,8 @@ async function getFinancialRecordHandler(
   try {
     await connectDB();
     const id = (await params).id;
-    const record = await FinancialRecord.findById(id).populate('submittedBy', 'name email _id');
+    const actor = (request as any).user as IUser;
+    const record = await FinancialRecord.findOne({ _id: id, ...(!isAdministrator(actor.role) && { submittedBy: actor._id }) }).populate("submittedBy", "name pfNumber _id").populate("approvedBy", "name pfNumber _id");
 
     if (!record) {
       return NextResponse.json(
@@ -54,7 +56,7 @@ async function updateFinancialRecordHandler(
     const userId = user._id;
 
     // Check authorization
-    if (user.role !== 'super_admin' ) {
+    if (!isAdministrator(user.role)) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized - Insufficient permissions' },
         { status: 403 }
@@ -70,6 +72,9 @@ async function updateFinancialRecordHandler(
       );
     }
 
+    if (user.role !== "super_admin" && (!["approved", "rejected"].includes(body.status) || Object.keys(body).some(k => k !== "status" && k !== "keepExistingAttachments"))) {
+      return NextResponse.json({ error: "Only Super Admin can edit financial records." }, { status: 403 });
+    }
     // Track status changes
     const originalStatus = existingRecord.status?.toLowerCase();
     const newStatus = body.status?.toLowerCase();
@@ -80,6 +85,9 @@ async function updateFinancialRecordHandler(
          (newStatus === "paid" && originalStatus !== "approved") ||
          (newStatus === "approved" && originalStatus !== "pending"))) {
       return NextResponse.json({ error: "A different reviewer must approve a pending expense before payment." }, { status: 403 });
+    }
+    if (existingRecord.generatorId && Object.keys(body).some(k => k !== "status" && k !== "keepExistingAttachments")) {
+      return NextResponse.json({ error: "Edit this document in its generator." }, { status: 403 });
     }
     if (["approved", "paid"].includes(originalStatus || "") && statusChanged && newStatus !== "paid") {
       return NextResponse.json({ error: "Approved or paid records cannot be reopened." }, { status: 403 });
@@ -195,6 +203,6 @@ async function deleteFinancialRecordHandler(
 }
 
 // Export with middleware
-export const GET = withAuth(getFinancialRecordHandler, { roles: ["admin", "super_admin"] });
-export const PUT = withAuth(updateFinancialRecordHandler, { roles: ["admin", "super_admin"] });
-export const DELETE = withAuth(deleteFinancialRecordHandler, { roles: ["admin", "super_admin"] });
+export const GET = withAuth(getFinancialRecordHandler);
+export const PUT = withAuth(updateFinancialRecordHandler);
+export const DELETE = withAuth(deleteFinancialRecordHandler);

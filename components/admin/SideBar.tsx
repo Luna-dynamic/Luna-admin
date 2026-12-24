@@ -127,12 +127,12 @@ const Sidebar: React.FC<SidebarProps> = ({
       description: "Manage expenses & budgets",
       href: "/expenditure",
     },
-   
+
 
 
     ]
 
- 
+
 
   const work = { id: "workspace", label: "My workspace", icon: LucideWorkflow, description: "My assignments", href: "/workspace" };
   const staff = { id: "access", label: "Staff & Access", icon: Users, description: "Departments and permissions", href: "/access" };
@@ -141,14 +141,16 @@ const Sidebar: React.FC<SidebarProps> = ({
     { id: "tasks", label: "My tasks", icon: LucideWorkflow, description: "Start and complete work", href: "/workspace?area=tasks", show: nav?.tasks },
     { id: "assign", label: "Assign tasks", icon: Users, description: "Delegate work", href: "/workspace?area=assign", show: nav?.assign },
     { id: "review", label: "Reviews", icon: FileText, description: "Review completed tasks", href: "/workspace?area=review", show: nav?.review },
-    { id: "invoices", label: "Invoices", icon: FileText, description: "View and prepare invoices", href: "/workspace?area=invoices", show: nav?.invoices },
-    { id: "claims", label: "Expense claims", icon: CreditCard, description: "Track your claims", href: "/workspace?area=claims", show: nav?.claims },
-    { id: "approvals", label: "Approvals", icon: FileText, description: "Review submitted expenses", href: "/workspace?area=approvals", show: nav?.approvals },
+    { id: "invoices", label: "Invoices", icon: FileText, description: "View and prepare invoices", href: "/expenditure/invoices", show: nav?.invoices },
+    { id: "claims", label: "Expense claims", icon: CreditCard, description: "Track your claims", href: "/expenditure/claims", show: nav?.claims },
+    { id: "approvals", label: "Approvals", icon: FileText, description: "Review submitted expenses", href: "/expenditure/approval", show: nav?.approvals },
     { id: "export", label: "Financial exports", icon: BarChart3, description: "Download visible records", href: "/workspace?area=export", show: nav?.export },
   ];
+  const projects = { id: "projects", label: "Pathways / Projects", icon: LucideWorkflow, description: "Projects and milestones", href: "/projects" };
+  const finance = { id: "expenditure", label: "Expenditure", icon: CreditCard, description: "Income, expenses and documents", href: "/expenditure" };
   const visibleItems = user?.fullAdmin
-    ? [...sidebarItems, ...(user.role === "admin" ? [{ id: "tasks", label: "Tasks", icon: LucideWorkflow, description: "Task management", href: "/tasks" }] : []), staff, work]
-    : [work, ...actions.filter(item => item.show), ...(user?.canManageStaff ? [staff] : [])];
+    ? [...sidebarItems, projects, ...(user.role === "admin" ? [{ id: "tasks", label: "Tasks", icon: LucideWorkflow, description: "Task management", href: "/tasks" }] : []), staff, work]
+    : [work, projects, finance, ...actions.filter(item => item.show), ...(user?.canManageStaff ? [staff] : [])];
 
   const profileMenuItems = [
     {
@@ -257,7 +259,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                       key={item.id}
                       onClick={() => handleNavClick(item.id)}
                       className={`
-                        group w-full flex items-center px-4 py-3 text-sm font-medium rounded-xl 
+                        group w-full flex items-center px-4 py-3 text-sm font-medium rounded-xl
                         transition-all duration-200 relative overflow-hidden
                         ${
                           isActive
@@ -273,7 +275,7 @@ const Sidebar: React.FC<SidebarProps> = ({
 
                       <div
                         className={`
-                        p-2 rounded-lg mr-3 transition-colors 
+                        p-2 rounded-lg mr-3 transition-colors
                         ${
                           isActive
                             ? "bg-gradient-to-r from-yellow-400/20 to-orange-500/20"
@@ -299,9 +301,9 @@ const Sidebar: React.FC<SidebarProps> = ({
                 <Link
                   href="/dashboard/notifications" onClick={onCloseSidebar}
                   className={`
-                        group w-full flex items-center px-4 py-3 text-sm font-medium rounded-xl 
+                        group w-full flex items-center px-4 py-3 text-sm font-medium rounded-xl
                         transition-all duration-200 relative overflow-hidden text-slate-300 hover:text-white hover:bg-slate-700/50
-                     
+
                       `}
                 >
                   <NotificationBell></NotificationBell>

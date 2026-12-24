@@ -57,7 +57,7 @@ async function updateUserHandler(request: NextRequest) {
     } = validatedData;
 
     let updatedRole = false;
-   
+
     // Get current user data for validation and logging
     const currentUser = (await User.findById(
       userId
@@ -68,9 +68,9 @@ async function updateUserHandler(request: NextRequest) {
         status: 404,
       });
     }
-    
+
     const oldRole = currentUser.role
-    
+
 
     const performingUser = (request as any).user as IUser;
 
@@ -162,6 +162,7 @@ async function updateUserHandler(request: NextRequest) {
     }
     // Prepare update data
     const updatePayload: any = { ...userData };
+    if (userData.phone !== undefined && userData.phone !== currentUser.phone) updatePayload.profileComplete = false;
     if (userData.role && userData.role !== currentUser.role) {
       if (currentUser.assignments?.length) return returnError({ message: "Change assigned roles in Staff & Access", status: 409 });
       updatePayload.assignments = [];
@@ -192,7 +193,7 @@ async function updateUserHandler(request: NextRequest) {
     // Log the update
     const { ip, userAgent } = getClientInfo(request);
 
-    
+
 
     if ( updatedRole && updatedUser && ["moderator",  'admin', 'super_admin'].includes(updatedUser.role)) {
       // Role change notification

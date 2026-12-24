@@ -1,5 +1,7 @@
 export interface FinancialRecord {
   _id: string;
+  generatorId?: string;
+  documentNumber?: string;
   title: string;
   description: string;
   amount: number;

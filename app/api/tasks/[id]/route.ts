@@ -40,7 +40,7 @@ const getTask = async (
       });
     }
 
-    const task = await Task.findById(id).lean();
+    const task = await Task.findOne({ _id: id, pathwayId: { $exists: false } }).lean();
     if (!task) {
       return returnError({
         message: "Task not found",
@@ -100,7 +100,7 @@ const updateTask = async (
       });
     }
 
-    const task = await Task.findById(id);
+    const task = await Task.findOne({ _id: id, pathwayId: { $exists: false } });
     if (!task) {
       return returnError({
         message: "Task not found",
@@ -297,7 +297,7 @@ const deleteTask = async (
       });
     }
 
-    const task = await Task.findById(id);
+    const task = await Task.findOne({ _id: id, pathwayId: { $exists: false } });
     if (!task) {
       return returnError({
         message: "Task not found",

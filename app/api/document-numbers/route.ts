@@ -15,7 +15,7 @@ async function issueNumber(request: NextRequest & { user: IUser }) {
     return NextResponse.json({ message: "Invalid document or date" }, { status: 400 });
   }
 
-  return NextResponse.json({ number: await allocateNumber(kind, id, date, String(request.user._id)) });
+  return NextResponse.json({ number: await allocateNumber(kind, String(request.user._id) + ":" + id, date, String(request.user._id)) });
 }
 
-export const POST = withAuth(issueNumber, { roles: ["admin", "super_admin"] });
+export const POST = withAuth(issueNumber);

@@ -163,35 +163,35 @@ const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 // Expense API functions
 export const getExpenses = async (filters?: any): Promise<Expense[]> => {
   await delay(500);
-  
+
   if (!filters) return expenses;
-  
+
   let filtered = [...expenses];
-  
+
   if (filters.status) {
     filtered = filtered.filter(expense => expense.status === filters.status);
   }
-  
+
   if (filters.category) {
     filtered = filtered.filter(expense => expense.category === filters.category);
   }
-  
+
   if (filters.search) {
     const searchLower = filters.search.toLowerCase();
-    filtered = filtered.filter(expense => 
+    filtered = filtered.filter(expense =>
       expense.title.toLowerCase().includes(searchLower) ||
       expense.description.toLowerCase().includes(searchLower)
     );
   }
-  
+
   if (filters.minAmount) {
     filtered = filtered.filter(expense => expense.amount >= filters.minAmount);
   }
-  
+
   if (filters.maxAmount) {
     filtered = filtered.filter(expense => expense.amount <= filters.maxAmount);
   }
-  
+
   return filtered;
 };
 
@@ -202,7 +202,7 @@ export const getExpense = async (id: string): Promise<Expense | null> => {
 
 export const createExpense = async (expenseData: Partial<Expense>): Promise<Expense> => {
   await delay(800);
-  
+
   const newExpense: Expense = {
     id: Date.now().toString(),
     title: expenseData.title || '',
@@ -218,23 +218,23 @@ export const createExpense = async (expenseData: Partial<Expense>): Promise<Expe
     updatedAt: new Date(),
     ...expenseData
   };
-  
+
   expenses.push(newExpense);
   return newExpense;
 };
 
 export const updateExpense = async (id: string, expenseData: Partial<Expense>): Promise<Expense | null> => {
   await delay(600);
-  
+
   const index = expenses.findIndex(expense => expense.id === id);
   if (index === -1) return null;
-  
+
   expenses[index] = {
     ...expenses[index],
     ...expenseData,
     updatedAt: new Date()
   };
-  
+
   return expenses[index];
 };
 
@@ -242,29 +242,29 @@ export const updateExpense = async (id: string, expenseData: Partial<Expense>): 
 export const updateExpenseReceipt = async (id: string, receiptUrl: string): Promise<Expense | null> => {
   const expense = expenses.find(expense => expense.id === id);
   if (!expense) return null;
-  
+
   expense.receiptUrl = receiptUrl;
   expense.updatedAt = new Date();
-  
+
   return expense;
 };
 
 export const deleteExpense = async (id: string): Promise<boolean> => {
   await delay(400);
-  
+
   const index = expenses.findIndex(expense => expense.id === id);
   if (index === -1) return false;
-  
+
   expenses.splice(index, 1);
   return true;
 };
 
 export const updateExpenseStatus = async (id: string, status: Expense['status'], approvedBy?: string): Promise<Expense | null> => {
   await delay(500);
-  
+
   const expense = expenses.find(expense => expense.id === id);
   if (!expense) return null;
-  
+
   // Enforce funding rules when attempting to mark as paid
   if (status === 'paid') {
     const balance = await getBalanceSummary();
@@ -305,7 +305,7 @@ export const getBudget = async (id: string): Promise<Budget | null> => {
 
 export const createBudget = async (budgetData: Partial<Budget>): Promise<Budget> => {
   await delay(800);
-  
+
   const newBudget: Budget = {
     id: Date.now().toString(),
     name: budgetData.name || '',
@@ -321,32 +321,32 @@ export const createBudget = async (budgetData: Partial<Budget>): Promise<Budget>
     updatedAt: new Date(),
     income: 0
   };
-  
+
   budgets.push(newBudget);
   return newBudget;
 };
 
 export const updateBudget = async (id: string, budgetData: Partial<Budget>): Promise<Budget | null> => {
   await delay(600);
-  
+
   const index = budgets.findIndex(budget => budget.id === id);
   if (index === -1) return null;
-  
+
   budgets[index] = {
     ...budgets[index],
     ...budgetData,
     updatedAt: new Date()
   };
-  
+
   return budgets[index];
 };
 
 export const deleteBudget = async (id: string): Promise<boolean> => {
   await delay(400);
-  
+
   const index = budgets.findIndex(budget => budget.id === id);
   if (index === -1) return false;
-  
+
   budgets.splice(index, 1);
   return true;
 };
@@ -364,7 +364,7 @@ export const getCategory = async (id: string): Promise<ExpenseCategory | null> =
 
 export const createCategory = async (categoryData: Partial<ExpenseCategory>): Promise<ExpenseCategory> => {
   await delay(600);
-  
+
   const newCategory: ExpenseCategory = {
     id: Date.now().toString(),
     name: categoryData.name || '',
@@ -374,32 +374,32 @@ export const createCategory = async (categoryData: Partial<ExpenseCategory>): Pr
     updatedAt: new Date(),
     type: 'income'
   };
-  
+
   categories.push(newCategory);
   return newCategory;
 };
 
 export const updateCategory = async (id: string, categoryData: Partial<ExpenseCategory>): Promise<ExpenseCategory | null> => {
   await delay(500);
-  
+
   const index = categories.findIndex(category => category.id === id);
   if (index === -1) return null;
-  
+
   categories[index] = {
     ...categories[index],
     ...categoryData,
     updatedAt: new Date()
   };
-  
+
   return categories[index];
 };
 
 export const deleteCategory = async (id: string): Promise<boolean> => {
   await delay(300);
-  
+
   const index = categories.findIndex(category => category.id === id);
   if (index === -1) return false;
-  
+
   categories.splice(index, 1);
   return true;
 };
@@ -407,23 +407,23 @@ export const deleteCategory = async (id: string): Promise<boolean> => {
 // Report API functions
 export const generateExpenseReport = async (filters?: any): Promise<any> => {
   await delay(1000);
-  
+
   const filteredExpenses = await getExpenses(filters);
-  
+
   // Calculate report statistics
   const totalAmount = filteredExpenses.reduce((sum, expense) => sum + expense.amount, 0);
   const expenseCount = filteredExpenses.length;
-  
+
   const byCategory = filteredExpenses.reduce((acc, expense) => {
     acc[expense.category] = (acc[expense.category] || 0) + expense.amount;
     return acc;
   }, {} as Record<string, number>);
-  
+
   const byStatus = filteredExpenses.reduce((acc, expense) => {
     acc[expense.status] = (acc[expense.status] || 0) + 1;
     return acc;
   }, {} as Record<string, number>);
-  
+
   return {
     summary: {
       totalAmount,
@@ -440,9 +440,9 @@ export const generateExpenseReport = async (filters?: any): Promise<any> => {
 // Utility functions
 export const getExpenseStats = async (): Promise<any> => {
   await delay(400);
-  
+
   const allExpenses = await getExpenses();
-  
+
   const totalAmount = allExpenses.reduce((sum, expense) => sum + expense.amount, 0);
   const pendingAmount = allExpenses
     .filter(expense => expense.status === 'pending')
@@ -453,7 +453,7 @@ export const getExpenseStats = async (): Promise<any> => {
   const paidAmount = allExpenses
     .filter(expense => expense.status === 'paid')
     .reduce((sum, expense) => sum + expense.amount, 0);
-  
+
   return {
     totalAmount,
     pendingAmount,
@@ -625,7 +625,7 @@ export const getAvailableBudget = async (): Promise<number> => {
 // File upload functions (mock for now)
 export const uploadFiles = async (files: File[]): Promise<any[]> => {
   await delay(1000);
-  
+
   return files.map((file, index) => ({
     id: `file-${Date.now()}-${index}`,
     name: file.name,
@@ -691,11 +691,11 @@ export async function getFinancialRecords(
 ): Promise<FinancialRecord[]> {
   try {
     const response = await financialRecordsApi.getAll(options);
-    
+
     if (!response.success) {
       throw new Error((response as any).error || 'Failed to fetch records');
     }
-    
+
     return response.data || [];
   } catch (error) {
     console.error('Error fetching financial records:', error);
@@ -709,11 +709,10 @@ export async function getFinancialRecords(
 export async function getFinancialRecord(id: string): Promise<FinancialRecord | null> {
   try {
     const response = await financialRecordsApi.getById(id);
-    console.log(response)
     if (!response.success) {
       throw new Error(response.error || 'Failed to fetch record');
     }
-    
+
     return response.data || null;
   } catch (error) {
     console.error('Error fetching financial record:', error);
@@ -729,11 +728,11 @@ export async function createFinancialRecord(
 ): Promise<FinancialRecord> {
   try {
     const response = await financialRecordsApi.create(data);
-    
+
     if (!response.success) {
       throw new Error(response.error || 'Failed to create record');
     }
-    
+
     return response.data as unknown as FinancialRecord;
   } catch (error) {
     console.error('Error creating financial record:', error);
@@ -755,11 +754,11 @@ export async function updateFinancialRecord(
       data,
       keepExistingAttachments
     );
-    
+
     if (!response.success) {
       throw new Error(response.error || 'Failed to update record');
     }
-    
+
     return response.data as unknown as FinancialRecord;
   } catch (error) {
     console.error('Error updating financial record:', error);
@@ -773,7 +772,7 @@ export async function updateFinancialRecord(
 export async function deleteFinancialRecord(id: string): Promise<void> {
   try {
     const response = await financialRecordsApi.delete(id);
-    
+
     if (!response.success) {
       throw new Error(response.error || 'Failed to delete record');
     }
@@ -792,13 +791,13 @@ export async function getFinancialSummary(
 ): Promise<FinancialSummary> {
   try {
     const response = await financialRecordsApi.getStats(startDate, endDate);
-    
+
     if (!response.success || !response.data) {
       throw new Error(response.error || 'Failed to fetch statistics');
     }
-    
+
     const { summary } = response.data;
-    
+
     return {
       totalIncome: summary.totalIncome,
       totalExpenditure: summary.totalExpenditure,
@@ -822,11 +821,11 @@ export async function getCategoryBreakdown(
 ) {
   try {
     const response = await financialRecordsApi.getStats(startDate, endDate);
-    
+
     if (!response.success || !response.data) {
       throw new Error(response.error || 'Failed to fetch statistics');
     }
-    
+
     return response.data.categoryBreakdown;
   } catch (error) {
     console.error('Error fetching category breakdown:', error);
@@ -843,24 +842,13 @@ export async function updateRecordStatus(
 ): Promise<FinancialRecord> {
   try {
     const updateData: any = { status };
-    
-    // Add timestamp fields based on status
-    if (status === 'approved') {
-      updateData.dateApproved = new Date();
-      // TODO: Add approvedBy from current user
-    } else if (status === 'paid') {
-      updateData.datePaid = new Date();
-    } else if (status === 'pending') {
-      updateData.dateSubmitted = new Date();
-      // TODO: Add submittedBy from current user
-    }
-    
+
     const response = await financialRecordsApi.update(id, updateData, true);
-    
+
     if (!response.success) {
       throw new Error(response.error || 'Failed to update status');
     }
-    
+
     return response.data as unknown as FinancialRecord;
   } catch (error) {
     console.error('Error updating record status:', error);

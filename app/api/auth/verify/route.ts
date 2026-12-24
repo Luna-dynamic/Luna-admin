@@ -8,6 +8,6 @@ export async function POST(request: NextRequest) {
   const user = authResult.user;
   if (!user) return NextResponse.json({ success: false }, { status: 401 });
   return NextResponse.json({
-    success: true, user: { id: String(user._id), role: user.role, fullAdmin: fullAdmin(user), canManageStaff: canManageStaff(user), navigation: navigation(user) },
+    success: true, user: { id: String(user._id), role: user.role, profileComplete: !!user.profileComplete, fullAdmin: fullAdmin(user), canManageStaff: canManageStaff(user), navigation: navigation(user) },
   });
 }

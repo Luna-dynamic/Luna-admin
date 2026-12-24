@@ -5,9 +5,7 @@
   "use strict";
 
   // ------------------------------------------------------------------ storage
-  const KEY = { settings: "luna.settings.v1", history: "luna.history.v1", clients: "luna.clients.v1", draft: "luna.draft.v1" };
-  const load = (k, fallback) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? fallback; } catch { return fallback; } };
-  const store = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+  let profile;
 
   // ------------------------------------------------------------------ defaults (taken from the Excel template)
   const DEFAULT_SETTINGS = {
@@ -58,9 +56,9 @@
     ].join("\n"),
   };
 
-  let settings = { ...DEFAULT_SETTINGS, ...load(KEY.settings, {}) };
-  let history = load(KEY.history, []);   // [{...invoice, savedAt}]
-  let clients = load(KEY.clients, []);   // [{name,address,country,contact,taxId}]
+  let settings = { ...DEFAULT_SETTINGS };
+  let history = [];   // [{...invoice, savedAt}]
+  let clients = [];   // [{name,address,country,contact,taxId}]
   let inv;                               // current invoice
 
   // ------------------------------------------------------------------ helpers
@@ -87,7 +85,7 @@
       id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
       number: "Assigned on save", date, taxId: "", currency: "KES",
       customer: { name: "", address: "", country: "", contact: "" },
-      salesperson: "", job: "", terms: settings.terms, due: "",
+      salesperson: profile.name + " / " + profile.id, job: "", terms: settings.terms, due: "",
       items: [blankItem()],
       rate: settings.rate, discount: "",
     };
@@ -120,6 +118,8 @@
   function fillForm() {
     for (const [sel, path] of Object.entries(FIELDS)) $(sel).value = getPath(inv, path) ?? "";
     renderItemsForm();
+    $("#form").inert = !!inv.locked;
+    $("#btn-save").disabled = $("#btn-submit").disabled = !!inv.locked;
   }
 
   for (const [sel, path] of Object.entries(FIELDS)) {
@@ -311,12 +311,12 @@
     $("#t-total").textContent = money(t.total);
   }
 
-  let draftTimer;
+
   function update() {
     renderPreview();
     renderTotalsBox();
-    clearTimeout(draftTimer);
-    draftTimer = setTimeout(() => store(KEY.draft, inv), 300);
+
+
   }
 
   // ------------------------------------------------------------------ save / history
@@ -329,10 +329,11 @@
   }
 
   async function saveInvoice(quiet) {
-    if (!validate()) return false;
+    if (inv.locked || !validate()) return false;
     const current = inv;
     try {
-      await assignDocumentNumber("invoice", current);
+      const result = await financeDocument("invoice", null, current);
+      Object.assign(current, result.document);
     } catch (error) {
       alert(error.message);
       return false;
@@ -343,7 +344,7 @@
     const rec = { ...structuredClone(inv), total: totals().total, savedAt: new Date().toISOString() };
     const idx = history.findIndex((h) => h.id === inv.id);
     if (idx >= 0) history[idx] = rec; else history.unshift(rec);
-    store(KEY.history, history);
+
     rememberClient();
     if (!quiet) toast(`Saved ${inv.number}`);
     return true;
@@ -355,7 +356,7 @@
     const i = clients.findIndex((x) => x.name.toLowerCase() === rec.name.toLowerCase());
     if (i >= 0) clients[i] = rec; else clients.push(rec);
     clients.sort((a, b) => a.name.localeCompare(b.name));
-    store(KEY.clients, clients); renderClientList();
+    renderClientList();
   }
 
   function renderHistory() {
@@ -365,24 +366,23 @@
       <tr data-id="${esc(h.id)}">
         <td>${esc(h.number)}</td><td>${esc(fmtDate(h.date))}</td><td>${esc(h.customer.name)}</td>
         <td class="num">${esc(money(h.total, h.currency))}</td>
-        <td><button data-h="open">Open</button> <button data-h="copy" title="New invoice with the same client and items">Duplicate</button> <button data-h="del" class="danger">Delete</button></td>
+        <td><button data-h="open">Open</button> <button data-h="copy" title="New invoice with the same client and items">Duplicate</button></td>
       </tr>`).join("") : `<tr><td colspan="5" class="empty">No saved invoices yet.</td></tr>`;
   }
 
   $("#history-search").addEventListener("input", renderHistory);
-  $("#history-body").addEventListener("click", (e) => {
+  $("#history-body").addEventListener("click", async (e) => {
     const b = e.target.closest("button[data-h]"); if (!b) return;
-    const h = history.find((x) => x.id === b.closest("tr").dataset.id); if (!h) return;
+    let h = history.find((x) => x.id === b.closest("tr").dataset.id); if (!h) return;
+    try { h = (await financeDocument("invoice", h.id)).document; } catch (error) { alert(error.message); return; }
     if (b.dataset.h === "open") { inv = structuredClone(h); delete inv.total; delete inv.savedAt; fillForm(); update(); $("#dlg-history").close(); toast(`Opened ${inv.number}`); }
     if (b.dataset.h === "copy") {
       const fresh = newInvoice();
-      inv = { ...structuredClone(h), id: fresh.id, number: fresh.number, date: fresh.date, due: "" };
+      inv = { ...structuredClone(h), id: fresh.id, number: fresh.number, date: fresh.date, due: "", locked: false, status: "draft", salesperson: fresh.salesperson };
       delete inv.total; delete inv.savedAt;
       fillForm(); update(); $("#dlg-history").close(); toast(`Duplicated as ${inv.number}`);
     }
-    if (b.dataset.h === "del" && confirm(`Delete invoice ${h.number} (${h.customer.name}) from history? This cannot be undone.`)) {
-      history = history.filter((x) => x !== h); store(KEY.history, history); renderHistory();
-    }
+
   });
 
   const download = (name, text, type) => {
@@ -390,26 +390,13 @@
     a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
-  $("#btn-export-csv").onclick = () => {
+  $("#btn-export-csv").onclick = async () => {
     const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const head = ["Invoice No", "Date", "Customer", "Country", "Tax ID", "Job", "Currency", "Subtotal", "Admin+Tax", "Discount", "Total"];
-    const lines = history.map((h) => { const t = totals(h); return [h.number, h.date, h.customer.name, h.customer.country, h.taxId, h.job, h.currency, t.sub, t.admin, t.disc, t.total].map(q).join(","); });
+    const full = await Promise.all(history.map(async h => (await financeDocument("invoice", h.id)).document));
+    const lines = full.map((h) => { const t = totals(h); return [h.number, h.date, h.customer.name, h.customer.country, h.taxId, h.job, h.currency, t.sub, t.admin, t.disc, t.total].map(q).join(","); });
     download(`luna-invoices-${todayISO()}.csv`, [head.map(q).join(","), ...lines].join("\r\n"), "text/csv");
   };
-  $("#btn-backup").onclick = () => download(`luna-invoice-backup-${todayISO()}.json`, JSON.stringify({ settings, history, clients }, null, 2), "application/json");
-  $("#backup-file").onchange = async (e) => {
-    const f = e.target.files[0]; if (!f) return;
-    try {
-      const data = JSON.parse(await f.text());
-      if (!Array.isArray(data.history)) throw new Error("not a backup file");
-      if (!confirm(`Restore ${data.history.length} invoices and ${data.clients?.length ?? 0} clients from this backup?\nThis replaces the history, clients and settings currently saved here.`)) return;
-      history = data.history; clients = data.clients || []; settings = { ...DEFAULT_SETTINGS, ...(data.settings || {}) };
-      store(KEY.history, history); store(KEY.clients, clients); store(KEY.settings, settings);
-      renderClientList(); renderHistory(); update(); toast("Backup restored");
-    } catch (err) { alert("Could not read that file: " + err.message); }
-    e.target.value = "";
-  };
-
   // ------------------------------------------------------------------ settings dialog
   const SET = { "#s-name": "name", "#s-line2": "line2", "#s-email": "email", "#s-tel": "tel", "#s-city": "city",
     "#s-banner": "banner", "#s-admin-label": "adminLabel", "#s-rate": "rate", "#s-terms": "terms",
@@ -420,7 +407,7 @@
   $("#btn-settings-save").onclick = () => {
     for (const [sel, k] of Object.entries(SET)) settings[k] = $(sel).value;
     settings.rate = num(settings.rate);
-    store(KEY.settings, settings); $("#dlg-settings").close(); update(); toast("Settings saved");
+ $("#dlg-settings").close(); update(); toast("Settings saved");
   };
 
   // ------------------------------------------------------------------ toolbar
@@ -429,11 +416,17 @@
     inv = newInvoice(); fillForm(); update();
   };
   $("#btn-save").onclick = () => saveInvoice(false);
-  $("#btn-history").onclick = () => { $("#history-search").value = ""; renderHistory(); $("#dlg-history").showModal(); };
+  $("#btn-submit").onclick = async () => {
+    if (inv.locked) return;
+    inv.status = "pending";
+    if (await saveInvoice(true)) { fillForm(); toast("Submitted for review"); }
+    else inv.status = "draft";
+  };
+  $("#btn-history").onclick = async () => { history = (await financeDocument("invoice")).history; $("#history-search").value = ""; renderHistory(); $("#dlg-history").showModal(); };
   document.querySelectorAll("[data-close]").forEach((b) => b.onclick = () => b.closest("dialog").close());
 
   $("#btn-pdf").onclick = async () => {
-    if (!(await saveInvoice(true))) return;
+    if (!inv.locked && !(await saveInvoice(true))) return;
     const prevTitle = document.title;
     // The browser uses the page title as the PDF file name.
     document.title = `${inv.number} - ${inv.customer.name}`.replace(/[\\/:*?"<>|]+/g, " ").trim();
@@ -442,12 +435,16 @@
   };
 
   // ------------------------------------------------------------------ start
-  const draft = load(KEY.draft, null);
-  inv = draft && draft.items ? draft : newInvoice();
+  (async () => {
+  const result = await financeDocument("invoice");
+  profile = result.profile; history = result.history;
+  const requested = new URLSearchParams(location.search).get("id");
+  inv = requested ? (await financeDocument("invoice", requested)).document : newInvoice();
   renderClientList();
   fillForm();
   fitZoom();
   update();
   // Logo loads async; re-fit the filler once images are in.
   window.addEventListener("load", fitFiller);
+  })().catch(error => { document.body.textContent = error.message; });
 })();

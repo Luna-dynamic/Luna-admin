@@ -3,14 +3,15 @@
 import React, { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import DocumentGenerator from "../../DocumentGenerator";
 import AssignRecord from "@/components/expenditure/AssignRecord";
 import { useAuth } from "@/context/AuthContext";
-import { 
-  ArrowLeft, 
-  Edit, 
-  Download, 
-  Calendar, 
-  User, 
+import {
+  ArrowLeft,
+  Edit,
+  Download,
+  Calendar,
+  User,
   FileText,
   Clock,
   CheckCircle,
@@ -27,7 +28,7 @@ export default function IncomeDetailPage() {
   const { user } = useAuth();
   const router = useRouter();
   const id = params.id as string;
-  
+
   const [record, setRecord] = useState<FinancialRecord | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isUpdating, setIsUpdating] = useState(false);
@@ -50,7 +51,7 @@ export default function IncomeDetailPage() {
 
   const handleStatusUpdate = async (newStatus: FinancialRecord['status']) => {
     if (!record) return;
-    
+
     try {
       setIsUpdating(true);
       await updateRecordStatus(record._id, newStatus );
@@ -73,6 +74,8 @@ export default function IncomeDetailPage() {
     return date?.toString()
   };
 
+  if (record?.generatorId) return <DocumentGenerator kind={record.type === "income" ? "invoice" : "claim"} id={record.generatorId} recordId={record._id}/>;
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -86,7 +89,7 @@ export default function IncomeDetailPage() {
       <div className="text-center py-12">
         <h1 className="text-2xl font-bold text-gray-900 mb-4">Income Record Not Found</h1>
         <p className="text-gray-600 mb-6">The income record you're looking for doesn't exist.</p>
-        <Link 
+        <Link
           href="/dashboard/expenditure/income"
           className="px-4 py-2 bg-gradient-to-r from-green-500 to-green-600 text-white rounded-lg hover:from-green-600 hover:to-green-700 transition-all"
         >
@@ -118,7 +121,7 @@ export default function IncomeDetailPage() {
           Edit
         </Link>}
       </div>
-      <AssignRecord id={record._id} status={record.status} />
+      {user?.fullAdmin && <AssignRecord id={record._id} status={record.status} />}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Main Content */}
@@ -126,7 +129,7 @@ export default function IncomeDetailPage() {
           {/* Income Details Card */}
           <div className="bg-white rounded-xl p-6 shadow-sm border border-gray-200">
             <h2 className="text-xl font-semibold text-gray-900 mb-4">Income Details</h2>
-            
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="space-y-1">
                 <div className="flex items-center gap-2 text-gray-600">
@@ -137,7 +140,7 @@ export default function IncomeDetailPage() {
                   {formatCurrency(record.amount, "KES")}
                 </p>
               </div>
-              
+
               <div className="space-y-1">
                 <div className="flex items-center gap-2 text-gray-600">
                   <FileText size={16} />
@@ -145,7 +148,7 @@ export default function IncomeDetailPage() {
                 </div>
                 <p className="text-lg font-medium text-gray-900">{record.category}</p>
               </div>
-              
+
               <div className="space-y-1">
                 <div className="flex items-center gap-2 text-gray-600">
                   <Calendar size={16} />
@@ -153,7 +156,7 @@ export default function IncomeDetailPage() {
                 </div>
                 <p className="text-gray-900">{formatDate(record?.date as any)}</p>
               </div>
-              
+
               <div className="space-y-1">
                 <div className="flex items-center gap-2 text-gray-600">
                   <User size={16} />
@@ -161,7 +164,7 @@ export default function IncomeDetailPage() {
                 </div>
                 <p className="text-gray-900">{record?.submittedBy?.name}</p>
               </div>
-              
+
               {record.approvedBy && (
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 text-gray-600">
@@ -171,7 +174,7 @@ export default function IncomeDetailPage() {
                   <p className="text-gray-900">{record.approvedBy.name}</p>
                 </div>
               )}
-              
+
               {record?.dateApproved && (
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 text-gray-600">
@@ -181,7 +184,7 @@ export default function IncomeDetailPage() {
                   <p className="text-gray-900">{formatDate(record?.dateApproved)}</p>
                 </div>
               )}
-              
+
               {record?.datePaid && (
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 text-gray-600">
@@ -192,7 +195,7 @@ export default function IncomeDetailPage() {
                 </div>
               )}
             </div>
-            
+
             {record.notes && (
               <div className="mt-6 pt-6 border-t border-gray-200">
                 <h3 className="text-lg font-medium text-gray-900 mb-2">Notes</h3>
@@ -204,7 +207,7 @@ export default function IncomeDetailPage() {
           {/* Status History Card */}
           <div className="bg-white rounded-xl p-6 shadow-sm border border-gray-200">
             <h2 className="text-xl font-semibold text-gray-900 mb-4">Status History</h2>
-            
+
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
@@ -218,7 +221,7 @@ export default function IncomeDetailPage() {
                 </div>
                 <StatusBadge status="draft" />
               </div>
-              
+
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <div className="p-2 bg-gray-100 rounded-lg">
@@ -231,7 +234,7 @@ export default function IncomeDetailPage() {
                 </div>
                 <StatusBadge status="pending" />
               </div>
-              
+
               {record?.dateApproved && (
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
@@ -246,7 +249,7 @@ export default function IncomeDetailPage() {
                   <StatusBadge status="approved" />
                 </div>
               )}
-              
+
               {record?.datePaid && (
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
@@ -270,15 +273,15 @@ export default function IncomeDetailPage() {
           {/* Status Card */}
           <div className="bg-white rounded-xl p-6 shadow-sm border border-gray-200">
             <h2 className="text-xl font-semibold text-gray-900 mb-4">Current Status</h2>
-            
+
             <div className="flex items-center justify-between mb-6">
               <StatusBadge status={record.status} />
               <span className="text-sm text-gray-600">Updated {formatDate(record.updatedAt as any)}</span>
             </div>
-            
+
             {/* Status Actions */}
             <div className="space-y-3">
-              {record.status === 'pending' && (
+              {(user?.role === 'admin' || user?.role === 'super_admin') && record.status === 'pending' && (
                 <>
                   <button
                     onClick={() => handleStatusUpdate('approved')}
@@ -296,8 +299,8 @@ export default function IncomeDetailPage() {
                   </button>
                 </>
               )}
-              
-              {record.status === 'approved' && (
+
+              {user?.role === 'super_admin' && record.status === 'approved' && (
                 <button
                   onClick={() => handleStatusUpdate('paid')}
                   disabled={isUpdating}
@@ -306,7 +309,7 @@ export default function IncomeDetailPage() {
                   Mark as Recorded
                 </button>
               )}
-              
+
               {(record.status === 'rejected' || record.status === 'paid') && (
                 <button
                   onClick={() => handleStatusUpdate('pending')}
@@ -323,7 +326,7 @@ export default function IncomeDetailPage() {
           {record.attachments && record.attachments.length > 0 && (
             <div className="bg-white rounded-xl p-6 shadow-sm border border-gray-200">
               <h2 className="text-xl font-semibold text-gray-900 mb-4">Attachments</h2>
-              
+
               <div className="space-y-3">
                 {record.attachments.map((attachment) => (
                   <a

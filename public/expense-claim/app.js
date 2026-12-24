@@ -15,7 +15,8 @@
 
   const cfgEl = document.getElementById("luna-config");   // JSON added by the Express router; absent in local mode
   const CFG = cfgEl ? JSON.parse(cfgEl.textContent) : null;
-  const SERVER = !!CFG;
+  const SERVER = false;
+  let profile;
   const REVIEW = CFG?.review || null;                // {token, claimId, role:"approver"|"accounts"} for emailed links
   document.body.classList.toggle("server", SERVER);
   document.body.classList.toggle("review", !!REVIEW);
@@ -63,58 +64,25 @@
   };
 
   // ------------------------------------------------------------------ storage: IndexedDB (local mode, and the draft in both modes)
-  const idb = (() => {
-    let dbp;
-    const open = () => dbp ??= new Promise((res, rej) => {
-      const r = indexedDB.open("luna-expense-claims", 1);
-      r.onupgradeneeded = () => r.result.createObjectStore("kv");
-      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
-    });
-    const run = async (mode, fn) => {
-      const db = await open();
-      return new Promise((res, rej) => {
-        const t = db.transaction("kv", mode); const req = fn(t.objectStore("kv"));
-        t.oncomplete = () => res(req?.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error("Storage full?"));
-      });
-    };
-    return {
-      get: (k) => run("readonly", (s) => s.get(k)),
-      set: (k, v) => run("readwrite", (s) => s.put(v, k)),
-      del: (k) => run("readwrite", (s) => s.delete(k)),
-    };
-  })();
-
   const summary = (c) => ({ id: c.id, number: c.number, date: c.date, emp: { name: c.emp.name }, project: c.project,
     status: c.status, total: totals(c).total, currency: c.currency, updatedAt: new Date().toISOString() });
 
   // Local backend ---------------------------------------------------------------
   const localApi = {
     async boot() {
-      return {
-        settings: { ...DEFAULT_SETTINGS, ...((await idb.get("settings")) || {}) },
-        people: (await idb.get("people")) || [], approvers: (await idb.get("approvers")) || [],
-      };
+      const result = await financeDocument("claim");
+      profile = result.profile;
+      return { settings: DEFAULT_SETTINGS, people: [], approvers: [] };
     },
-    async list() { return (await idb.get("index")) || []; },
-    async get(id) { return idb.get("claim:" + id); },
-    async save(c) {
-      await assignDocumentNumber("claim", c);
-      await idb.set("claim:" + c.id, c);
-      const idx = (await idb.get("index")) || [];
-      const i = idx.findIndex((x) => x.id === c.id); const s = summary(c);
-      if (i >= 0) idx[i] = s; else idx.unshift(s);
-      await idb.set("index", idx);
-      return c;
-    },
-    async remove(id) { await idb.del("claim:" + id); await idb.set("index", ((await idb.get("index")) || []).filter((x) => x.id !== id)); },
+    async list() { return (await financeDocument("claim")).history; },
+    async get(id) { return (await financeDocument("claim", id)).document; },
+    async save(c) { return (await financeDocument("claim", null, c)).document; },
     async act(c, action, p) {
-      const next = transition(structuredClone(c), action, p);
-      await this.save(next);
-      localMail(next, action);
-      return next;
+      if (action !== "submit") throw new Error("Manage approvals in Financial Management.");
+      return this.save(transition(structuredClone(c), action, p));
     },
-    saveSettings: (s) => idb.set("settings", s),
-    saveLists: async (people, approvers) => { await idb.set("people", people); await idb.set("approvers", approvers); },
+    saveSettings: async () => {},
+    saveLists: async () => {},
   };
 
   // Server backend (Express REST API) ------------------------------------------
@@ -137,7 +105,7 @@
     saveLists(people, approvers) { return this.call("POST", "lists", { people, approvers }); },
   };
 
-  const api = SERVER ? remoteApi : localApi;
+  const api = localApi;
 
   // ------------------------------------------------------------------ workflow (website-buttons/server/workflow.js runs the same rules)
   function transition(c, action, p = {}) {
@@ -227,14 +195,14 @@
   let clm;                 // the open claim
   const categories = () => settings.cats.split("\n").map((s) => s.trim()).filter(Boolean);
   const blankItem = () => ({ date: todayISO(), cat: categories()[0] || "", desc: "", receipt: "", qty: 1, price: "", receipts: [] });
-  const editable = () => !REVIEW && ["draft", "rejected"].includes(clm.status);
+  const editable = () => !clm.locked && !REVIEW && ["draft", "rejected"].includes(clm.status);
 
   function newClaim() {
     const date = todayISO();
-    const me = SERVER && CFG.user ? people.find((p) => p.email && p.email.toLowerCase() === CFG.user.email.toLowerCase()) : null;
+
     return {
       id: uid(), number: "Assigned on save", date, from: "", to: "", project: "", currency: "KES", purpose: "",
-      emp: me ? { ...me } : { name: SERVER ? CFG.user?.name || "" : "", id: "", role: "", dept: "", contact: "", email: SERVER ? CFG.user?.email || "" : "", pay: "" },
+      emp: { ...profile, pay: "" },
       items: [blankItem()], advance: "",
       approver: { name: settings.approver, email: settings.approverEmail },
       accounts: { name: settings.accName, email: settings.accEmail },
@@ -517,8 +485,8 @@
 
   // ------------------------------------------------------------------ workflow panel
   const lc = (s) => String(s || "").trim().toLowerCase();
-  const canApprove = () => !SERVER || REVIEW?.role === "approver" || (CFG.user && lc(CFG.user.email) === lc(clm.approver.email));
-  const canPay = () => !SERVER || REVIEW?.role === "accounts" || !!CFG.user?.canPay;
+  const canApprove = () => false;
+  const canPay = () => false;
 
   function renderWorkflow() {
     const s = clm.status, sg = clm.sigs || {};
@@ -527,14 +495,14 @@
       `<div class="wf ${done ? "done" : ""} ${active ? "active" : ""}"><h3>${title}<small>${esc(who || "")}</small></h3>${body}</div>`;
 
     const c1 = card("1 · Claimant signs", clm.emp.name, !!sg.claimant, editable(),
-      sg.claimant ? sigImg(sg.claimant) + (s === "pending" && !REVIEW ? `<div class="btns"><button data-wf="withdraw">Withdraw to edit</button></div>` : "")
-        : editable() ? `<p>Upload your signature; the claim is saved and ${SERVER ? "emailed" : "an email draft is opened"} to the approver.</p><div class="btns"><button class="primary" data-wf="submit">✍ Sign &amp; submit for approval</button></div>`
+      sg.claimant ? sigImg(sg.claimant) + (s === "pending" && editable() ? `<div class="btns"><button data-wf="withdraw">Withdraw to edit</button></div>` : "")
+        : editable() ? `<p>Upload your signature; the claim is submitted for review in Financial Management.</p><div class="btns"><button class="primary" data-wf="submit">✍ Sign &amp; submit for approval</button></div>`
         : `<p>Not signed yet.</p>`);
 
     const c2 = card("2 · Approver signs", clm.approver.name || clm.approver.email, !!sg.approver, s === "pending",
       sg.approver ? sigImg(sg.approver)
         : s === "pending" ? (canApprove() ? `<p>Review the claim and receipts on the right.</p><div class="btns"><button class="primary" data-wf="approve">✍ Approve &amp; sign</button><button class="danger" data-wf="reject">Return for changes</button></div>`
-          : `<p>Waiting for ${esc(clm.approver.name || clm.approver.email)}. They were emailed a link to approve.</p>`)
+          : `<p>Waiting for ${esc(clm.approver.name || clm.approver.email)}. Review is available in Financial Management.</p>`)
         : `<p>${s === "rejected" ? "Returned for changes." : "After the claimant signs."}</p>`);
 
     const c3 = card("3 · Accounts signs &amp; pays", clm.accounts.name, !!sg.accounts, s === "approved",
@@ -563,7 +531,7 @@
         if (noRcpt && !confirm(`${noRcpt} expense line(s) have no receipt attached. Submit anyway?`)) return;
         payload = await askSignature({ title: `Sign claim ${clm.number}`, button: "Sign & submit" });
         if (!payload) return;
-        await persist(true);
+        if (!(await persist(true))) return;
       }
       if (action === "withdraw" && !confirm("Withdraw this claim? Your signature is removed so you can edit it, and the approver's link stops working.")) return;
       if (action === "approve") {
@@ -587,9 +555,7 @@
       if (!REVIEW) index = await api.list();
       fillForm(); update(true, true);
       if (res.mailed === false) return alert("Saved, but the notification email could not be sent. Please tell the next person yourself, and ask the website manager to check the email settings.");
-      toast({ submit: SERVER ? `Submitted – ${clm.approver.name} has been emailed` : "Submitted – send the email that opened",
-        withdraw: "Withdrawn – you can edit the claim again", approve: SERVER ? "Approved – accounts has been emailed" : "Approved – send the email to accounts",
-        reject: "Returned to the claimant", pay: SERVER ? "Payment saved – summary emailed to everyone" : "Payment saved – send the summary email" }[action]);
+      toast("Submitted for review in Financial Management.");
     } catch (err) { fail(err); }
   });
 
@@ -746,14 +712,13 @@
     $("#t-total").textContent = money(Math.abs(t.total));
   }
 
-  let draftTimer;
+
   function update(forceReceipts) {
     renderPreview(forceReceipts);
     renderTotalsBox();
     renderWorkflow();
     if (REVIEW) return;
-    clearTimeout(draftTimer);
-    draftTimer = setTimeout(() => idb.set("draft", clm).catch(() => toast("Could not keep a draft copy – browser storage is full")), 400);
+
   }
 
   // ------------------------------------------------------------------ save / history
@@ -810,7 +775,7 @@
         <td>${esc(h.number)}</td><td>${esc(fmtShort(h.date))}</td><td>${esc(h.emp?.name)}</td>
         <td><span class="chip ${esc(h.status)}">${esc(STATUS[h.status] || "Draft")}</span></td>
         <td class="num">${esc(money(h.total, h.currency))}</td>
-        <td><button data-h="open">Open</button> <button data-h="copy" title="New claim with the same claimant and expenses (without receipts)">Duplicate</button> <button data-h="del" class="danger">Delete</button></td>
+        <td><button data-h="open">Open</button> <button data-h="copy" title="New claim with the same claimant and expenses (without receipts)">Duplicate</button></td>
       </tr>`).join("") : `<tr><td colspan="6" class="empty">No saved claims yet.</td></tr>`;
   }
 
@@ -823,14 +788,11 @@
       if (b.dataset.h === "copy") {
         const src = normalize(await busy(() => api.get(h.id)).then((r) => r.claim || r));
         const fresh = newClaim();
-        clm = { ...fresh, emp: src.emp, project: src.project, purpose: src.purpose, currency: src.currency, approver: src.approver, accounts: src.accounts,
+        clm = { ...fresh, project: src.project, purpose: src.purpose, currency: src.currency, approver: src.approver, accounts: src.accounts,
           items: src.items.map((it) => ({ ...it, receipt: "", receipts: [] })) };
         fillForm(); update(true); $("#dlg-history").close(); toast(`Duplicated as ${clm.number}`);
       }
-      if (b.dataset.h === "del" && confirm(`Delete claim ${h.number} (${h.emp?.name}) and its receipts? This cannot be undone.`)) {
-        await busy(() => api.remove(h.id)); index = await api.list(); renderHistory();
-        if (clm.id === h.id) { clm = newClaim(); fillForm(); update(true); }
-      }
+
     } catch (err) { fail(err); }
   });
 
@@ -853,26 +815,6 @@
       download(`luna-expense-claims-${todayISO()}.csv`, [head.map(q).join(","), ...lines].join("\r\n"), "text/csv");
     } catch (err) { fail(err); }
   };
-  $("#btn-backup").onclick = async () => {
-    const claims = await busy(() => Promise.all(index.map((h) => api.get(h.id))));
-    download(`luna-expense-backup-${todayISO()}.json`, JSON.stringify({ kind: "luna-expense-claims", settings, people, approvers, claims }), "application/json");
-  };
-  $("#backup-file").onchange = async (e) => {
-    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-    try {
-      const data = JSON.parse(await f.text());
-      if (data.kind !== "luna-expense-claims" || !Array.isArray(data.claims)) throw new Error("not an expense-claim backup file");
-      if (!confirm(`Restore ${data.claims.length} claims and ${data.people?.length ?? 0} people from this backup?\nClaims with the same ID here are replaced; settings are replaced.`)) return;
-      await busy(async () => {
-        settings = { ...DEFAULT_SETTINGS, ...(data.settings || {}) }; await api.saveSettings(settings);
-        people = data.people || []; approvers = data.approvers || []; await api.saveLists(people, approvers);
-        for (const c of data.claims) await api.save(normalize(c));
-        index = await api.list();
-      });
-      renderLists(); renderHistory(); renderItemsForm(); update(true); toast("Backup restored");
-    } catch (err) { alert("Could not read that file: " + err.message); }
-  };
-
   // ------------------------------------------------------------------ settings dialog
   const SET = { "#s-name": "name", "#s-line2": "line2", "#s-email": "email", "#s-tel": "tel", "#s-city": "city",
     "#s-banner": "banner", "#s-approver": "approver", "#s-approver-email": "approverEmail",
@@ -928,10 +870,8 @@
         clm = normalize((await api.get(REVIEW.claimId)).claim);
       } else {
         index = await api.list();
-        const draft = await idb.get("draft").catch(() => null);
-        clm = draft && draft.items && draft.emp ? normalize(draft) : newClaim();
-        // the draft may be an old copy of a claim that has since moved on (e.g. approved elsewhere)
-        if (SERVER && draft && index.some((h) => h.id === draft.id && h.status !== draft.status)) clm = normalize((await api.get(draft.id)).claim);
+        const requested = new URLSearchParams(location.search).get("id");
+        clm = requested ? normalize(await api.get(requested)) : newClaim();
       }
       renderLists(); fillForm(); fitZoom(); update(true);
       window.addEventListener("load", layout);

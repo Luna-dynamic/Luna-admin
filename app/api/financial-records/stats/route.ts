@@ -1,3 +1,4 @@
+import { isAdministrator } from "@/lib/projects";
 // app/api/financial-records/stats/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 // import dbConnect from '@/lib/mongodb';
@@ -21,7 +22,8 @@ async function getStats(request: NextRequest) {
       if (endDate) dateFilter.$lte = new Date(endDate);
     }
 
-    const query = { status: { $ne: "draft" }, ...(dateFilter.$gte || dateFilter.$lte ? { date: dateFilter } : {}) };
+    const user = (request as any).user;
+    const query = { ...(!isAdministrator(user.role) && { submittedBy: user._id }), status: { $ne: "draft" }, ...(dateFilter.$gte || dateFilter.$lte ? { date: dateFilter } : {}) };
 
     // Aggregate statistics
     const [incomeStats, expenditureStats, categoryBreakdown] = await Promise.all([
@@ -37,7 +39,7 @@ async function getStats(request: NextRequest) {
           },
         },
       ]),
-      
+
       // Total expenditure
       FinancialRecord.aggregate([
         { $match: { type: 'expenditure', ...query } },
@@ -50,7 +52,7 @@ async function getStats(request: NextRequest) {
           },
         },
       ]),
-      
+
       // Category breakdown
       FinancialRecord.aggregate([
         { $match: { type: 'expenditure', ...query } },
@@ -118,4 +120,4 @@ async function getStats(request: NextRequest) {
     );
   }
 }
-export const GET = withAuth(getStats, { roles: ["admin", "super_admin"] });
+export const GET = withAuth(getStats);

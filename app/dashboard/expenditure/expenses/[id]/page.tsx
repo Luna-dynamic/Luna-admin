@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
+import DocumentGenerator from "../../DocumentGenerator";
 import AssignRecord from "@/components/expenditure/AssignRecord";
 import { useAuth } from "@/context/AuthContext";
 import { ArrowLeft, Edit, Trash2, Calendar, DollarSign, Tag, FileText, Paperclip } from "lucide-react";
@@ -78,6 +79,8 @@ export default function ExpenseDetailPage() {
     }).format(new Date(date));
   };
 
+  if (record?.generatorId) return <DocumentGenerator kind={record.type === "income" ? "invoice" : "claim"} id={record.generatorId} recordId={record._id}/>;
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -90,7 +93,7 @@ export default function ExpenseDetailPage() {
     return (
       <div className="space-y-6">
         <div className="flex items-center">
-          <Link 
+          <Link
             href="/dashboard/expenditure/expenses"
             className="flex items-center gap-2 px-3 py-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
           >
@@ -117,7 +120,7 @@ export default function ExpenseDetailPage() {
     <div className="space-y-6">
       {/* Navigation */}
       <div className="flex items-center justify-between">
-        <Link 
+        <Link
           href="/dashboard/expenditure/expenses"
           className="flex items-center gap-2 px-3 py-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
         >
@@ -143,7 +146,7 @@ export default function ExpenseDetailPage() {
           </button>
         </div>}
       </div>
-      <AssignRecord id={record._id} status={record.status} />
+      {user?.fullAdmin && <AssignRecord id={record._id} status={record.status} />}
 
       {/* Header */}
       <div className="bg-white rounded-xl p-6 shadow-sm border border-gray-200">
@@ -266,4 +269,4 @@ export default function ExpenseDetailPage() {
       </div>
     </div>
   );
-} 
+}

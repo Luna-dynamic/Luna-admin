@@ -22,8 +22,8 @@ const getTaskStats = async (request: NextRequest) => {
     }
 
     // Build match query based on user role
-    const matchQuery = user.role === 'super_admin' 
-      ? {} 
+    const matchQuery = user.role === 'super_admin'
+      ? {}
       : {
           $or: [
             { 'assignedTo.userId': new mongoose.Types.ObjectId(user._id) },
@@ -31,6 +31,7 @@ const getTaskStats = async (request: NextRequest) => {
           ]
         };
 
+    Object.assign(matchQuery, { pathwayId: { $exists: false } });
     // Get overall statistics
     const overallStats = await Task.aggregate([
       { $match: matchQuery },
@@ -164,10 +165,10 @@ const getTaskStats = async (request: NextRequest) => {
           }
         }
       },
-      { 
-        $sort: { 
+      {
+        $sort: {
           _id: 1 // Sort by priority: low, medium, high, urgent
-        } 
+        }
       }
     ]);
 
@@ -176,7 +177,7 @@ const getTaskStats = async (request: NextRequest) => {
     sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
 
     const recentActivity = await Task.aggregate([
-      { 
+      {
         $match: {
           ...matchQuery,
           createdAt: { $gte: sevenDaysAgo }

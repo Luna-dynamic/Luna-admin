@@ -1,0 +1,84 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import Link from "next/link";
+import { Plus, Search, Users, CalendarDays, FolderKanban, CircleCheck, Clock3, Activity, ArrowUpRight } from "lucide-react";
+import { statuses, type Project, type Member } from "@/lib/projects";
+import { Badge, Progress, ProjectForm, TaskForm, request, field, panel, dates, mainButton, plainButton } from "@/components/projects/ProjectForms";
+
+export default function ProjectsPage() {
+  const [data, setData] = useState<{ projects: Project[]; people: Member[]; admin: boolean }>();
+  const [drawer, setDrawer] = useState("");
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("");
+  const [category, setCategory] = useState("");
+  const [sort, setSort] = useState("updated");
+  const [message, setMessage] = useState("");
+  useEffect(() => { request("").then(setData).catch(error => setMessage(error.message)); }, []);
+  const projects = data?.projects ?? [];
+  const owner = (p: Project) => data?.people.find(person => person.id === p.owner)?.name || "Unavailable";
+  const cards = [
+    { label: "Total projects", value: "", icon: FolderKanban },
+    { label: "Active projects", value: "Active", icon: Activity },
+    { label: "In planning", value: "Planning", icon: Clock3 },
+    { label: "Completed", value: "Completed", icon: CircleCheck },
+  ];
+  const filtered = projects.filter(p => (!status || p.status === status) && (!category || p.category === category) &&
+    [p.name, p.description, p.category, owner(p)].join(" ").toLowerCase().includes(search.trim().toLowerCase()))
+    .sort((a, b) => sort === "name" ? a.name.localeCompare(b.name) : sort === "progress" ? b.progress - a.progress :
+      sort === "end" ? (a.end || "9999").localeCompare(b.end || "9999") : b.updatedAt.localeCompare(a.updatedAt));
+
+  return <main className="max-w-7xl mx-auto space-y-6 text-slate-900">
+    <div className="flex flex-wrap items-center justify-between gap-4">
+      <h1 className="text-3xl font-bold tracking-tight">Pathways / Projects</h1>
+      {data?.admin && <div className="flex flex-wrap gap-2">
+        <button className={plainButton} onClick={() => setDrawer("task")}><Plus size={18}/>Standalone task</button>
+        <button className={mainButton} onClick={() => setDrawer("project")}><Plus size={18}/>Create New Project</button>
+      </div>}
+    </div>
+    {message && <p role="status" className="bg-orange-50 rounded-lg px-4 py-3">{message}</p>}
+    {data && <>
+      <section className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+        {cards.map(({ label, value, icon: Icon }) => <button key={label} aria-pressed={status === value} onClick={() => setStatus(status === value ? "" : value)}
+          className={panel + " text-left hover:border-orange-400 transition-colors " + (status === value ? "ring-1 ring-orange-400" : "")}>
+          <div className="flex justify-between gap-2 text-slate-600 text-sm"><span>{label}</span><Icon size={18}/></div>
+          <div className="text-3xl font-bold mt-3">{projects.filter(p => !value || p.status === value).length}</div>
+        </button>)}
+      </section>
+      <section className="grid sm:grid-cols-2 xl:grid-cols-5 gap-3">
+        <label className="relative xl:col-span-2"><Search size={18} className="absolute left-3 top-3 text-slate-400"/>
+          <input type="search" aria-label="Search projects" className={field + " pl-10"} placeholder="Search projects or owners" value={search} onChange={e => setSearch(e.target.value)}/>
+        </label>
+        <select className={field} aria-label="Status" value={status} onChange={e => setStatus(e.target.value)}>
+          <option value="">All statuses</option>{statuses.map(s => <option key={s}>{s}</option>)}
+        </select>
+        <select className={field} aria-label="Category" value={category} onChange={e => setCategory(e.target.value)}>
+          <option value="">All categories</option>{[...new Set(projects.map(p => p.category).filter(Boolean))].sort().map(c => <option key={c}>{c}</option>)}
+        </select>
+        <select className={field} aria-label="Sort projects" value={sort} onChange={e => setSort(e.target.value)}>
+          <option value="updated">Last updated</option><option value="name">Name A?Z</option>
+          <option value="progress">Highest progress</option><option value="end">Completion date</option>
+        </select>
+      </section>
+      {!filtered.length && <p className={panel}>{projects.length ? "No projects match these filters." : "No projects yet."}</p>}
+      <div className="grid lg:grid-cols-2 2xl:grid-cols-3 gap-4">
+        {filtered.map(p => <Link key={p.id} href={"/dashboard/projects/" + p.id}
+          className={panel + " flex flex-col gap-4 hover:shadow-md hover:border-orange-300 transition-all"}>
+          <div className="flex items-start justify-between gap-3"><span className="text-xs uppercase text-slate-500 font-medium">{p.category || "Uncategorized"}</span><Badge status={p.status}/></div>
+          <div className="flex-1">
+            <h2 className="font-semibold text-xl flex justify-between gap-2"><span className="break-words min-w-0">{p.name}</span><ArrowUpRight size={18} className="shrink-0 text-slate-400"/></h2>
+            <p className="text-sm text-slate-600 line-clamp-2 mt-2">{p.description}</p>
+          </div>
+          <div className="flex flex-wrap gap-3 justify-between text-sm"><span>{owner(p)}</span><span className="flex gap-1 items-center"><Users size={16}/>{p.members.length} members</span></div>
+          <Progress value={p.progress}/>
+          <div className="border-t border-slate-100 pt-3 text-sm text-slate-600 space-y-2">
+            <p className="flex gap-2 items-center"><CalendarDays size={15}/>{dates(p.start)} ? {dates(p.end)}</p>
+            <p className="text-xs text-slate-500">Updated {dates(p.updatedAt)}</p>
+          </div>
+        </Link>)}
+      </div>
+      {drawer === "project" && <ProjectForm admin people={data.people} close={() => setDrawer("")} saved={id => window.location.assign("/dashboard/projects/" + id)}/>}
+      {drawer === "task" && <TaskForm people={data.people} close={() => setDrawer("")} saved={() => { setDrawer(""); setMessage("Standalone task created. The member can open it under My tasks."); }}/>}
+    </>}
+  </main>;
+}

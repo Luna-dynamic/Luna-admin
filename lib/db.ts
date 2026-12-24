@@ -48,14 +48,13 @@ export async function connectDB(): Promise<typeof mongoose> {
   };
 
   console.log('Connecting to MongoDB...');
-  
+
   try {
-    console.log(MONGODB_URI, mongoose.connect)
     cached.promise = mongoose.connect(MONGODB_URI, opts);
     cached.conn = await cached.promise;
-    
+
     console.log('✅ Connected to MongoDB successfully');
-    
+
     // Set up event listeners
     mongoose.connection.on('error', (err) => {
       console.error('❌ MongoDB connection error:', err);
@@ -97,5 +96,3 @@ export async function disconnectDB(): Promise<void> {
     throw error;
   }
 }
-
-

@@ -16,7 +16,7 @@
     <button id="btn-new" class="staff-only" title="Start a blank claim with a number assigned on save">New claim</button>
     <button id="btn-save" class="staff-only" title="Save this claim">Save</button>
     <button id="btn-history" class="staff-only">History</button>
-    <button id="btn-settings" class="staff-only">Company settings</button>
+    <button id="btn-settings" hidden class="staff-only">Company settings</button>
     <button id="btn-pdf" class="primary" title="Opens the print dialog — choose “Save as PDF”. Receipts print on page 2 onwards.">Download PDF</button>
   </div>
 </header>
@@ -47,15 +47,15 @@
 
     <h2>Claimant <span class="hint">pick a saved person or type a new one</span></h2>
     <label>Full name
-      <input id="f-emp-name" list="emp-list" autocomplete="off">
+      <input id="f-emp-name" readonly list="emp-list" autocomplete="off">
       <datalist id="emp-list"></datalist>
     </label>
     <div class="grid2">
-      <label>Staff / ID no.<input id="f-emp-id"></label>
-      <label>Position / role<input id="f-emp-role"></label>
-      <label>Department<input id="f-emp-dept"></label>
-      <label>Phone<input id="f-emp-contact"></label>
-      <label>Email <span class="hint">gets the approval / payment emails</span><input id="f-emp-email" type="email"></label>
+      <label>PF number<input id="f-emp-id" readonly></label>
+      <label>Position / role<input id="f-emp-role" readonly></label>
+      <label>Department<input id="f-emp-dept" readonly></label>
+      <label>Phone<input id="f-emp-contact" readonly></label>
+      <label>Email <span class="hint">gets the approval / payment emails</span><input id="f-emp-email" readonly type="email"></label>
       <label>Reimburse to <span class="hint">M-Pesa no. or bank</span><input id="f-emp-pay"></label>
     </div>
 
@@ -106,8 +106,8 @@
   </table>
   <div class="dlg-foot">
     <button id="btn-export-csv">Export history (CSV)</button>
-    <button id="btn-backup" class="local-only">Back up all data</button>
-    <label class="filebtn local-only">Restore backup<input type="file" id="backup-file" accept=".json"></label>
+    <button id="btn-backup" hidden class="local-only">Back up all data</button>
+    <label class="filebtn local-only" hidden>Restore backup<input type="file" id="backup-file" accept=".json"></label>
   </div>
 </dialog>
 
@@ -156,7 +156,7 @@
 <div id="busy" class="no-print"><div>Working…</div></div>
 <div id="toast" class="no-print"></div>
 
-<script src="/document-number.js"></script>
-<script src="app.js?v=2"></script>
+<script src="/document-number.js?v=3"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

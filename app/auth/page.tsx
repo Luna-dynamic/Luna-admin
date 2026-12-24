@@ -18,6 +18,7 @@ interface ApiResponse {
   success: boolean;
   message?: string;
   data?: any;
+  user?: { profileComplete: boolean };
   status: number;
 }
 
@@ -26,7 +27,7 @@ export default function AuthPage() {
   const router = useRouter();
   const authParam = searchParams.get('auth');
   const {loading:userloading, isAuthenticated} = useAuth()
-  
+
   const [isLogin, setIsLogin] = useState(authParam !== 'register');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -50,7 +51,7 @@ export default function AuthPage() {
   const updateURL = (authType: 'login' | 'register') => {
     const currentURL = new URL(window.location.href);
     currentURL.searchParams.set('auth', authType);
-    
+
     // Use router.replace to update URL without page reload
     router.replace(currentURL.pathname + '?' + currentURL.searchParams.toString());
   };
@@ -122,7 +123,7 @@ export default function AuthPage() {
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
-    
+
     // Clear error for this field
     if (errors[name as keyof FormData]) {
       setErrors(prev => ({ ...prev, [name]: '' }));
@@ -138,13 +139,13 @@ export default function AuthPage() {
 
     try {
       const endpoint = isLogin ? '/api/auth/login' : '/api/auth/register';
-      const payload = isLogin 
+      const payload = isLogin
         ? { email: formData.email, password: formData.password }
-        : { 
-            name: formData.name, 
-            email: formData.email, 
+        : {
+            name: formData.name,
+            email: formData.email,
             password: formData.password,
-            role: 'normal' 
+            role: 'normal'
           };
 
       const response = await fetch(endpoint, {
@@ -160,7 +161,7 @@ export default function AuthPage() {
           setMessage({ type: 'success', text: data.message || 'Login successful!' });
           // Redirect to dashboard or reload page
           setTimeout(() => {
-            window.location.assign('/dashboard');
+            window.location.assign(data.user?.profileComplete ? '/dashboard' : '/profile');
           }, 1500);
         } else {
           setMessage({ type: 'success', text: data.message || 'Registration successful!' });
@@ -190,9 +191,9 @@ export default function AuthPage() {
       const response = await fetch('/api/auth/email/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          email: verificationEmail, 
-          code: verificationCode 
+        body: JSON.stringify({
+          email: verificationEmail,
+          code: verificationCode
         }),
       });
 
@@ -289,8 +290,8 @@ export default function AuthPage() {
                 {isLogin ? 'Welcome back' : 'Create account'}
               </h2>
               <p className="text-slate-400 mt-2">
-                {isLogin 
-                  ? 'Sign in to your account to continue' 
+                {isLogin
+                  ? 'Sign in to your account to continue'
                   : 'Join us and start your journey today'
                 }
               </p>
@@ -299,8 +300,8 @@ export default function AuthPage() {
             {/* Message */}
             {message && (
               <div className={`mb-6 p-4 rounded-lg flex items-center gap-2 transform transition-all duration-300 ${
-                message.type === 'success' 
-                  ? 'bg-green-500/10 text-green-400 border border-green-500/30' 
+                message.type === 'success'
+                  ? 'bg-green-500/10 text-green-400 border border-green-500/30'
                   : 'bg-red-500/10 text-red-400 border border-red-500/30'
               }`}>
                 {message.type === 'success' ? (
@@ -479,13 +480,13 @@ export default function AuthPage() {
                 {isLogin ? 'Welcome Back!' : 'Join LUNA ADMIN'}
               </h3>
               <p className="text-xl text-slate-300">
-                {isLogin 
+                {isLogin
                   ? 'Access your account and continue managing your dashboard with powerful admin tools.'
                   : 'Create an account and unlock the full potential of our management portal.'
                 }
               </p>
             </div>
-            
+
             {/* Decorative elements */}
             <div className="absolute top-20 left-20 w-32 h-32 bg-gradient-to-r from-yellow-400/10 to-orange-500/10 rounded-full animate-pulse"></div>
             <div className="absolute bottom-20 right-20 w-24 h-24 bg-gradient-to-r from-orange-500/10 to-red-500/10 rounded-full animate-pulse delay-1000"></div>

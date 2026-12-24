@@ -1,3 +1,5 @@
+import Project from "@/models/Project";
+import { canReservePF, ensurePF } from "@/lib/staffNumber";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
@@ -50,13 +52,20 @@ async function list(request: Request) {
   await connectDB();
   const filter = fullAdmin(actor) ? {} : { role: { $in: ["normal", "moderator"] } };
   const users = await User.find(filter)
-    .select("name email role isEmailVerified isActive scoped assignments sessionVersion +accessHistory")
+    .select("name email role pfNumber isEmailVerified isActive scoped assignments sessionVersion +accessHistory")
     .slice("accessHistory", -5).sort({ name: 1 }).lean<IUser[]>();
+  if (fullAdmin(actor)) {
+    for (const person of users) {
+      if (person.isEmailVerified && !person.pfNumber) person.pfNumber = await ensurePF(person);
+    }
+  }
+  const projects = await Project.find({ status: { $nin: ["Archived", "Completed"] } }).select("name members").sort({ name: 1 }).lean();
   return NextResponse.json({
+    projects, reservePF: canReservePF(actor),
     full: fullAdmin(actor), superAdmin: actor.role === "super_admin",
     supervisors: users.filter(p => p.isActive && p.isEmailVerified).map(p => ({ id: String(p._id), name: p.name, email: p.email })),
     people: users.filter(person => fullAdmin(actor) || canEdit(actor, person)).map(person => ({
-      id: String(person._id), name: person.name, email: person.email, role: person.role,
+      id: String(person._id), name: person.name, email: person.email, role: person.role, pfNumber: person.pfNumber,
       isActive: person.isActive, verified: person.isEmailVerified, version: person.sessionVersion,
       assignments: person.assignments ?? [], editable: canEdit(actor, person),
       history: fullAdmin(actor) ? person.accessHistory ?? [] : [],
@@ -89,6 +98,9 @@ async function save(request: Request) {
   const today = new Date().toISOString().slice(0, 10);
   const teams = new Set<string>();
   for (const a of data.assignments) {
+    if (a.project && (!id.safeParse(a.project).success || !await Project.exists({ _id: a.project, ...(fullAdmin(actor) ? {} : { members: data.id }), status: { $nin: ["Archived", "Completed"] } }))) {
+      return fail("Choose an available project.", 400);
+    }
     const key = a.department + ":" + a.project.toLowerCase();
     if (teams.has(key)) return fail("Use one assignment per department and project.", 400);
     teams.add(key);
@@ -134,6 +146,13 @@ async function save(request: Request) {
     { $set: changes, $inc: { sessionVersion: 1 }, $push: { accessHistory: audit } },
   );
   if (!updated.modifiedCount) return fail("This account changed. Refresh before saving again.", 409);
+  if (fullAdmin(actor)) {
+    for (const a of data.assignments.filter(a => a.project)) {
+      await Project.updateOne({ _id: a.project, members: { $ne: data.id }, status: { $nin: ["Archived", "Completed"] } },
+        { $addToSet: { members: data.id }, $inc: { revision: 1 },
+          $push: { activity: { at: new Date(), actor: actor.name, description: "Added " + target.name + " through Staff & Access" } } });
+    }
+  }
   return NextResponse.json({ message: "Access saved. The employee can sign in with the updated permissions." });
 }
 

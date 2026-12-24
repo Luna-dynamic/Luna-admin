@@ -6,6 +6,8 @@ export interface IFinancialRecord extends Document<string> {
   _id: string;
   receipt?: { data: Buffer; type: string };
   hasReceipt?: boolean;
+  document?: Record<string, unknown>;
+  generatorId?: string;
   documentNumber?: string;
   project?: string;
   assignedTo?: Types.ObjectId;
@@ -44,6 +46,8 @@ const FinancialRecordSchema = new Schema<IFinancialRecord>(
   {
     receipt: { type: new Schema({ data: Buffer, type: String }, { _id: false }), select: false },
   hasReceipt: { type: Boolean, default: false },
+  document: { type: Schema.Types.Mixed, select: false },
+  generatorId: { type: String, unique: true, sparse: true },
   documentNumber: { type: String },
   project: { type: String },
   assignedTo: { type: Schema.Types.ObjectId, ref: "User", index: true },
@@ -90,6 +94,7 @@ const FinancialRecordSchema = new Schema<IFinancialRecord>(
       default: 'pending',
     },
     submittedBy: {
+      index: true,
       type: Schema.Types.ObjectId,
       ref: 'User',
     },

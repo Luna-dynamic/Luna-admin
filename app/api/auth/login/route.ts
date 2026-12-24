@@ -1,3 +1,6 @@
+import { after } from "next/server";
+import { sendBirthdays } from "@/lib/birthdays";
+import { ensurePF } from "@/lib/staffNumber";
 import { fullAdmin, canManageStaff, navigation } from "@/lib/access";
 
 import { NextRequest } from 'next/server';
@@ -16,17 +19,17 @@ const loginSchema = z.object({
 export async function POST(request: NextRequest) {
   try {
     await connectDB();
-    
+
     const body = await request.json();
     const { email, password } = loginSchema.parse(body);
 
     // Check rate limits BEFORE attempting login
-    const rateLimitResult = await checkUpstashLoginRateLimit(request, email);
-    
+    const rateLimitResult = await checkUpstashLoginRateLimit(request, email.toLowerCase());
+
     if (!rateLimitResult.allowed) {
       let message = 'Too many login attempts. Please try again later.';
       let retryAfter = 15 * 60; // 15 minutes default
-      
+
       if (rateLimitResult.isStrictBlocked) {
         message = 'Account temporarily suspended due to suspicious activity. Please try again in 24 hours.';
         retryAfter = 24 * 60 * 60; // 24 hours
@@ -44,12 +47,12 @@ export async function POST(request: NextRequest) {
         message,
         status: 429,
       });
-      
+
       response.headers.set('Retry-After', retryAfter.toString());
       response.headers.set('X-RateLimit-Limit', '10');
       response.headers.set('X-RateLimit-Remaining', '0');
       response.headers.set('X-RateLimit-Reset', rateLimitResult.ipLimit.resetTime.toString());
-      
+
       return response;
     }
 
@@ -58,7 +61,7 @@ export async function POST(request: NextRequest) {
     if (!user) {
       // Record failed login attempt
       await recordUpstashFailedLogin(request, email);
-      
+
       return returnError({
         message: 'Invalid credentials',
         status: 401,
@@ -70,7 +73,7 @@ export async function POST(request: NextRequest) {
     if (!isPasswordValid) {
       // Record failed login attempt
       await recordUpstashFailedLogin(request, email);
-      
+
       return returnError({
         message: 'Invalid credentials',
         status: 401,
@@ -92,6 +95,8 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    const pfNumber = await ensurePF(user);
+    if (!process.env.CRON_SECRET) after(() => sendBirthdays().catch(() => console.error("Birthday check failed")));
     // A role change or suspension during login must invalidate the new session too.
     await user.incrementSessionVersion();
     user.lastLogin = new Date();
@@ -117,6 +122,7 @@ export async function POST(request: NextRequest) {
           name: user.name,
           email: user.email,
           role: user.role,
+          pfNumber, profileComplete: !!user.profileComplete,
           fullAdmin: fullAdmin(user),
           canManageStaff: canManageStaff(user),
           navigation: navigation(user),

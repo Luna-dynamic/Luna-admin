@@ -9,12 +9,12 @@ import {
 } from "@/lib/access";
 
 type Person = {
-  id: string; name: string; email: string; role: keyof typeof roleLabels;
+  id: string; name: string; email: string; pfNumber?: string; role: keyof typeof roleLabels;
   verified: boolean; isActive: boolean; editable: boolean; version: number;
   assignments: Assignment[];
   history: { at: string; name: string; reason: string; after: { role: string; assignments: Assignment[] } }[];
 };
-type Directory = { supervisors: { id: string; name: string; email: string }[]; people: Person[]; full: boolean; superAdmin: boolean };
+type Directory = { reservePF: boolean; projects: { _id: string; name: string; members: string[] }[]; supervisors: { id: string; name: string; email: string }[]; people: Person[]; full: boolean; superAdmin: boolean };
 const input = "block w-full border border-gray-300 rounded-lg px-3 py-2 bg-white text-sm mt-1";
 const button = "rounded-lg px-4 py-2 bg-orange-600 text-white disabled:opacity-50";
 const today = () => new Date().toISOString().slice(0, 10);
@@ -75,8 +75,12 @@ function AssignmentForm({ value, onChange, person, directory, remove }: {
           </select>
         </label>
         <label>Project {outside || value.lead ? "(required)" : "(optional)"}
-          <input className={input} maxLength={80} list="projects" required={outside || value.lead} value={value.project}
-            onChange={e => change({ project: e.target.value, lead: !!e.target.value && value.lead, extras: value.extras.filter(r => r !== "staff") })}/>
+          <select className={input} required={outside || value.lead} value={value.project}
+            onChange={e => change({ project: e.target.value, lead: !!e.target.value && value.lead, extras: value.extras.filter(r => r !== "staff") })}>
+            <option value="">No project</option>
+            {directory.projects.filter(p => directory.full || p.members.includes(person.id)).map(p => <option key={p._id} value={p._id}>{p.name}</option>)}
+          </select>
+          <Link className="text-xs text-orange-700" href="/dashboard/projects">Manage project membership</Link>
         </label>
         <label>Supervisor {intern && "(required)"}
           <select className={input} required={intern} value={value.supervisor} onChange={e => change({ supervisor: e.target.value })}>
@@ -110,7 +114,7 @@ function AssignmentForm({ value, onChange, person, directory, remove }: {
         {allowed.includes("staff") && !directory.superAdmin && <p>Staff administration requires Super Admin approval.</p>}
         {value.lead && <p>Project leads can assign and review tasks in this project.</p>}
         <strong>Access preview</strong> · {value.scope === "team" ? "Team records" : "Own and assigned records"}
-        {value.project && " · " + value.project}
+        {value.project && " / " + directory.projects.find(p => p._id === value.project)?.name}
         <p>{allowed.map(key => rights[key]).join(" · ") || "View only"}</p>
       </div>
     </fieldset>
@@ -132,8 +136,8 @@ export default function StaffAccess() {
   }
   useEffect(() => { load().catch(error => setMessage(error.message)); }, []);
   const people = directory?.people ?? [];
-  const filtered = people.filter(p => (p.name + " " + p.email).toLowerCase().includes(search.toLowerCase()));
-  const projects = [...new Set(people.flatMap(p => p.assignments.map(a => a.project)).filter(Boolean))];
+  const filtered = people.filter(p => (p.name + " " + p.email + " " + (p.pfNumber || "")).toLowerCase().includes(search.toLowerCase()));
+
   async function save() {
     if (!person || busy) return;
     setBusy(true);
@@ -162,10 +166,10 @@ export default function StaffAccess() {
       </div>
       {message && <p role="status" className="bg-orange-50 p-3 rounded-lg">{message}</p>}
       {directory && !person && <>
-        <input type="search" className={input} placeholder="Search staff by name or email" value={search} onChange={e => setSearch(e.target.value)}/>
+        <input type="search" className={input} placeholder="Search by name, email or PF number" value={search} onChange={e => setSearch(e.target.value)}/>
         <div className="divide-y bg-white rounded-xl border border-gray-200">
           {filtered.map(p => <div key={p.id} className="p-4 flex flex-wrap items-center gap-3 justify-between">
-            <div><strong>{p.name}</strong><p className="text-sm text-gray-500">{p.email}</p></div>
+            <div><strong>{p.name} {p.pfNumber && " / " + p.pfNumber}</strong><p className="text-sm text-gray-500">{p.email}</p></div>
             <div className="text-sm">
               {roleLabels[p.role]} · {!p.verified ? "Awaiting verification" : p.isActive ? "Active" : "Inactive"}
               <p className="text-gray-600">{activeAssignments(p).map(a => a.department + " · " + a.level).join(", ")}</p>
@@ -179,7 +183,7 @@ export default function StaffAccess() {
       </>}
       {directory && person && <form className="space-y-5 rounded-xl bg-white p-5 border border-gray-200" onSubmit={e => { e.preventDefault(); void save(); }}>
         <button type="button" onClick={() => { setPerson(undefined); setMessage(""); }} className="text-orange-700">Back to staff</button>
-        <h2 className="text-xl font-bold">{person.name} · {person.email}</h2>
+        <h2 className="text-xl font-bold">{person.name} {person.pfNumber} · {person.email}</h2>
         {!person.verified && <p className="text-orange-700">Email verification is required before access can be granted.</p>}
         <fieldset disabled={!person.editable || busy} className="space-y-4">
           <div className="grid sm:grid-cols-2 gap-4">
@@ -195,7 +199,7 @@ export default function StaffAccess() {
             <label className="flex gap-2 items-center"><input type="checkbox" checked={person.isActive} onChange={e => setPerson({ ...person, isActive: e.target.checked })}/> Account active</label>
           </div>
           {person.verified && !person.isActive && <p className="text-sm text-orange-700">Enable Account active to allow sign-in. Leave it off for suspended staff.</p>}
-          <datalist id="projects">{projects.map(p => <option key={p} value={p}/>)}</datalist>
+
           {person.assignments.map((a, index) => <AssignmentForm key={index} value={a} person={person} directory={directory}
             onChange={next => setPerson({ ...person, assignments: person.assignments.map((old, i) => i === index ? next : old) })}
             remove={() => setPerson({ ...person, assignments: person.assignments.filter((_, i) => i !== index) })}/>)}
@@ -207,6 +211,21 @@ export default function StaffAccess() {
             <button className={button} disabled={busy}><ShieldCheck className="inline mr-2" size={18}/>{busy ? "Saving..." : "Save access"}</button>
           </>}
         </fieldset>
+        {directory.reservePF && person.verified && person.pfNumber !== "LD0000" && <details>
+          <summary className="cursor-pointer font-medium">Assign a reserved PF number</summary>
+          <div className="flex flex-wrap gap-2 mt-3">
+            <input id="reserved-pf" className={input} placeholder="LD1000" />
+            <input id="pf-reason" className={input} placeholder="Reason for reservation" />
+            <button type="button" className={button} onClick={async () => {
+              const pfNumber = (document.getElementById("reserved-pf") as HTMLInputElement).value.trim().toUpperCase();
+              const reason = (document.getElementById("pf-reason") as HTMLInputElement).value;
+              const response = await fetch("/api/user/pf", { method: "PUT", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ id: person.id, pfNumber, reason }) });
+              setMessage((await response.json()).message);
+              if (response.ok) { setPerson({ ...person, pfNumber }); await load(); }
+            }}>Reserve PF</button>
+          </div>
+        </details>}
         {person.history.length > 0 && <details><summary>Recent access changes</summary>
           {person.history.slice().reverse().map(item => <p className="text-sm mt-2" key={item.at}>{new Date(item.at).toLocaleString()} · {item.name} · {item.reason}</p>)}
         </details>}

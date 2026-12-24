@@ -12,7 +12,7 @@ import NotificationService from '@/lib/notificationService';
 const getTaskComments = async (request: NextRequest, { params }: { params: { id: string } }) => {
   try {
     await connectDB();
-    
+
     const user = (request as any).user;
     if (!user) {
       return returnError({
@@ -31,7 +31,7 @@ const getTaskComments = async (request: NextRequest, { params }: { params: { id:
       });
     }
 
-    const task = await Task.findById(id).select('comments assignedTo assignedBy').lean();
+    const task = await Task.findOne({ _id: id, pathwayId: { $exists: false } }).select('comments assignedTo assignedBy').lean();
     if (!task) {
       return returnError({
         message: "Task not found",
@@ -59,7 +59,7 @@ const getTaskComments = async (request: NextRequest, { params }: { params: { id:
     const limit = parseInt(searchParams.get('limit') || '20');
 
     // Sort comments by creation date (newest first)
-    const sortedComments = [...task.comments].sort((a, b) => 
+    const sortedComments = [...task.comments].sort((a, b) =>
       new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
 
@@ -99,7 +99,7 @@ const getTaskComments = async (request: NextRequest, { params }: { params: { id:
 const addCommentsToTask = async (request: NextRequest, { params }: { params: { id: string } }) => {
   try {
     await connectDB();
-    
+
     const user = (request as any).user;
     if (!user) {
       return returnError({
@@ -127,7 +127,7 @@ const addCommentsToTask = async (request: NextRequest, { params }: { params: { i
       });
     }
 
-    const task = await Task.findById(id);
+    const task = await Task.findOne({ _id: id, pathwayId: { $exists: false } });
     if (!task) {
       return returnError({
         message: "Task not found",

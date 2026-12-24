@@ -22,7 +22,7 @@ const getTasks = async (request: NextRequest) => {
     await connectDB();
 
     const user = (request as any).user;
-    
+
     if (!user) {
       return returnError({
         message: "Not authorized",
@@ -41,7 +41,7 @@ const getTasks = async (request: NextRequest) => {
     const search = searchParams.get("search");
 
     // Build filter object
-    const filters: any = {};
+    const filters: any = { pathwayId: { $exists: false } };
 
     if (status) filters.status = status;
     if (priority) filters.priority = priority;
@@ -323,7 +323,7 @@ const createTask = async (request: NextRequest) => {
         title,
         username: assignedToName
       });
-      
+
       console.log(`Task notification email sent to ${assignedToEmail}`);
     } catch (emailError) {
       console.error("Failed to send email notification:", emailError);
@@ -487,7 +487,7 @@ const createMultipleTasks = async (request: NextRequest) => {
 
     return returnSuccess({
       message: `Tasks created successfully. ${successful} successful, ${failed} failed.`,
-      data: { 
+      data: {
         tasks: createdTasks,
         successful,
         failed,

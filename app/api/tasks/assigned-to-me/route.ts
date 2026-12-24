@@ -11,7 +11,7 @@ import mongoose from 'mongoose';
 const getAssignedToMeTasks = async (request: NextRequest) => {
   try {
     await connectDB();
-    
+
     const user = (request as any).user;
     if (!user) {
       return returnError({
@@ -32,6 +32,7 @@ const getAssignedToMeTasks = async (request: NextRequest) => {
 
     // Build query filters
     const filters: any = {
+      pathwayId: { $exists: false },
       'assignedTo.userId': new mongoose.Types.ObjectId(user._id)
     };
 

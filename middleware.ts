@@ -9,6 +9,7 @@ interface AuthResult {
     id: string;
     role: "admin" | "user" | "normal" | "partner" | "moderator" | "corporate" | "super_admin";
     fullAdmin: boolean;
+    profileComplete: boolean;
     canManageStaff: boolean;
     navigation: import("@/lib/access").WorkspaceNavigation;
   };
@@ -34,10 +35,10 @@ const REDIRECT_ROUTES = {
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const token = request.cookies.get("auth-token")?.value || "";
-  
-  
-  
- 
+
+
+
+
   if (!token) {
     console.log("[Middleware] No auth token found, redirecting to login");
 
@@ -53,6 +54,9 @@ export async function middleware(request: NextRequest) {
       return createRedirectResponse(request, REDIRECT_ROUTES.login);
     }
 
+    if (!authResult.user?.profileComplete && pathname !== "/profile") {
+      return createRedirectResponse(request, "/profile");
+    }
     if (!authResult.user?.fullAdmin) {
       // Role-based access control
       const accessResult = checkRouteAccess(pathname, authResult.user);
@@ -138,8 +142,7 @@ function checkRouteAccess(pathname: string, user?: AuthResult["user"]) {
   }
 
 
-  if (pathname.startsWith("/invoice-generator") || pathname.startsWith("/expense-claim") ||
-      pathname.startsWith("/uploads/receipts")) {
+  if (pathname.startsWith("/uploads/receipts")) {
     return { allowed: false, redirectTo: "/dashboard/workspace" };
   }
 
@@ -153,7 +156,11 @@ function checkRouteAccess(pathname: string, user?: AuthResult["user"]) {
 
   // Restricted accounts use the scoped workspace and delegated staff tools.
   if (pathname.startsWith("/dashboard")) {
-    if (pathname === "/dashboard/workspace" || pathname === "/dashboard/notifications" || (user.canManageStaff &&
+    if (pathname === "/dashboard/expenditure/approval" && user.role !== "admin") {
+      return { allowed: false, redirectTo: "/dashboard/expenditure" };
+    }
+    if (pathname === "/dashboard/workspace" || pathname === "/dashboard/notifications" ||
+        pathname.startsWith("/dashboard/projects") || pathname.startsWith("/dashboard/expenditure") || (user.canManageStaff &&
         ["/dashboard/access", "/dashboard/users/new"].includes(pathname))) {
       return { allowed: true };
     }
@@ -164,12 +171,7 @@ function checkRouteAccess(pathname: string, user?: AuthResult["user"]) {
       const item = /^[a-f0-9]{24}$/i.test(task) ? "&item=" + task : "";
       return { allowed: false, redirectTo: "/dashboard/workspace?area=" + area + item };
     }
-    if (pathname.startsWith("/dashboard/expenditure")) {
-      const area = pathname.includes("/approval") && nav?.approvals ? "approvals" :
-        (pathname.includes("/invoice") || pathname.includes("/income")) && nav?.invoices ? "invoices" :
-        nav?.claims ? "claims" : "";
-      if (area) return { allowed: false, redirectTo: "/dashboard/workspace?area=" + area };
-    }
+
     return { allowed: false, redirectTo: "/dashboard/workspace" };
   }
 

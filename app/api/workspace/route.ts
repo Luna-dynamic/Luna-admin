@@ -1,3 +1,5 @@
+import Project from "@/models/Project";
+import { isAdministrator } from "@/lib/projects";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { connectDB } from "@/lib/db";
@@ -29,24 +31,22 @@ async function list(request: Request) {
   await connectDB();
   const assignments = activeAssignments(user);
   const { teams, personal } = workspaceTeams(user);
+  const projects = await Project.find({ members: String(user._id) }).select("name status").lean<{ _id: string; name: string; status: string }[]>();
   const filters = [
-    ...(!external(user.role) ? [{ "assignedTo.userId": user._id, department: { $exists: false } }] : []),
-    ...assignments.map(a => taskScope(a, user)),
+    { "assignedTo.userId": user._id, department: { $exists: false } },
+    ...assignments.filter(a => !a.project).map(a => taskScope(a, user)),
   ];
-  const tasks = filters.length ? await Task.find({ $or: filters }).select("title description status department project assignedTo.name assignedTo.userId reviewedBy assignedBy.name comments.message comments.userName comments.createdAt dueDate priority")
+  const tasks = filters.length ? await Task.find({ pathwayId: { $exists: false }, $or: filters }).select("title description status department project assignedTo.name assignedTo.userId reviewedBy assignedBy.name comments.message comments.userName comments.createdAt dueDate priority")
     .sort({ updatedAt: -1 }).limit(200).lean() : [];
-  const finance = assignments.filter(a => a.department === "Finance & Accounts" && !external(user.role));
-  const recordFilters: object[] = finance.map(a => financeScope(a, user));
-  if (personal) recordFilters.push({ submittedBy: user._id, type: "expenditure" });
-  const records = recordFilters.length ? await FinancialRecord.find({ $or: recordFilters })
+  const records = await FinancialRecord.find(isAdministrator(user.role) ? {} : { submittedBy: user._id })
     .select("title description type amount currency status documentNumber project submittedBy assignedTo date hasReceipt")
-    .sort({ updatedAt: -1 }).limit(200).lean() : [];
-  const delegating = teams.filter(a => a.rights.includes("assign"));
+    .sort({ updatedAt: -1 }).limit(200).lean();
+  const delegating = teams.filter(a => a.rights.includes("assign") && !a.project);
   const people = delegating.length ? await User.find({
     isEmailVerified: true, isActive: true, "assignments.department": { $in: delegating.map(a => a.department) },
   }).select("name assignments").lean<IUser[]>() : [];
   return NextResponse.json({
-    id: String(user._id), name: user.name, full: fullAdmin(user), teams, tasks, records, personal,
+    id: String(user._id), name: user.name, full: fullAdmin(user), teams, tasks, records, personal, projects,
     people: people.map(p => ({
       id: String(p._id), name: p.name,
       teams: delegating.flatMap((a, index) => activeAssignments(p).some(b => sameTeam(a, b))
@@ -59,6 +59,7 @@ const action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("assign"), to: id, title: text, description: z.string().trim().min(1).max(2000) }),
   z.object({ action: z.literal("update"), id, status: z.enum(["in_progress", "completed"]) }),
   z.object({ action: z.literal("review"), id }),
+  z.object({ action: z.literal("log"), title: text, description: z.string().trim().min(1).max(2000) }),
   z.object({ action: z.literal("comment"), id, message: z.string().trim().min(1).max(1000) }),
   z.object({ action: z.literal("draft"), id: id.optional(), title: text, description: text,
     amount: z.number().finite().positive().max(1e9), type: z.enum(["income", "expenditure"]) }),
@@ -86,16 +87,17 @@ async function change(request: Request) {
   await connectDB();
   const team = activeAssignments(user).find(a => a.department === body.department && a.project === body.project);
   const personal = !team && body.personal === true && workspaceTeams(user).personal;
+  if (team?.project) return deny("Open the project to manage its tasks.");
   if (data.action === "comment") {
-    if (team ? !permissions(team, user.role).includes("update") : external(user.role) || body.department || body.project) return deny();
-    const scope = team ? taskScope(team, user) : { department: { $exists: false }, "assignedTo.userId": user._id };
+    if (team ? !permissions(team, user.role).includes("update") : body.department || body.project) return deny();
+    const scope = team ? taskScope(team, user) : { pathwayId: { $exists: false }, department: { $exists: false }, "assignedTo.userId": user._id };
     const result = await Task.updateOne({ ...scope, _id: data.id }, { $push: {
       comments: { userId: user._id, userName: user.name, message: data.message, createdAt: new Date() },
     } });
     return result.modifiedCount ? NextResponse.json({ message: "Comment added." }) : deny();
   }
   if (personal && (data.action === "draft" || data.action === "submit")) {
-    const match = { _id: data.id, submittedBy: user._id, type: "expenditure", status: "draft" };
+    const match = { _id: data.id, submittedBy: user._id, type: "expenditure", status: "draft", generatorId: { $exists: false } };
     if (data.action === "submit") {
       const result = await FinancialRecord.updateOne(match, { $set: { status: "pending", dateSubmitted: new Date() } });
       if (!result.modifiedCount) return deny();
@@ -112,9 +114,9 @@ async function change(request: Request) {
     return NextResponse.json({ message: "Saved." });
   }
   if (!team) {
-    if (data.action !== "update" || body.department || body.project || external(user.role)) return deny();
+    if (data.action !== "update" || body.department || body.project) return deny();
     const result = await Task.updateOne({
-      _id: data.id, department: { $exists: false }, "assignedTo.userId": user._id,
+      _id: data.id, pathwayId: { $exists: false }, department: { $exists: false }, "assignedTo.userId": user._id,
       status: { $in: ["pending", "in_progress"] },
     }, { $set: { status: data.status, completedAt: data.status === "completed" ? new Date() : null } });
     return result.modifiedCount ? NextResponse.json({ message: "Task updated." }) : deny();
@@ -123,6 +125,12 @@ async function change(request: Request) {
   const can = (key: typeof allowed[number]) => allowed.includes(key);
   const scope = { department: team.department, project: team.project };
   const finance = team.department === "Finance & Accounts" && !external(user.role);
+  if (data.action === "log") {
+    if (!can("update") || external(user.role)) return deny();
+    await Task.create({ ...scope, title: data.title, description: data.description, category: "other",
+      assignedBy: reference(user), assignedTo: reference(user), status: "in_progress" });
+    return NextResponse.json({ message: "Work added." });
+  }
   if (data.action === "assign" || data.action === "allocate") {
     if (!can("assign")) return deny();
     const recipient = await User.findOne({ _id: data.to, isActive: true, isEmailVerified: true }) as IUser | null;
@@ -139,7 +147,7 @@ async function change(request: Request) {
         }).catch(() => console.error("Could not send task notification"));
       }
     } else {
-      if (!finance || external(recipient.role)) return deny();
+      if (!finance || !isAdministrator(user.role) || external(recipient.role)) return deny();
       const result = await FinancialRecord.updateOne(
         { ...financeScope(team, user), _id: data.id, status: { $in: ["draft", "pending"] } },
         { $set: { assignedTo: recipient._id } },
@@ -163,7 +171,7 @@ async function change(request: Request) {
     if (data.id) {
       const result = await FinancialRecord.updateOne({
         _id: data.id, project: team.project || { $in: ["", null] }, status: "draft", type: data.type,
-        $or: [{ submittedBy: user._id }, { assignedTo: user._id }],
+        submittedBy: user._id, generatorId: { $exists: false },
       }, { $set: fields });
       if (!result.matchedCount) return deny();
     } else {
@@ -172,11 +180,11 @@ async function change(request: Request) {
   } else if (data.action === "submit") {
     if (!can("draft")) return deny();
     const result = await FinancialRecord.updateOne({
-      _id: data.id, project: team.project || { $in: ["", null] }, status: "draft", submittedBy: user._id,
+      _id: data.id, project: team.project || { $in: ["", null] }, status: "draft", submittedBy: user._id, generatorId: { $exists: false },
     }, { $set: { status: "pending", dateSubmitted: new Date() } });
     if (!result.modifiedCount) return deny();
   } else if (data.action === "approve") {
-    if (!can("approve")) return deny();
+    if (!isAdministrator(user.role) || !can("approve")) return deny();
     const result = await FinancialRecord.updateOne({
       ...financeScope(team, user), _id: data.id, status: "pending", submittedBy: { $ne: user._id },
       type: "expenditure", currency: "KES", amount: { $lte: team.approvalLimit },

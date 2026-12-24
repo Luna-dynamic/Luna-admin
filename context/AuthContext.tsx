@@ -9,6 +9,8 @@ interface User {
   name: string;
   email: string;
   role: string;
+  pfNumber?: string;
+  profileComplete?: boolean;
   fullAdmin?: boolean;
   canManageStaff?: boolean;
   navigation?: import("@/lib/access").WorkspaceNavigation;
@@ -57,9 +59,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const checkAuth = async () => {
     try {
       const data = await authApi.me();
-      
+
       if (data.success && data.user) {
-        
+
         setUser(data.user);
       } else {
         setUser(null);
@@ -76,7 +78,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     try {
       setError(null);
       const data = await authApi.login(email, password);
-      
+
       if (data.success && data.user) {
         setUser(data.user);
         return { success: true };
@@ -106,7 +108,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     try {
       setError(null);
       const data = await authApi.register(name, email, password, role);
-      
+
       if (data.success) {
         return { success: true, message: data.message };
       } else {
@@ -128,7 +130,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     try {
       setError(null);
       const response = await authApi.updateProfile(data);
-      
+
       if (response.success && response.user) {
         setUser(current => current ? { ...current, ...response.user } : null);
         return { success: true, message: response.message };
@@ -147,7 +149,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     try {
       setError(null);
       const data = await authApi.changePassword(currentPassword, newPassword);
-      
+
       if (data.success) {
         return { success: true, message: data.message };
       } else {
@@ -165,7 +167,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     try {
       setError(null);
       const data = await authApi.verifyEmail(token);
-      
+
       if (data.success) {
         // Refresh user data after email verification
         await checkAuth();
@@ -185,7 +187,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     try {
       setError(null);
       const data = await authApi.requestPasswordReset(email);
-      
+
       if (data.success) {
         return { success: true, message: data.message };
       } else {
@@ -203,7 +205,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     try {
       setError(null);
       const data = await authApi.resetPassword(token, password);
-      
+
       if (data.success) {
         return { success: true, message: data.message };
       } else {

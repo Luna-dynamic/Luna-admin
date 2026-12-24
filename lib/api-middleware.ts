@@ -4,16 +4,20 @@ import { NextRequest } from 'next/server';
 import { returnError } from '@/lib/response';
 import { verifyAuthToken } from '@/lib/auth';
 
-export function withAuth(handler: Function, options?: { roles?: string[] }) {
+export function withAuth(handler: Function, options?: { roles?: string[]; setup?: boolean }) {
   return async (request: NextRequest, context?: any) => {
     try {
       const authResult = await verifyAuthToken(request);
-      
+
       if (!authResult.success) {
         return returnError({
           message: 'Unauthorized',
           status: 401,
         });
+      }
+
+      if (!options?.setup && !authResult.user?.profileComplete) {
+        return returnError({ message: "Complete your profile first", status: 403 });
       }
 
       // Check role if specified
@@ -26,7 +30,7 @@ export function withAuth(handler: Function, options?: { roles?: string[] }) {
 
       // Add user to request context
       (request as any).user = authResult.user;
-      
+
       return await handler(request, context);
     } catch (error) {
       return returnError({

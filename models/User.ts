@@ -29,6 +29,16 @@ export interface IUser extends Document<string> {
   };
   multifactorAuthentication?: boolean;
   phone: string;
+  pfNumber?: string;
+  profileComplete?: boolean;
+  dateOfBirth?: string;
+  country?: string;
+  city?: string;
+  postalCode?: string;
+  idKind?: string;
+  idNumber?: string;
+  photo?: Buffer;
+  photoType?: string;
   avatar?: string;
   sessionVersion: number;
   passwordChangedAt?: Date;
@@ -61,6 +71,16 @@ const UserSchema = new Schema<IUser>(
         "Please enter a valid email",
       ],
     },
+    pfNumber: { type: String, unique: true, sparse: true },
+    profileComplete: { type: Boolean, default: false },
+    dateOfBirth: { type: String, select: false },
+    country: { type: String, select: false },
+    city: { type: String, select: false },
+    postalCode: { type: String, select: false },
+    idKind: { type: String, select: false },
+    idNumber: { type: String, select: false },
+    photo: { type: Buffer, select: false },
+    photoType: { type: String, select: false },
     phone: {
       type: mongoose.Schema.Types.Mixed,
     },

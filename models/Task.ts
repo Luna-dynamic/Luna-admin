@@ -20,6 +20,7 @@ export interface IUserRef {
 // Main Task interface
 export interface ITask extends Document {
   department?: string;
+  pathwayId?: string;
   project?: string;
   reviewedBy?: string;
   title: string;
@@ -35,7 +36,7 @@ export interface ITask extends Document {
   createdAt: Date;
   updatedAt: Date;
   completedAt?: Date;
-  
+
   // Instance methods
   addComment(userId: string, userName: string, message: string): Promise<ITask>;
   updateStatus(newStatus: ITask['status'], completedAt?: Date): Promise<ITask>;
@@ -89,6 +90,7 @@ const UserRefSchema = new Schema<IUserRef>({
 // Main Task schema
 const TaskSchema = new Schema<ITask>({
   department: { type: String, index: true },
+  pathwayId: { type: String, index: true },
   project: { type: String },
   reviewedBy: { type: String },
   title: {
@@ -189,7 +191,7 @@ TaskSchema.methods.addComment = async function(
     message: message.trim(),
     createdAt: new Date()
   } as IComment);
-  
+
   return await this.save();
 };
 
@@ -200,13 +202,13 @@ TaskSchema.methods.updateStatus = async function(
   completedAt?: Date
 ): Promise<ITask> {
   this.status = newStatus;
-  
+
   if (newStatus === 'completed' && !this.completedAt) {
     this.completedAt = completedAt || new Date();
   } else if (newStatus !== 'completed') {
     this.completedAt = undefined;
   }
-  
+
   return await this.save();
 };
 
@@ -218,7 +220,7 @@ TaskSchema.methods.canUserAccess = function(
 ): boolean {
   // Super admin can access all tasks
   if (userRole === 'super_admin') return true;
-  
+
   // User can access tasks they assigned or were assigned to
   return (
     this.assignedTo.userId.toString() === userId ||
@@ -239,8 +241,8 @@ TaskSchema.statics.getTasksByUser = function(
   userRole: string,
   filters: any = {}
 ) {
-  const baseQuery = userRole === 'super_admin' 
-    ? {} 
+  const baseQuery = userRole === 'super_admin'
+    ? {}
     : {
         $or: [
           { 'assignedTo.userId': new mongoose.Types.ObjectId(userId) },

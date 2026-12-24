@@ -15,8 +15,9 @@
   <div class="actions">
     <button id="btn-new" title="Start a blank invoice with a number assigned on save">New invoice</button>
     <button id="btn-save" title="Save this invoice to history">Save</button>
+    <button id="btn-submit">Submit for review</button>
     <button id="btn-history">History</button>
-    <button id="btn-settings">Company settings</button>
+    <button id="btn-settings" hidden>Company settings</button>
     <button id="btn-pdf" class="primary" title="Saves to history, then opens the print dialog — choose “Save as PDF”">Download PDF</button>
   </div>
 </header>
@@ -52,7 +53,7 @@
 
     <h2>Sale</h2>
     <div class="grid2">
-      <label>Salesperson<input id="f-salesperson"></label>
+      <label>Salesperson<input id="f-salesperson" readonly></label>
       <label>Job<input id="f-job"></label>
       <label>Payment terms<input id="f-terms"></label>
       <label>Due date<input id="f-due" type="date"></label>
@@ -96,8 +97,8 @@
   </table>
   <div class="dlg-foot">
     <button id="btn-export-csv">Export history (CSV)</button>
-    <button id="btn-backup">Back up all data</button>
-    <label class="filebtn">Restore backup<input type="file" id="backup-file" accept=".json"></label>
+    <button id="btn-backup" hidden>Back up all data</button>
+    <label class="filebtn" hidden>Restore backup<input type="file" id="backup-file" accept=".json"></label>
   </div>
 </dialog>
 
@@ -129,7 +130,7 @@
 
 <div id="toast" class="no-print"></div>
 
-<script src="/document-number.js"></script>
-<script src="app.js?v=2"></script>
+<script src="/document-number.js?v=3"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

@@ -103,12 +103,12 @@ export function workspaceTeams(user: Account) {
 }
 
 export function navigation(user: Account) {
-  const { teams, personal } = workspaceTeams(user);
+  const { teams } = workspaceTeams(user);
   const can = (right: Right) => teams.some(a => a.rights.includes(right));
-  const finance = !external(user.role) && teams.some(a => a.department === "Finance & Accounts");
+
   return {
-    tasks: !external(user.role) || teams.length > 0, review: can("review"), assign: can("assign"),
-    invoices: finance, claims: finance || personal, approvals: can("approve"), export: can("export"),
+    tasks: true, review: can("review"), assign: can("assign"),
+    invoices: true, claims: true, approvals: user.role === "admin" || user.role === "super_admin", export: can("export"),
   };
 }
 export type WorkspaceNavigation = ReturnType<typeof navigation>;

@@ -1,3 +1,4 @@
+import { ensurePF } from "@/lib/staffNumber";
 
 // @/app/api/auth/verify-email/route.ts
 import { NextRequest } from 'next/server';
@@ -15,7 +16,7 @@ const verifySchema = z.object({
 export async function POST(request: NextRequest) {
   try {
     await connectDB();
-    
+
     const body = await request.json();
     const { email, code } = verifySchema.parse(body);
     // Find user
@@ -45,6 +46,7 @@ export async function POST(request: NextRequest) {
     // Update user
     user.isEmailVerified = true;
     await user.save();
+    await ensurePF(user);
 
     return returnSuccess({
       message: 'Email verified successfully',

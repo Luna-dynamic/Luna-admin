@@ -7,9 +7,10 @@ interface TabsNavigationProps {
   activeTab: 'overview' | 'income' | 'expenses' | 'approval';
   onTabChange: (tab: 'overview' | 'income' | 'expenses' | 'approval') => void;
   pendingCount?: number;
+  showApproval?: boolean;
 }
 
-export default function TabsNavigation({ activeTab, onTabChange, pendingCount = 0 }: TabsNavigationProps) {
+export default function TabsNavigation({ activeTab, onTabChange, pendingCount = 0, showApproval = true }: TabsNavigationProps) {
   const tabs = [
     {
       id: 'overview',
@@ -43,11 +44,11 @@ export default function TabsNavigation({ activeTab, onTabChange, pendingCount = 
   ];
 
   return (
-    <div className="bg-white rounded-xl p-1 shadow-sm border border-gray-200 inline-flex">
-      {tabs.map((tab) => {
+    <div className="bg-white rounded-xl p-1 shadow-sm border border-gray-200 inline-flex flex-wrap">
+      {tabs.filter(tab => showApproval || tab.id !== "approval").map((tab) => {
         const Icon = tab.icon;
         const isActive = activeTab === tab.id;
-        
+
         return (
           <button
             key={tab.id}

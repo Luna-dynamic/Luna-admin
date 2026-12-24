@@ -13,7 +13,7 @@ const changePasswordSchema = z.object({
 export async function POST(request: NextRequest) {
   try {
     await connectDB();
-    
+
     const authResult = await verifyAuthToken(request);
     if (!authResult?.success) {
       return returnError({
@@ -26,7 +26,8 @@ export async function POST(request: NextRequest) {
     const { currentPassword, newPassword } = changePasswordSchema.parse(body);
 
     // Verify current password
-    const isCurrentPasswordValid = await authResult?.user?.comparePassword(currentPassword);
+    const account = await (await import("@/models/User")).default.findById(authResult.user?._id).select("+password");
+    const isCurrentPasswordValid = await account?.comparePassword(currentPassword);
     if (!isCurrentPasswordValid) {
       return returnError({
         message: 'Current password is incorrect',
@@ -44,10 +45,10 @@ export async function POST(request: NextRequest) {
     // Update password
     authResult.user.password = newPassword;
     authResult.user.passwordChangedAt = new Date();
-    
+
     // Increment session version to invalidate all other sessions
     await authResult?.user?.incrementSessionVersion();
-    
+
     await authResult?.user?.save();
 
     return returnSuccess({

@@ -1,5 +1,6 @@
 "use client";
 
+import { useAuth } from "@/context/AuthContext";
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { Plus, Download, Filter, BarChart3, TrendingUp, TrendingDown, CheckCircle, Settings, Wallet, FileText, Receipt } from "lucide-react";
@@ -15,6 +16,7 @@ import ExportDropdown from "@/components/expenditure/ExportDropdown";
 import { getFinancialRecords, getFinancialSummary } from "@/lib/expenditure";
 
 export default function ExpenditureDashboard() {
+  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<'overview' | 'income' | 'expenses' | 'approval'>('overview');
   const [records, setRecords] = useState<FinancialRecord[]>([]);
   const [filteredRecords, setFilteredRecords] = useState<FinancialRecord[]>([]);
@@ -42,7 +44,7 @@ export default function ExpenditureDashboard() {
       ]);
       setRecords(recordsData);
       setSummary(summaryData);
-      
+
       // Convert expenditure records to expenses format for ExpenseStats
       const expenseRecords = recordsData
         .filter(record => record.type === 'expenditure')
@@ -65,7 +67,7 @@ export default function ExpenditureDashboard() {
           updatedAt: record.updatedAt as unknown as string,
         }));
       setExpenses(expenseRecords as any);
-      
+
       // Count pending records for approval badge
       const pending = recordsData.filter(record => record.status === 'pending');
       setPendingCount(pending.length);
@@ -78,23 +80,23 @@ export default function ExpenditureDashboard() {
 
   const applyFilters = () => {
     let filtered = [...records];
-    
+
     if (filters.status) {
       filtered = filtered.filter(record => record.status === filters.status);
     }
-    
+
     if (filters.category) {
       filtered = filtered.filter(record => record.category === filters.category);
     }
-    
+
     if (filters.search) {
       const searchLower = filters.search.toLowerCase();
-      filtered = filtered.filter(record => 
+      filtered = filtered.filter(record =>
         record.title.toLowerCase().includes(searchLower) ||
         record.description.toLowerCase().includes(searchLower)
       );
     }
-    
+
     setFilteredRecords(filtered);
   };
 
@@ -102,7 +104,7 @@ export default function ExpenditureDashboard() {
     switch (activeTab) {
       case 'income':
         return (
-          <Link 
+          <Link
             href="/dashboard/expenditure/income/create"
             className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-green-500 to-green-600 text-white rounded-lg hover:from-green-600 hover:to-green-700 transition-all"
           >
@@ -112,7 +114,7 @@ export default function ExpenditureDashboard() {
         );
       case 'expenses':
         return (
-          <Link 
+          <Link
             href="/dashboard/expenditure/expenses/create"
             className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-orange-400 to-orange-500 text-white rounded-lg hover:from-orange-500 hover:to-orange-600 transition-all"
           >
@@ -122,7 +124,7 @@ export default function ExpenditureDashboard() {
         );
       case 'approval':
         return (
-          <Link 
+          <Link
             href="/dashboard/expenditure/approval"
             className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-blue-500 to-blue-600 text-white rounded-lg hover:from-blue-600 hover:to-blue-700 transition-all"
           >
@@ -133,14 +135,14 @@ export default function ExpenditureDashboard() {
       default:
         return (
           <div className="flex flex-wrap gap-2">
-            <Link 
+            <Link
               href="/dashboard/expenditure/income/create"
               className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-green-500 to-green-600 text-white rounded-lg hover:from-green-600 hover:to-green-700 transition-all"
             >
               <TrendingUp size={18} />
               Add Income
             </Link>
-            <Link 
+            <Link
               href="/dashboard/expenditure/expenses/create"
               className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-orange-400 to-orange-500 text-white rounded-lg hover:from-orange-500 hover:to-orange-600 transition-all"
             >
@@ -166,7 +168,7 @@ export default function ExpenditureDashboard() {
       <div className="flex flex-col xl:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-3xl font-bold text-gray-900">Financial Management</h1>
-          <p className="text-gray-600 mt-1">Track income and expenditures</p>
+          <p className="text-gray-600 mt-1">{user?.role === "admin" || user?.role === "super_admin" ? "Company financial records" : "Your financial records"}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <ExportDropdown
@@ -196,15 +198,15 @@ export default function ExpenditureDashboard() {
 
       {/* Management Buttons Row */}
       <div className="flex gap-2 flex-wrap">
-        <Link 
+        <Link
           href="/dashboard/expenditure/income"
           className="flex items-center gap-2 px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition-colors"
         >
           <Wallet size={18} />
           Manage Income
         </Link>
-        
-        <Link 
+
+        <Link
           href="/dashboard/expenditure/expenses"
           className="flex items-center gap-2 px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition-colors"
         >
@@ -214,30 +216,30 @@ export default function ExpenditureDashboard() {
       </div>
 
       {/* Tab Navigation */}
-      <TabsNavigation activeTab={activeTab} onTabChange={setActiveTab} pendingCount={pendingCount} />
+      <TabsNavigation activeTab={activeTab} onTabChange={setActiveTab} pendingCount={pendingCount} showApproval={user?.role === "admin" || user?.role === "super_admin"} />
 
       {/* Overview Stats */}
       {activeTab === 'overview' && summary && (
         <FinancialStatis summary={summary} />
       )}
 
-     
+
 
       {/* Filters */}
       {(activeTab === 'overview' || activeTab === 'income' || activeTab === 'expenses') && (
         <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-200">
-          <button 
+          <button
             onClick={() => setShowFilters(!showFilters)}
             className="flex items-center gap-2 text-gray-600 hover:text-gray-900 mb-4"
           >
             <Filter size={18} />
             {showFilters ? 'Hide Filters' : 'Show Filters'}
           </button>
-          
+
           {showFilters && (
-            <ExpenseFilterPanel 
-              filters={filters} 
-              onFiltersChange={setFilters} 
+            <ExpenseFilterPanel
+              filters={filters}
+              onFiltersChange={setFilters}
               includeTypeFilter={activeTab === 'overview'}
             />
           )}
@@ -262,7 +264,7 @@ export default function ExpenditureDashboard() {
             <CheckCircle className="text-blue-500" size={20} />
             <h2 className="text-xl font-semibold text-gray-900">Approval Dashboard</h2>
           </div>
-          
+
           {pendingCount === 0 ? (
             <div className="text-center py-12">
               <CheckCircle size={48} className="mx-auto text-green-400 mb-4" />
@@ -347,14 +349,14 @@ export default function ExpenditureDashboard() {
       {(activeTab === 'overview' || activeTab === 'income' || activeTab === 'expenses') && (
         <div className="bg-white rounded-xl p-6 shadow-sm border border-gray-200">
           <h2 className="text-xl font-semibold text-gray-900 mb-4">
-            {activeTab === 'overview' ? 'All Transactions' : 
+            {activeTab === 'overview' ? 'All Transactions' :
              activeTab === 'income' ? 'Income Records' : 'Expense Records'}
           </h2>
-          
-          <ExpenseTable 
-            records={filteredRecords.filter(record => 
-              activeTab === 'overview' ? true : 
-              activeTab === 'income' ? record.type === 'income' : 
+
+          <ExpenseTable
+            records={filteredRecords.filter(record =>
+              activeTab === 'overview' ? true :
+              activeTab === 'income' ? record.type === 'income' :
               record.type === 'expenditure'
             )}
             showType={activeTab === 'overview'}

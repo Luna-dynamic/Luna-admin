@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import React, { useState, useEffect } from "react";
 import { CheckCircle, XCircle, Clock, Check, X, TrendingUp, TrendingDown } from "lucide-react";
 import { FinancialRecord } from "@/types/expenditure";
@@ -19,7 +20,7 @@ export default function ApprovalPage() {
     try {
       setIsLoading(true);
       const records = await getFinancialRecords({status:"pending"});
-      console.log(records);
+
       setPendingRecords(records);
     } catch (error) {
       console.error("Failed to load pending records:", error);
@@ -63,17 +64,17 @@ export default function ApprovalPage() {
 
   const handleApproveSelected = async () => {
     if (selectedIds.size === 0) return;
-    
+
     if (!confirm(`Approve ${selectedIds.size} selected record(s)?`)) return;
 
     try {
       setIsUpdating(true);
-      
+
       // Approve each selected record
       await Promise.all(
         Array.from(selectedIds).map(id => updateRecordStatus(id, 'approved'))
       );
-      
+
       setSelectedIds(new Set());
       await loadPendingRecords();
     } catch (error) {
@@ -86,17 +87,17 @@ export default function ApprovalPage() {
 
   const handleRejectSelected = async () => {
     if (selectedIds.size === 0) return;
-    
+
     if (!confirm(`Reject ${selectedIds.size} selected record(s)?`)) return;
 
     try {
       setIsUpdating(true);
-      
+
       // Reject each selected record
       await Promise.all(
         Array.from(selectedIds).map(id => updateRecordStatus(id, 'rejected'))
       );
-      
+
       setSelectedIds(new Set());
       await loadPendingRecords();
     } catch (error) {
@@ -230,8 +231,8 @@ export default function ApprovalPage() {
                 </thead>
                 <tbody>
                   {pendingRecords.map((record) => (
-                    <tr 
-                      key={record._id} 
+                    <tr
+                      key={record._id}
                       className={`border-b border-gray-200 hover:bg-gray-50 transition-colors ${
                         selectedIds.has(record._id) ? 'bg-blue-50' : ''
                       } ${isUpdating ? 'opacity-50' : ''}`}
@@ -258,7 +259,7 @@ export default function ApprovalPage() {
                       </td>
                       <td className="px-4 py-3">
                         <div>
-                          <div className="font-medium text-gray-900">{record.title}</div>
+                          <Link href={"/dashboard/expenditure/" + (record.type === "income" ? "income" : "expenses") + "/" + record._id} className="font-medium text-orange-700 hover:underline">{record.title}</Link>
                           <div className="text-sm text-gray-600 truncate max-w-xs">
                             {record.description}
                           </div>

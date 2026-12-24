@@ -1,0 +1,34 @@
+import User, { IUser } from "@/models/User";
+import { connectDB } from "@/lib/db";
+
+export const companyEmail = (process.env.LUNA_OWNER_EMAIL || "info.lunadynamics@gmail.com").toLowerCase();
+export const isCompany = (user: Pick<IUser, "email">) => user.email.toLowerCase() === companyEmail;
+export const canReservePF = (user: IUser) => isCompany(user) && user.role === "super_admin";
+
+export async function ensurePF(user: IUser): Promise<string> {
+  if (user.pfNumber) return user.pfNumber;
+  const db = (await connectDB()).connection.db!;
+  const counters = db.collection<{ _id: string; value: number }>("staff_counters");
+  for (let attempt = 0; attempt < 10; attempt++) {
+    let pfNumber = "LD0000";
+    if (!isCompany(user)) {
+      const counter = await counters.findOneAndUpdate(
+        { _id: "pf" }, { $inc: { value: 1 } }, { upsert: true, returnDocument: "after" },
+      );
+      // Each group of nine skips the next reserved number ending in zero.
+      const index = counter!.value - 1;
+      pfNumber = "LD" + (1011 + index + Math.floor(index / 9));
+    }
+    try {
+      const assigned = await User.findOneAndUpdate(
+        { _id: user._id, pfNumber: { $exists: false } }, { $set: { pfNumber } }, { new: true },
+      ).select("pfNumber");
+      if (assigned) return assigned.pfNumber;
+      const current = await User.findById(user._id).select("pfNumber");
+      if (current?.pfNumber) return current.pfNumber;
+    } catch (error) {
+      if ((error as { code?: number }).code !== 11000 || isCompany(user)) throw error;
+    }
+  }
+  throw new Error("Unable to assign a staff number.");
+}

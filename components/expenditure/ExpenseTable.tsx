@@ -1,5 +1,6 @@
 "use client";
 
+import { useAuth } from "@/context/AuthContext";
 import React, { useState } from "react";
 import { FinancialRecord } from "@/types/expenditure";
 import StatusBadge from "./StatusBadge";
@@ -14,14 +15,14 @@ interface ExpenseTableProps {
   compact?: boolean;
 }
 
-export default function ExpenseTable({ 
-  records, 
-  onUpdateStatus, 
-  onDeleteRecord, 
+export default function ExpenseTable({
+  records,
+  onUpdateStatus,
+  onDeleteRecord,
   showType = false,
-  compact = false 
+  compact = false
 }: ExpenseTableProps) {
-  console.log(records)
+  const { user } = useAuth();
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -42,7 +43,7 @@ export default function ExpenseTable({
 
   const handleDelete = async (id: string) => {
     if (!onDeleteRecord) return;
-    
+
     setDeletingId(id);
     try {
       await onDeleteRecord(id);
@@ -67,8 +68,8 @@ export default function ExpenseTable({
         </thead>
         <tbody>
           {records.map((record) => (
-            <tr 
-              key={record._id} 
+            <tr
+              key={record._id}
               className={`border-b border-gray-200 hover:bg-gray-50 transition-colors ${
                 deletingId === record._id ? 'opacity-50' : ''
               }`}
@@ -128,14 +129,14 @@ export default function ExpenseTable({
                     >
                       <Eye size={16} />
                     </Link>
-                    <Link
+                    {user?.role === "super_admin" && <Link
                       href={`/dashboard/expenditure/${record.type === 'income' ? 'income' : 'expenses'}/${record._id}/edit`}
                       className="p-1.5 text-gray-400 hover:text-orange-600 hover:bg-orange-50 rounded transition-colors"
                       title="Edit"
                     >
                       <Edit size={16} />
-                    </Link>
-                    {onDeleteRecord && (
+                    </Link>}
+                    {user?.role === "super_admin" && onDeleteRecord && (
                       <button
                         onClick={() => handleDelete(record._id)}
                         disabled={deletingId === record._id}
@@ -152,7 +153,7 @@ export default function ExpenseTable({
           ))}
         </tbody>
       </table>
-      
+
       {records.length === 0 && (
         <div className="text-center py-12">
           <div className="text-gray-400 mb-2">

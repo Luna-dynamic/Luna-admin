@@ -1,88 +1,74 @@
-// @/app/api/user/profile/route.ts (User profile management)
-import { NextRequest } from 'next/server';
-import { z } from 'zod';
-import { returnSuccess, returnError } from '@/lib/response';
-import { connectDB } from '@/lib/db';
-import { withAuth } from '@/lib/api-middleware';
+import { NextRequest, NextResponse } from "next/server";
+import { createCipheriv, createHash, randomBytes } from "node:crypto";
+import { z } from "zod";
+import { withAuth } from "@/lib/api-middleware";
+import User, { IUser } from "@/models/User";
+import { ensurePF, canReservePF } from "@/lib/staffNumber";
 
-const updateProfileSchema = z.object({
-  name: z.string().min(2).max(50).optional(),
-  phone: z.string().optional(),
-  avatar: z.string().url().optional(),
+type Request = NextRequest & { user: IUser };
+const input = z.object({
+  name: z.string().trim().min(2).max(50),
+  phone: z.string().trim().regex(/^\+?[0-9]{7,15}$/),
+  dateOfBirth: z.string().date().refine(d => d < new Date().toISOString().slice(0, 10)),
+  country: z.string().trim().min(2).max(80),
+  city: z.string().trim().min(1).max(80),
+  postalCode: z.string().trim().min(1).max(16),
+  idKind: z.enum(["Kenyan ID", "Passport"]),
+  idNumber: z.string().trim().max(30),
 });
+const error = (message: string) => NextResponse.json({ message }, { status: 400 });
 
-async function getProfileHandler(request: NextRequest) {
-  try {
-    const user = (request as any).user;
-    
-    return returnSuccess({
-      data: {
-        user: {
-          id: user._id,
-          name: user.name,
-          email: user.email,
-          role: user.role,
-          phone: user.phone,
-          avatar: user.avatar,
-          isEmailVerified: user.isEmailVerified,
-          lastLogin: user.lastLogin,
-          createdAt: user.createdAt,
-          updatedAt: user.updatedAt,
-        },
-      },
-    });
-  } catch (error: any) {
-    return returnError({
-      message: 'Failed to get profile',
-      error,
-      status: 500,
-    });
-  }
+async function profile(request: Request) {
+  const user = await User.findById(request.user._id).select("+dateOfBirth +country +city +postalCode +idKind");
+  return NextResponse.json({ user: {
+    name: user.name, email: user.email, phone: user.phone, dateOfBirth: user.dateOfBirth,
+    country: user.country, city: user.city, postalCode: user.postalCode, idKind: user.idKind,
+    avatar: user.avatar, profileComplete: user.profileComplete, pfNumber: await ensurePF(user),
+    role: user.role, canReservePF: canReservePF(user),
+  } });
 }
 
-async function updateProfileHandler(request: NextRequest) {
-  try {
-    await connectDB();
-    
-    const user = (request as any).user;
-    const body = await request.json();
-    const updateData = updateProfileSchema.parse(body);
-
-    // Update user profile
-    Object.assign(user, updateData);
-    await user.save();
-
-    return returnSuccess({
-      data: {
-        user: {
-          id: user._id,
-          name: user.name,
-          email: user.email,
-          role: user.role,
-          phone: user.phone,
-          avatar: user.avatar,
-          isEmailVerified: user.isEmailVerified,
-          lastLogin: user.lastLogin,
-        },
-      },
-      message: 'Profile updated successfully',
-    });
-  } catch (error: any) {
-    if (error.name === 'ZodError') {
-      return returnError({
-        message: 'Invalid input data',
-        error: error.errors,
-        status: 400,
-      });
-    }
-
-    return returnError({
-      message: 'Failed to update profile',
-      error,
-      status: 500,
-    });
+async function save(request: Request) {
+  const form = await request.formData().catch(() => null);
+  if (!form) return error("Use the profile form.");
+  const parsed = input.safeParse(Object.fromEntries(form.entries()));
+  if (!parsed.success) return error("Enter all details, a valid birth date and a phone number with 7 to 15 digits.");
+  const { idNumber, ...details } = parsed.data;
+  const user = request.user;
+  const first = !user.profileComplete;
+  if (first && !idNumber) return error("Enter your Kenyan ID or passport number.");
+  if (idNumber && !(details.idKind === "Kenyan ID" ? /^\d{6,9}$/ : /^[A-Za-z0-9]{5,20}$/).test(idNumber)) {
+    return error("Check your ID number or passport number.");
   }
+  const file = form.get("photo");
+  const changes: Record<string, unknown> = { ...details, profileComplete: true };
+  if (file instanceof File && file.size) {
+    if (file.size > 2 * 1024 * 1024) return error("Use a photo up to 2 MB.");
+    const bytes = Buffer.from(await file.arrayBuffer());
+    const png = bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a";
+    const jpeg = bytes.subarray(0, 3).toString("hex") === "ffd8ff";
+    if (!png && !jpeg) return error("Upload a PNG or JPEG photo.");
+    changes.photo = bytes;
+    changes.photoType = png ? "image/png" : "image/jpeg";
+    changes.avatar = "/api/user/photo?id=" + user._id + "&v=" + Date.now();
+  } else if (first) return error("Upload a profile photo.");
+  if (idNumber) {
+    const secret = process.env.PROFILE_ENCRYPTION_KEY || process.env.JWT_SECRET;
+    if (!secret) throw new Error("Profile encryption is unavailable.");
+    const key = createHash("sha256").update("luna-profile-id:").update(secret).digest();
+    const nonce = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", key, nonce);
+    cipher.setAAD(Buffer.from(String(user._id)));
+    const encrypted = Buffer.concat([cipher.update(idNumber), cipher.final()]);
+    changes.idNumber = Buffer.concat([nonce, cipher.getAuthTag(), encrypted]).toString("base64");
+  } else {
+    const previous = await User.findById(user._id).select("+idKind");
+    if (previous.idKind !== details.idKind) return error("Enter the new document number.");
+  }
+  await ensurePF(user);
+  await User.updateOne({ _id: user._id }, { $set: changes }, { runValidators: true });
+  return NextResponse.json({ message: "Profile saved." });
 }
 
-export const GET = withAuth(getProfileHandler);
-export const PUT = withAuth(updateProfileHandler);
+export const GET = withAuth(profile, { setup: true });
+export const PUT = withAuth(save, { setup: true });
