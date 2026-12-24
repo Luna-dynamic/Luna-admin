@@ -9,6 +9,8 @@ interface User {
   name: string;
   email: string;
   role: string;
+  fullAdmin?: boolean;
+  canManageStaff?: boolean;
   avatar?: string;
   isEmailVerified: boolean;
   lastLogin?: Date;
@@ -126,7 +128,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       const response = await authApi.updateProfile(data);
       
       if (response.success && response.user) {
-        setUser(response.user);
+        setUser(current => current ? { ...current, ...response.user } : null);
         return { success: true, message: response.message };
       } else {
         setError(response.message || 'Profile update failed');
@@ -227,7 +229,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     resetPassword,
     checkAuth,
     isAuthenticated: !!user,
-    isAdmin: user?.role === 'admin',
+    isAdmin: !!user?.fullAdmin,
     setError,
     setUser,
   };

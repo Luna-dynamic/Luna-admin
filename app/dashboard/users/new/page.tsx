@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { CreateUserFormData } from "@/lib/types";
+import { useAuth } from "@/context/AuthContext";
 import { usersApi } from "@/lib/api";
 
 
@@ -38,6 +39,7 @@ interface FormErrors {
 
 const CreateUserPage: React.FC = () => {
   const router = useRouter();
+  const { user } = useAuth();
   const [formData, setFormData] = useState<CreateUserFormData>({
     name: "",
     email: "",
@@ -208,7 +210,7 @@ const CreateUserPage: React.FC = () => {
         return;
       }
 
-      setSuccessMessage("User created successfully!");
+      setSuccessMessage(response.message || "User created successfully!");
       
       // Reset form
       setFormData({
@@ -225,11 +227,10 @@ const CreateUserPage: React.FC = () => {
 
       // Redirect to users list after 2 seconds
       setTimeout(() => {
-        router.push("/dashboard/users");
+        router.push(user?.fullAdmin ? "/dashboard/users" : "/dashboard/access");
       }, 2000);
 
     } catch (error:any) {
-        console.log(error)
       setErrors({ general: error.message || "Network error. Please try again." });
     } finally {
       setIsLoading(false);
@@ -242,19 +243,25 @@ const CreateUserPage: React.FC = () => {
         color: "bg-red-100 text-red-700 border-red-200",
         icon: ShieldCheck,
         label: "Admin",
-        description: "Full system access and user management",
+        description: "Full dashboard access. Use Staff & Access for a scoped Admin.",
+      },
+      partner: {
+        color: "bg-teal-100 text-teal-700 border-teal-200",
+        icon: UserIcon,
+        label: "Partner",
+        description: "External partner account with no internal dashboard access",
       },
       corporate: {
         color: "bg-blue-100 text-blue-700 border-blue-200",
         icon: Shield,
         label: "Corporate",
-        description: "Business account with extended features",
+        description: "Business account with no internal dashboard access",
       },
       moderator: {
         color: "bg-yellow-100 text-blue-700 border-blue-200",
         icon: ShieldAlert,
         label: "Moderator",
-        description: "Normal account with elevated permissions",
+        description: "Eligible for task assignment",
       },
       normal: {
         color: "bg-green-100 text-green-700 border-green-200",
@@ -473,7 +480,7 @@ const CreateUserPage: React.FC = () => {
                   User Role
                 </label>
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-                  {(["normal", "corporate",'moderator', "admin"] as const).map((role) => {
+                  {(["normal", "corporate", "partner", "moderator", "admin"] as const).filter(role => role === "normal" || (user?.fullAdmin && (role !== "admin" || user.role === "super_admin"))).map((role) => {
                     const roleInfo = getRoleInfo(role);
                     const Icon = roleInfo.icon;
                     
@@ -512,7 +519,7 @@ const CreateUserPage: React.FC = () => {
                 <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
                   <div>
                     <h4 className="font-medium text-gray-900">Email Verified</h4>
-                    <p className="text-sm text-gray-600">Mark email as verified on creation</p>
+                    <p className="text-sm text-gray-600">The user verifies their email with a code.</p>
                   </div>
                   <button
                     type="button"
@@ -532,7 +539,7 @@ const CreateUserPage: React.FC = () => {
                 <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
                   <div>
                     <h4 className="font-medium text-gray-900">Active Status</h4>
-                    <p className="text-sm text-gray-600">User can log in and access the system</p>
+                    <p className="text-sm text-gray-600">Allow sign-in after email verification</p>
                   </div>
                   <button
                     type="button"

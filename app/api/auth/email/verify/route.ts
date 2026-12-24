@@ -18,9 +18,8 @@ export async function POST(request: NextRequest) {
     
     const body = await request.json();
     const { email, code } = verifySchema.parse(body);
-    console.log(code, email)
     // Find user
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email: email.toLowerCase() });
     if (!user) {
       return returnError({
         message: 'User not found',
@@ -29,7 +28,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Find verification code
-    const verificationCode = await VerificationCode.findOne({
+    const verificationCode = await VerificationCode.findOneAndDelete({
       userId: user._id,
       type: VerificationCodeType.EmailVerification,
       code,
@@ -46,9 +45,6 @@ export async function POST(request: NextRequest) {
     // Update user
     user.isEmailVerified = true;
     await user.save();
-
-    // Delete verification code
-    await VerificationCode.deleteOne({ _id: verificationCode._id });
 
     return returnSuccess({
       message: 'Email verified successfully',

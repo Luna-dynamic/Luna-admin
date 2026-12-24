@@ -27,7 +27,7 @@ interface User {
   name: string;
   email: string;
   phone?: string;
-  role: "normal" | "corporate" | "admin" | "super_admin" | 'moderator';
+  role: "normal" | "corporate" | "partner" | "admin" | "super_admin" | 'moderator';
   isEmailVerified: boolean;
   isActive: boolean;
   avatar?: string;
@@ -209,6 +209,7 @@ export function EditingUserPopup(
                     <SelectContent className="bg-white">
                       <SelectItem value="normal">User</SelectItem>
                       <SelectItem value="corporate">Corporate</SelectItem>
+                      <SelectItem value="partner">Partner</SelectItem>
                       <SelectItem value="moderator">Moderator</SelectItem>
                       <SelectItem value="admin">Admin</SelectItem>
                       <SelectItem value="super_admin">Super Admin</SelectItem>
@@ -234,6 +235,7 @@ export function EditingUserPopup(
                       <Switch
                         id="email-verified"
                         checked={editFormData.isEmailVerified || false}
+                        disabled={!editingUser.isEmailVerified}
                         onCheckedChange={(checked) =>
                           handleInputChange("isEmailVerified", checked)
                         }

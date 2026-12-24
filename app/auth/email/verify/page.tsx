@@ -22,16 +22,17 @@ const page = () => {
   const [loading, setLoading] = useState(false);
 
   const [message, setMessage] = useState<Message | null>(null);
-  const verificationEmail = "pepelajahy@gmail.com";
+  const [verificationEmail, setVerificationEmail] = useState("");
 
   const [verificationCode, setVerificationCode] = useState("");
   const handleVerification = async () => {
-    setLoading(true);
+    if (!verificationEmail.trim()) { setMessage({ type: "error", text: "Enter your email address" }); return; }
     if (verificationCode.length !== 6) {
       setMessage({ type: "error", text: "Please enter a valid 6-digit code" });
       return;
     }
 
+    setLoading(true);
     setMessage(null);
 
     try {
@@ -45,11 +46,11 @@ const page = () => {
       });
 
       const data: ApiResponse = await response.json();
-      console.log(data);
+
       if (data.success) {
         setMessage({
           type: "success",
-          text: "Email verified successfully! You can now login.",
+          text: "Email verified. Sign in to open your workspace.",
         });
       } else {
         setMessage({
@@ -102,13 +103,11 @@ const page = () => {
           <h2 className="text-2xl font-bold text-white mb-2">
             Verify Your Email
           </h2>
-          <p className="text-slate-300">
-            We sent a verification code to
-            <br />
-            <span className="font-semibold text-orange-400">
-              {verificationEmail}
-            </span>
-          </p>
+          <label className="text-slate-300">Email address
+            <input type="email" className="block w-full rounded-lg p-3 text-gray-900 bg-white mt-2"
+              value={verificationEmail} onChange={event => setVerificationEmail(event.target.value)} />
+          </label>
+          <a className="block text-orange-400 mt-3" href="/auth?auth=login">Sign in</a>
         </div>
 
         {message && (

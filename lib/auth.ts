@@ -39,6 +39,10 @@ export async function verifyAuthToken(request: NextRequest): Promise<AuthResult>
       return { success: false, error: 'User not found' };
     }
 
+    if (!user.isActive || !user.isEmailVerified) {
+      return { success: false, error: "Account inactive or unverified" };
+    }
+
     // Check if session is still valid (session version matches)
     if (user.sessionVersion !== decoded.sessionVersion) {
       return { success: false, error: 'Session invalidated' };

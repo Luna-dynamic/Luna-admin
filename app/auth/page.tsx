@@ -11,7 +11,7 @@ interface FormData {
   email: string;
   password: string;
   confirmPassword: string;
-  role: 'normal' | 'corporate' | 'admin';
+  role: 'normal';
 }
 
 interface ApiResponse {
@@ -27,7 +27,7 @@ export default function AuthPage() {
   const authParam = searchParams.get('auth');
   const {loading:userloading, isAuthenticated} = useAuth()
   
-  const [isLogin, setIsLogin] = useState(authParam === 'login');
+  const [isLogin, setIsLogin] = useState(authParam !== 'register');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -73,8 +73,8 @@ export default function AuthPage() {
   useEffect(() => {
     // Set default auth parameter if none exists
     if (!authParam) {
-      updateURL('register');
-      setIsLogin(false);
+      updateURL('login');
+      setIsLogin(true);
     } else {
       // Update state based on URL parameter
       setIsLogin(authParam === 'login');
@@ -160,7 +160,7 @@ export default function AuthPage() {
           setMessage({ type: 'success', text: data.message || 'Login successful!' });
           // Redirect to dashboard or reload page
           setTimeout(() => {
-            window.location.href = '/dashboard';
+            window.location.assign('/dashboard');
           }, 1500);
         } else {
           setMessage({ type: 'success', text: data.message || 'Registration successful!' });
@@ -199,7 +199,7 @@ export default function AuthPage() {
       const data: ApiResponse = await response.json();
 
       if (data.success) {
-        setMessage({ type: 'success', text: 'Email verified successfully! You can now login.' });
+        setMessage({ type: 'success', text: 'Email verified. Sign in to open your workspace.' });
         setTimeout(() => {
           setShowVerification(false);
           handleSetLoginState('login');
@@ -452,6 +452,7 @@ export default function AuthPage() {
               </p>
             </div>
 
+            {isLogin && <a href="/auth/email/verify" className="block text-orange-400 text-center text-sm">Verify email or resend code</a>}
             {/* Forgot password (login only) */}
             {isLogin && (
               <div className="mt-4 text-center">

@@ -1,3 +1,4 @@
+import { withAuth } from "@/lib/api-middleware";
 import { NextRequest, NextResponse } from 'next/server';
 import { writeFile, unlink } from 'fs/promises';
 import { join } from 'path';
@@ -23,7 +24,7 @@ const ALLOWED_MIME_TYPES = new Set([
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 
 // POST - Upload receipt file
-export async function POST(
+async function uploadReceipt(
   request: NextRequest,
   context: { params: Promise<{ id: string }> } // Change this line
 ) {
@@ -103,7 +104,7 @@ export async function POST(
 }
 
 // DELETE - Remove receipt file
-export async function DELETE(
+async function deleteReceipt(
   request: NextRequest,
   context: { params: Promise<{ id: string }> } // Change this line
 ) {
@@ -151,3 +152,5 @@ export async function DELETE(
     );
   }
 }
+export const POST = withAuth(uploadReceipt, { roles: ["admin", "super_admin"] });
+export const DELETE = withAuth(deleteReceipt, { roles: ["super_admin"] });

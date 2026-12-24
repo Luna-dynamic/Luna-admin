@@ -13,15 +13,15 @@ const registerSchema = z.object({
   name: z.string().min(2).max(50),
   email: z.string().email(),
   password: z.string().min(6),
-  role: z.enum(['normal', 'corporate', 'admin']).optional(),
+  role: z.literal('normal').optional(),
 });
 
 export async function POST(request: NextRequest) {
+  const body = await request.json().catch(() => null);
   try {
     await connectDB();
     
-    const body = await request.json();
-    const { name, email, password, role } = registerSchema.parse(body);
+    const { name, email, password } = registerSchema.parse(body);
 
     // Check rate limits BEFORE processing registration
     const rateLimitResult = await checkUpstashRegistrationRateLimit(request, email);
@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Check if user already exists
-    const existingUser = await User.findOne({ email });
+    const existingUser = await User.findOne({ email: email.toLowerCase() });
     if (existingUser) {
       // Record failed registration attempt for duplicate email
       await recordUpstashFailedRegistration(request, email, 'duplicate_email');
@@ -73,8 +73,8 @@ export async function POST(request: NextRequest) {
       name,
       email,
       password,
-      role: role || 'normal',
-      isActive: false
+      role: 'normal',
+      isActive: true
     });
 
     await user.save();
@@ -114,8 +114,7 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     if (error.name === 'ZodError') {
       // Record failed registration for validation errors
-      const body = await request.json().catch(() => ({}));
-      await recordUpstashFailedRegistration(request, body.email, 'validation_error');
+      await recordUpstashFailedRegistration(request, body?.email || "", 'validation_error');
       
       return returnError({
         message: 'Invalid input data',
@@ -125,8 +124,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Record failed registration for server errors
-    const body = await request.json().catch(() => ({}));
-    await recordUpstashFailedRegistration(request, body.email, 'server_error');
+    await recordUpstashFailedRegistration(request, body?.email || "", 'server_error');
 
     return returnError({
       message: 'Registration failed',

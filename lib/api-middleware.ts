@@ -1,4 +1,5 @@
 // @/lib/api-middleware.ts
+import { fullAdmin } from "@/lib/access";
 import { NextRequest } from 'next/server';
 import { returnError } from '@/lib/response';
 import { verifyAuthToken } from '@/lib/auth';
@@ -16,7 +17,7 @@ export function withAuth(handler: Function, options?: { roles?: string[] }) {
       }
 
       // Check role if specified
-      if (options?.roles && !options.roles.includes(authResult.user!.role)) {
+      if (options?.roles && (!options.roles.includes(authResult.user!.role) || !fullAdmin(authResult.user!))) {
         return returnError({
           message: 'Insufficient permissions',
           status: 403,
@@ -26,7 +27,7 @@ export function withAuth(handler: Function, options?: { roles?: string[] }) {
       // Add user to request context
       (request as any).user = authResult.user;
       
-      return handler(request, context);
+      return await handler(request, context);
     } catch (error) {
       return returnError({
         message: 'Authentication failed',

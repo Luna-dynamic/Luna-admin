@@ -1,3 +1,4 @@
+import { fullAdmin, canManageStaff } from "@/lib/access";
 
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
@@ -53,7 +54,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Find user with password field
-    const user = await User.findOne({ email }).select('+password');
+    const user = await User.findOne({ email: email.toLowerCase() }).select('+password');
     if (!user) {
       // Record failed login attempt
       await recordUpstashFailedLogin(request, email);
@@ -91,10 +92,8 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // Increment session version (invalidates all existing sessions)
+    // A role change or suspension during login must invalidate the new session too.
     await user.incrementSessionVersion();
-
-    // Update last login
     user.lastLogin = new Date();
     await user.save();
 
@@ -118,6 +117,10 @@ export async function POST(request: NextRequest) {
           name: user.name,
           email: user.email,
           role: user.role,
+          fullAdmin: fullAdmin(user),
+          canManageStaff: canManageStaff(user),
+          isActive: user.isActive,
+          isEmailVerified: user.isEmailVerified,
           avatar: user.avatar,
           lastLogin: user.lastLogin,
         },

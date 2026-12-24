@@ -4,6 +4,11 @@ import { Types } from 'mongoose';
 
 export interface IFinancialRecord extends Document<string> {
   _id: string;
+  receipt?: { data: Buffer; type: string };
+  hasReceipt?: boolean;
+  documentNumber?: string;
+  project?: string;
+  assignedTo?: Types.ObjectId;
   title: string;
   description: string;
   amount: number;
@@ -37,7 +42,12 @@ export interface IFinancialRecord extends Document<string> {
 
 const FinancialRecordSchema = new Schema<IFinancialRecord>(
   {
-    title: {
+    receipt: { type: new Schema({ data: Buffer, type: String }, { _id: false }), select: false },
+  hasReceipt: { type: Boolean, default: false },
+  documentNumber: { type: String },
+  project: { type: String },
+  assignedTo: { type: Schema.Types.ObjectId, ref: "User", index: true },
+  title: {
       type: String,
       required: [true, 'Title is required'],
       trim: true,

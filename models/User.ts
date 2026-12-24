@@ -1,11 +1,15 @@
 import mongoose, { Document, Schema } from "mongoose";
+import type { Assignment } from "@/lib/access";
 import bcrypt from "bcryptjs";
 
 export interface IUser extends Document<string> {
   name: string;
   email: string;
   password?: string;
-  role: "normal" | "corporate" | "admin" | "super_admin" | 'moderator';
+  role: "normal" | "corporate" | "partner" | "admin" | "super_admin" | 'moderator';
+  assignments?: Assignment[];
+  scoped?: boolean;
+  accessHistory?: unknown[];
   isEmailVerified: boolean;
   isActive: boolean;
   _id:string;
@@ -67,9 +71,12 @@ const UserSchema = new Schema<IUser>(
     },
     role: {
       type: String,
-      enum: ["normal", "corporate", "admin", "super_admin","moderator"],
+      enum: ["normal", "corporate", "partner", "admin", "super_admin","moderator"],
       default: "normal",
     },
+    assignments: { type: [Schema.Types.Mixed], default: [] },
+    scoped: { type: Boolean, default: false },
+    accessHistory: { type: [Schema.Types.Mixed], select: false },
     isEmailVerified: {
       type: Boolean,
       default: false,

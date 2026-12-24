@@ -75,6 +75,15 @@ async function updateFinancialRecordHandler(
     const newStatus = body.status?.toLowerCase();
     const statusChanged = newStatus && originalStatus !== newStatus;
 
+    if (statusChanged && ["approved", "paid"].includes(newStatus) &&
+        (String(existingRecord.submittedBy) === String(userId) ||
+         (newStatus === "paid" && originalStatus !== "approved") ||
+         (newStatus === "approved" && originalStatus !== "pending"))) {
+      return NextResponse.json({ error: "A different reviewer must approve a pending expense before payment." }, { status: 403 });
+    }
+    if (["approved", "paid"].includes(originalStatus || "") && statusChanged && newStatus !== "paid") {
+      return NextResponse.json({ error: "Approved or paid records cannot be reopened." }, { status: 403 });
+    }
     // Build update data
     const updateData: any = {
       title: body.title ?? existingRecord.title,
@@ -87,6 +96,12 @@ async function updateFinancialRecordHandler(
       type: body.type ?? existingRecord.type,
       status: body.status ?? existingRecord.status,
     };
+
+    if (["approved", "paid"].includes(newStatus || originalStatus || "") &&
+        (updateData.amount !== existingRecord.amount || updateData.type !== existingRecord.type ||
+         updateData.currency !== existingRecord.currency)) {
+      return NextResponse.json({ error: "Review financial changes before approval." }, { status: 403 });
+    }
 
     // Track approval
     if (statusChanged && newStatus === 'approved') {
@@ -116,12 +131,13 @@ async function updateFinancialRecordHandler(
     updateData.attachments = attachments;
 
     // Update the record
-    const record = await FinancialRecord.findByIdAndUpdate(
-      id,
+    const record = await FinancialRecord.findOneAndUpdate(
+      { _id: id, status: existingRecord.status, updatedAt: existingRecord.updatedAt },
       updateData,
       { new: true, runValidators: true }
     );
 
+    if (!record) return NextResponse.json({ error: "Record changed. Reload before saving." }, { status: 409 });
     return NextResponse.json({
       success: true,
       data: record,
@@ -179,6 +195,6 @@ async function deleteFinancialRecordHandler(
 }
 
 // Export with middleware
-export const GET = withAuth(getFinancialRecordHandler);
-export const PUT = withAuth(updateFinancialRecordHandler);
-export const DELETE = withAuth(deleteFinancialRecordHandler);
+export const GET = withAuth(getFinancialRecordHandler, { roles: ["admin", "super_admin"] });
+export const PUT = withAuth(updateFinancialRecordHandler, { roles: ["admin", "super_admin"] });
+export const DELETE = withAuth(deleteFinancialRecordHandler, { roles: ["admin", "super_admin"] });

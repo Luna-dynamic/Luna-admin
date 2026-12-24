@@ -1,4 +1,5 @@
 // @/app/api/auth/me/route.ts
+import { fullAdmin, canManageStaff } from "@/lib/access";
 import { NextRequest } from "next/server";
 import { returnSuccess, returnError } from "@/lib/response";
 import { connectDB } from "@/lib/db";
@@ -11,7 +12,7 @@ export async function GET(request: NextRequest) {
     const authResult = await verifyAuthToken(request);
 
     if (!authResult || !authResult.user)
-      return returnError({ message: "Unauthorized" });
+      return returnError({ message: "Unauthorized", status: 401 });
 
     if (!authResult.success) {
       return returnError({
@@ -26,7 +27,9 @@ export async function GET(request: NextRequest) {
           id: authResult?.user?._id,
           name: authResult?.user?.name,
           email: authResult?.user?.email,
-          role: authResult?.user?.role,
+          role: authResult.user.role,
+          fullAdmin: fullAdmin(authResult.user),
+          canManageStaff: canManageStaff(authResult.user),
           avatar: authResult?.user?.avatar,
           isEmailVerified: authResult?.user?.isEmailVerified,
           lastLogin: authResult?.user?.lastLogin,

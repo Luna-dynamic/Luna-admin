@@ -70,7 +70,7 @@ API.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config;
 
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    if (error.response?.status === 401 && !originalRequest._retry && !originalRequest.url?.startsWith("/auth/")) {
       if (isRefreshing) {
         // If already refreshing, queue the request
         return new Promise((resolve, reject) => {
@@ -116,8 +116,9 @@ API.interceptors.response.use(
 export const authApi = {
   // Check current authentication status
   me: async (): Promise<AuthResponse> => {
-    const response = await API.get("/auth/me");
-    return response.data;
+    const response = await fetch("/api/auth/me", { cache: "no-store" });
+    const result = await response.json();
+    return result;
   },
 
   // Login user
@@ -195,7 +196,7 @@ export const authApi = {
     email?: string;
     avatar?: string;
   }): Promise<AuthResponse> => {
-    const response = await API.put("/auth/profile", data);
+    const response = await API.put("/user/profile", data);
     return response.data;
   },
 };

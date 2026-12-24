@@ -7,8 +7,9 @@ interface AuthResult {
   success: boolean;
   user?: {
     id: string;
-    role: "admin" | "user" | "corporate" | "super_admin";
-    permissions?: string[];
+    role: "admin" | "user" | "normal" | "partner" | "moderator" | "corporate" | "super_admin";
+    fullAdmin: boolean;
+    canManageStaff: boolean;
   };
   error?: string;
 }
@@ -51,7 +52,7 @@ export async function middleware(request: NextRequest) {
       return createRedirectResponse(request, REDIRECT_ROUTES.login);
     }
 
-    if (authResult.user?.role !== "super_admin") {
+    if (!authResult.user?.fullAdmin) {
       // Role-based access control
       const accessResult = checkRouteAccess(pathname, authResult.user);
       if (!accessResult.allowed) {
@@ -135,25 +136,27 @@ function checkRouteAccess(pathname: string, user?: AuthResult["user"]) {
     return { allowed: false, redirectTo: REDIRECT_ROUTES.login };
   }
 
-  if (user.role === "user") {
-    return { allowed: false, redirectTo: REDIRECT_ROUTES.unauthorized };
+
+  if (pathname.startsWith("/invoice-generator") || pathname.startsWith("/expense-claim") ||
+      pathname.startsWith("/uploads/receipts")) {
+    return { allowed: false, redirectTo: "/dashboard/workspace" };
   }
 
   // Admin route access
   if (pathname.startsWith("/admin")) {
-    if (user.role !== "admin") {
+    if (!user.fullAdmin) {
       return { allowed: false, redirectTo: REDIRECT_ROUTES.unauthorized };
     }
     return { allowed: true };
   }
 
-  // Dashboard route access (allow both admin and regular users)
+  // Restricted accounts use the scoped workspace and delegated staff tools.
   if (pathname.startsWith("/dashboard")) {
-    // You can add more granular permissions here if needed
-    if (user.role === "admin" || user.role === "super_admin") {
+    if (pathname === "/dashboard/workspace" || (user.canManageStaff &&
+        ["/dashboard/access", "/dashboard/users/new"].includes(pathname))) {
       return { allowed: true };
     }
-    return { allowed: false, redirectTo: REDIRECT_ROUTES.unauthorized };
+    return { allowed: false, redirectTo: "/dashboard/workspace" };
   }
 
   return { allowed: true };
@@ -175,6 +178,9 @@ export const config = {
     "/admin/:path*",
     "/dashboard/:path*",
     "/profile",
+    "/invoice-generator/:path*",
+    "/expense-claim/:path*",
+    "/uploads/receipts/:path*",
     // Add other protected routes as needed
   ],
   // Exclude static files and API routes from middleware
@@ -192,9 +198,3 @@ export const config = {
 //   // Do nothing
 //   return null
 // }
-
-
-
-
-
-

@@ -20,7 +20,7 @@ interface LogsParams {
   filterAction?: string;
   dateFrom?: string;
   dateTo?: string;
-  role?: 'normal' | 'corporate' | 'admin' | 'super_admin';
+  role?: import("@/lib/types").User["role"];
 }
 
 export function useLogs(initialParams?: LogsParams) {

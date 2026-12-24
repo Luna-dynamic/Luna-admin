@@ -1,4 +1,5 @@
 // @/app/api/admin/users/route.ts - Complete User Management with Logging
+import { canManageStaff, fullAdmin } from "@/lib/access";
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import User from '@/models/User';
@@ -6,18 +7,18 @@ import { returnSuccess, returnError } from '@/lib/response';
 import { connectDB } from '@/lib/db';
 import { withAuth } from '@/lib/api-middleware';
 import { Logger } from '@/lib/logger';
-import bcrypt from 'bcryptjs';
 import { User as UserType } from '@/lib/types';
 import VerificationCode, { VerificationCodeType } from '@/models/VerificationCode';
 import { timeFromNow } from '@/utils/date';
-import { sendConfirmationStartupEmail } from '@/lib/email';
+import { generateVerificationCode } from "@/lib/utils";
+import { sendVerificationEmail } from '@/lib/email';
 
 // Validation schemas
 const getUsersSchema = z.object({
   page: z.string().transform(val => parseInt(val, 10)).refine(val => val > 0).default('1'),
   limit: z.string().transform(val => parseInt(val, 10)).refine(val => val > 0 && val <= 100).default('10'),
   search: z.string().optional(),
-  role: z.enum(['normal', 'admin', 'super_admin', 'corporate', 'moderator', 'all']).default('all'),
+  role: z.enum(['normal', 'admin', 'super_admin', 'corporate', 'partner', 'moderator', 'all']).default('all'),
   sortBy: z.enum(['name', 'email', 'createdAt', 'lastLogin']).default('createdAt'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
   isActive: z.enum(['true', 'false', 'all']).default('all'),
@@ -28,20 +29,10 @@ const createUserSchema = z.object({
   name: z.string().min(1, 'Name is required').max(100),
   email: z.string().email('Invalid email format'),
   password: z.string().min(6, 'Password must be at least 6 characters'),
-  role: z.enum(['normal', 'admin', 'super_admin', 'corporate', 'moderator']).default('normal'),
+  role: z.enum(['normal', 'admin', 'super_admin', 'corporate', 'partner', 'moderator']).default('normal'),
   isActive: z.boolean().default(true),
   phone: z.string().optional(),
   reason: z.string().optional(), // Reason for creating the user
-});
-
-const updateUserSchema = z.object({
-  name: z.string().min(1).max(100).optional(),
-  email: z.string().email().optional(),
-  password: z.string().min(6).optional(),
-  role: z.enum(['normal', 'admin', 'super_admin']).optional(),
-  isActive: z.boolean().optional(),
-  phone: z.string().optional(),
-  reason: z.string().optional(), // Reason for the update
 });
 
 const bulkActionSchema = z.object({
@@ -178,12 +169,17 @@ async function createUserHandler(request: NextRequest) {
     await connectDB();
     
     const body = await request.json();
-    console.log(body)
     const validatedData = createUserSchema.parse(body);
     const { reason, password, ...userData } = validatedData;
-    console.log(validatedData)
+    const actor = (request as any).user;
+    if (!canManageStaff(actor) || (!fullAdmin(actor) && userData.role !== "normal")) {
+      return returnError({ message: "HR can create User accounts only", status: 403 });
+    }
+    if (userData.role === "super_admin" || (actor.role !== "super_admin" && userData.role === "admin")) {
+      return returnError({ message: "Create a verified account before granting Super Admin access. Only Super Admin can create Admin accounts.", status: 403 });
+    }
     // Check if user already exists
-    const existingUser = await User.findOne({ email: validatedData.email });
+    const existingUser = await User.findOne({ email: validatedData.email.toLowerCase() });
     if (existingUser) {
       return returnError({
         message: 'User with this email already exists',
@@ -202,17 +198,13 @@ async function createUserHandler(request: NextRequest) {
 
     
 
-    const verificationCode = await VerificationCode.create({
-    userId:newUser._id,
-    type: VerificationCodeType.EmailVerification,
-    expiresAt: timeFromNow("d", 1),
-  });
-
-  await sendConfirmationStartupEmail({
-    name:newUser.name,
-    email: newUser.email,
-    token: verificationCode._id.toString(),
-  });
+    const code = generateVerificationCode();
+    await newUser.save();
+    await VerificationCode.create({
+      code, userId: newUser._id, type: VerificationCodeType.EmailVerification,
+      expiresAt: timeFromNow("d", 1),
+    });
+    const delivered = await sendVerificationEmail(newUser.email, code).then(() => true, () => false);
 
     // Log the creation
     const performedBy = (request as any).user?.id || (request as any).user?._id;
@@ -228,18 +220,15 @@ async function createUserHandler(request: NextRequest) {
     );
 
  
-     await newUser.save();
+
     return returnSuccess({
-      
-      message: 'User created successfully',
+      message: delivered ? 'User created. Check email for the verification code.' : 'Account created. Request a new code on the verification page.',
       status: 201,
     });
   } catch (error: any) {
     // Log failed creation attempt
-    console.log(error)
     try {
-      console.log(error)
-      console.log((request as any).user?.id,(request as any).user?._id )
+
       const performedBy = (request as any).user?.id || (request as any).user?._id;
       const { ip } = getClientInfo(request);
       
@@ -312,6 +301,10 @@ async function bulkActionHandler(request: NextRequest) {
     const errors: any[] = [];
 
     for (const user of usersBeforeAction) {
+      if (user.role === "super_admin") {
+        errors.push({ id: user._id, message: "Super Admin accounts require individual review" });
+        continue;
+      }
       try {
         switch (action) {
           case 'activate':
@@ -334,7 +327,7 @@ async function bulkActionHandler(request: NextRequest) {
             break;
 
           case 'deactivate':
-            await User.findByIdAndUpdate(user._id, { isActive: false });
+            await User.findByIdAndUpdate(user._id, { isActive: false, $inc: { sessionVersion: 1 } });
             await Logger.log({
               action: 'update',
               entity: 'User',
@@ -401,111 +394,6 @@ async function bulkActionHandler(request: NextRequest) {
   }
 }
 
-// PUT - Update user
-async function updateUserHandler(request: NextRequest) {
-  try {
-    await connectDB();
-    
-    const body = await request.json();
-    const {  ...updateData } = body;
-    // const reason = "User Requested deletion"
-    
-    const userId = request.url.split('/').pop()
-   
-    if (!userId) {
-      return returnError({
-        message: 'User ID is required',
-        status: 400,
-      });
-    }
-
-    const validatedData = updateUserSchema.parse(updateData);
-    const { reason="User Requested deletion", password, ...userData } = validatedData;
-
-    // Get current user data for logging
-    const currentUser = await User.findById(userId).lean();
-    if (!currentUser) {
-      return returnError({
-        message: 'User not found',
-        status: 404,
-      });
-    }
-
-    // Prepare update data
-    const updatePayload: any = { ...userData };
-    
-    // Hash password if provided
-    if (password) {
-      updatePayload.password = await bcrypt.hash(password, 12);
-    }
-
-    // Update user
-    const updatedUser = await User.findByIdAndUpdate(
-      userId,
-      updatePayload,
-      { new: true, runValidators: true }
-    ).select('-password').lean();
-
-    // Log the update
-    const performedBy = (request as any).user._id;
-    const { ip, userAgent } = getClientInfo(request);
-
-    await Logger.logUserUpdate(
-      userId,
-      performedBy,
-      currentUser,
-      updatedUser,
-      ip,
-      userAgent,
-      reason
-    );
-
-    return returnSuccess({
-      data: { user: updatedUser },
-      message: 'User updated successfully',
-    });
-  } catch (error: any) {
-    // Log failed attempt
-    try {
-      const performedBy = (request as any).user?.id;
-      const { ip } = getClientInfo(request);
-      
-      if (performedBy) {
-        await Logger.log({
-          action: 'update',
-          entity: 'User',
-          entityId:  'unknown',
-          performedBy,
-          metadata: { 
-            reason: 'Update failed', 
-            error: error.message,
-            
-          },
-          ip,
-          status: 'failed',
-          severity: 'medium'
-        });
-      }
-    } catch (logError) {
-      console.error('Failed to log error:', logError);
-    }
-
-    if (error.name === 'ZodError') {
-      return returnError({
-        message: 'Invalid input data',
-        error: error.errors,
-        status: 400,
-      });
-    }
-
-    return returnError({
-      message: 'Failed to update user',
-      error: error.message,
-      status: 500,
-    });
-  }
-}
-
 // DELETE - Delete single user
 async function deleteUserHandler(request: NextRequest) {
   try {
@@ -530,9 +418,8 @@ async function deleteUserHandler(request: NextRequest) {
       });
     }
 
-    // Prevent deletion of super_admin by non-super_admin
-    const performingUser = (request as any).user;
-    if (userToDelete.role === 'super_admin' && performingUser.role !== 'super_admin') {
+    // Super Admin accounts require the individual account safeguards.
+    if (userToDelete.role === 'super_admin') {
       return returnError({
         message: 'Cannot delete super admin user',
         status: 403,
@@ -546,7 +433,7 @@ async function deleteUserHandler(request: NextRequest) {
     const { ip, userAgent } = getClientInfo(request);
     await Logger.logUserDeletion(
       userId,
-      performingUser._id,
+      (request as any).user._id,
       userToDelete,
       ip,
       userAgent,
@@ -571,7 +458,7 @@ async function deleteUserHandler(request: NextRequest) {
 
 // Export handlers with appropriate role restrictions
 export const GET = withAuth(getUsersHandler, { roles: ['admin', 'super_admin'] });
-export const POST = withAuth(createUserHandler, { roles: ['admin', 'super_admin'] });
-export const PUT = withAuth(updateUserHandler, { roles: ['admin', 'super_admin'] });
+export const POST = withAuth(createUserHandler);
+
 export const DELETE = withAuth(deleteUserHandler, { roles: ['super_admin'] }); // Only super_admin can delete
 export const PATCH = withAuth(bulkActionHandler, { roles: ['super_admin'] }); // Only super_admin can perform bulk actions

@@ -109,7 +109,7 @@ const ProfilePage = () => {
 
       const result = await response.json();
       console.log(result)
-      setUser(result.user);
+      setUser({ ...user, ...result.user });
       return result;
     } catch (error) {
       console.error("Error updating profile:", error);

@@ -34,7 +34,7 @@ export interface User {
   _id: string;
   name: string;
   email: string;
-  role: 'normal' | 'corporate' | 'admin' | 'super_admin';
+  role: 'normal' | 'corporate' | 'partner' | 'moderator' | 'admin' | 'super_admin';
   isEmailVerified: boolean;
   avatar?: string;
   sessionVersion: number;
@@ -57,7 +57,7 @@ export interface LogResponse {
   performedBy: {
     email:string,
     name:string;
-      role: 'normal' | 'corporate' | 'admin' | 'super_admin';
+      role: 'normal' | 'corporate' | 'partner' | 'moderator' | 'admin' | 'super_admin';
       _id:string
 
   };
@@ -89,7 +89,7 @@ export interface CreateUserFormData {
   password: string;
   confirmPassword: string;
   phone: string;
-  role: "normal" | "corporate" | "admin";
+  role: "normal" | "corporate" | "partner" | "moderator" | "admin";
   isEmailVerified: boolean;
   isActive: boolean;
   reason:string
@@ -100,7 +100,7 @@ export interface UpdateuserData {
   password?: string;
   confirmPassword?: string;
   phone?: string;
-  role?: "normal" | "corporate" | "admin" | "super_admin";
+  role?: "normal" | "corporate" | "partner" | "moderator" | "admin" | "super_admin";
   isEmailVerified?: boolean;
   isActive?: boolean;
   reason?:string

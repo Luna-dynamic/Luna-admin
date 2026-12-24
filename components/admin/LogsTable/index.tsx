@@ -36,7 +36,7 @@
     performedBy: {
         email: string;
         name: string;
-        role: 'normal' | 'corporate' | 'admin' | 'super_admin';
+        role: import("@/lib/types").User["role"];
         _id: string;
     };
     metadata: {

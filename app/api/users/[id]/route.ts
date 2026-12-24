@@ -15,7 +15,7 @@ const updateUserSchema = z.object({
   email: z.string().email().optional(),
   password: z.string().min(6).optional(),
   role: z
-    .enum(["normal", "admin", "super_admin", "corporate", "moderator"])
+    .enum(["normal", "admin", "super_admin", "corporate", "partner", "moderator"])
     .optional(),
   isActive: z.boolean().optional(),
   phone: z.string().optional(),
@@ -76,7 +76,7 @@ async function updateUserHandler(request: NextRequest) {
 
     // Security checks
     // 1. Prevent self-modification
-    if (userId === performingUser._id) {
+    if (userId === String(performingUser._id)) {
       return returnError({
         message: "You cannot modify your own account",
         status: 403,
@@ -151,8 +151,25 @@ async function updateUserHandler(request: NextRequest) {
       }
     }
 
+    if (userData.role && userData.role !== currentUser.role && !currentUser.isEmailVerified) {
+      return returnError({ message: "Verify the email before changing the role", status: 400 });
+    }
+    if (userData.isEmailVerified && !currentUser.isEmailVerified) {
+      return returnError({ message: "Use the email verification code to verify this account", status: 400 });
+    }
+    if (userData.email && userData.email.toLowerCase() !== currentUser.email) {
+      return returnError({ message: "Email changes require a new verification", status: 400 });
+    }
     // Prepare update data
     const updatePayload: any = { ...userData };
+    if (userData.role && userData.role !== currentUser.role) {
+      if (currentUser.assignments?.length) return returnError({ message: "Change assigned roles in Staff & Access", status: 409 });
+      updatePayload.assignments = [];
+      updatePayload.scoped = userData.role !== "super_admin" && userData.role !== "admin";
+    }
+    if (userData.isActive === false || userData.isEmailVerified === false || password || (userData.role && userData.role !== currentUser.role)) {
+      updatePayload.$inc = { sessionVersion: 1 };
+    }
 
     // Hash password if provided
     if (password) {
@@ -164,13 +181,14 @@ async function updateUserHandler(request: NextRequest) {
     }
 
     // Update user
-    const updatedUser:IUser | null = await User.findByIdAndUpdate(userId, updatePayload, {
+    const updatedUser:IUser | null = await User.findOneAndUpdate({ _id: userId, role: currentUser.role, sessionVersion: currentUser.sessionVersion, isEmailVerified: currentUser.isEmailVerified }, updatePayload, {
       new: true,
       runValidators: true,
     })
       .select("-password")
       .lean() as any;
 
+    if (!updatedUser) return returnError({ message: "Account changed. Reload and try again", status: 409 });
     // Log the update
     const { ip, userAgent } = getClientInfo(request);
 
@@ -274,7 +292,7 @@ async function deleteUserHandler(request: NextRequest) {
 
     // Security checks
     // 1. Prevent self-deletion
-    if (userId === performingUser._id) {
+    if (userId === String(performingUser._id)) {
       return returnError({
         message: "You cannot delete yourself",
         status: 403,

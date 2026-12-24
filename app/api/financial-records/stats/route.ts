@@ -4,7 +4,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import FinancialRecord from '@/models/FinancialRecord';
 import { connectDB } from '@/lib/db';
 
-export async function GET(request: NextRequest) {
+import { withAuth } from "@/lib/api-middleware";
+
+async function getStats(request: NextRequest) {
   try {
     await connectDB();
 
@@ -19,7 +21,7 @@ export async function GET(request: NextRequest) {
       if (endDate) dateFilter.$lte = new Date(endDate);
     }
 
-    const query = dateFilter.$gte || dateFilter.$lte ? { date: dateFilter } : {};
+    const query = { status: { $ne: "draft" }, ...(dateFilter.$gte || dateFilter.$lte ? { date: dateFilter } : {}) };
 
     // Aggregate statistics
     const [incomeStats, expenditureStats, categoryBreakdown] = await Promise.all([
@@ -116,3 +118,4 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+export const GET = withAuth(getStats, { roles: ["admin", "super_admin"] });

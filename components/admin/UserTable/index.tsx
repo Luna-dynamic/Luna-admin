@@ -173,6 +173,7 @@ const UsersTable: React.FC<UsersTableProps> = ({
   const getRoleBadge = (role: User["role"]) => {
     const roleConfig = {
       admin: { variant: "destructive" as const, label: "Admin", icon: ShieldCheck },
+      partner: { variant: "outline" as const, label: "Partner", icon: UserIcon },
       corporate: { variant: "default" as const, label: "Corporate", icon: Shield },
       normal: { variant: "secondary" as const, label: "User", icon: UserIcon },
       super_admin: { variant: "outline" as const, label: "Super Admin", icon: ShieldCheck },
@@ -507,6 +508,9 @@ const UsersTable: React.FC<UsersTableProps> = ({
                     <SelectItem value="all">All Roles</SelectItem>
                     <SelectItem value="normal">Users</SelectItem>
                     <SelectItem value="corporate">Corporate</SelectItem>
+                    <SelectItem value="partner">Partners</SelectItem>
+                    <SelectItem value="moderator">Moderators</SelectItem>
+                    <SelectItem value="super_admin">Super Admins</SelectItem>
                     <SelectItem value="admin">Admins</SelectItem>
                   </SelectContent>
                 </Select>

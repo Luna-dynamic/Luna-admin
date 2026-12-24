@@ -11,7 +11,6 @@ async function getFinancialRecordsHandler(request: NextRequest) {
     await connectDB();
 
     const { searchParams } = new URL(request.url);
-    console.log(searchParams)
     const type = searchParams.get('type');
     const category = searchParams.get('category');
     const startDate = searchParams.get('startDate');
@@ -24,7 +23,7 @@ async function getFinancialRecordsHandler(request: NextRequest) {
     const query: any = {};
     if (type) query.type = type;
     if (category) query.category = category;
-    if(status) query.status = status;
+    if (status) query.status = status;
     if (startDate || endDate) {
       query.date = {};
       if (startDate) query.date.$gte = new Date(startDate);
@@ -88,7 +87,7 @@ async function createFinancialRecordHandler(request: NextRequest) {
       date: new Date(body.date),
       notes: body.notes || '',
       type: body.type,
-      status: body.status || 'pending',
+      status: body.status === 'draft' ? 'draft' : 'pending',
       attachments: body.attachments || [],
       // Track creation
       submittedBy: userId,
@@ -119,5 +118,5 @@ async function createFinancialRecordHandler(request: NextRequest) {
 }
 
 // Export with middleware
-export const GET = withAuth(getFinancialRecordsHandler);
-export const POST = withAuth(createFinancialRecordHandler);
+export const GET = withAuth(getFinancialRecordsHandler, { roles: ["admin", "super_admin"] });
+export const POST = withAuth(createFinancialRecordHandler, { roles: ["admin", "super_admin"] });

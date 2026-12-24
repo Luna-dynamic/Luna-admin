@@ -14,11 +14,14 @@ export interface IUserRef {
   userId: mongoose.Types.ObjectId;
   name: string;
   email: string;
-  role: 'admin' | 'super_admin';
+  role: import("@/lib/types").User["role"];
 }
 
 // Main Task interface
 export interface ITask extends Document {
+  department?: string;
+  project?: string;
+  reviewedBy?: string;
   title: string;
   description: string;
   assignedBy: IUserRef;
@@ -78,13 +81,16 @@ const UserRefSchema = new Schema<IUserRef>({
   },
   role: {
     type: String,
-    enum: ['admin', 'super_admin', "moderator"],
+    enum: ["normal", "partner", "corporate", "admin", "super_admin", "moderator"],
     required: true
   }
 }, { _id: false });
 
 // Main Task schema
 const TaskSchema = new Schema<ITask>({
+  department: { type: String, index: true },
+  project: { type: String },
+  reviewedBy: { type: String },
   title: {
     type: String,
     required: [true, 'Task title is required'],

@@ -136,6 +136,10 @@ const Sidebar: React.FC<SidebarProps> = ({
 
  
 
+  const work = { id: "workspace", label: "My workspace", icon: LucideWorkflow, description: "My assignments", href: "/workspace" };
+  const staff = { id: "access", label: "Staff & Access", icon: Users, description: "Departments and permissions", href: "/access" };
+  const visibleItems = user?.fullAdmin ? [...sidebarItems, staff, work] : [work, ...(user?.canManageStaff ? [staff] : [])];
+
   const profileMenuItems = [
     {
       id: "profile",
@@ -197,7 +201,7 @@ const Sidebar: React.FC<SidebarProps> = ({
         // Fallback: try to extract from URL
         const segments = pathname.split("/").filter(Boolean);
         const lastSegment = segments[segments.length - 1];
-        const matchingItem = sidebarItems.find(
+        const matchingItem = visibleItems.find(
           (item) =>
             item.id === lastSegment || item.href.includes(lastSegment)
         );
@@ -252,7 +256,7 @@ const Sidebar: React.FC<SidebarProps> = ({
               </div>
               <div>
                 <Link
-                  href={"/dashboard"}
+                  href={user?.fullAdmin ? "/dashboard" : "/dashboard/workspace"}
                   className="text-xl font-bold bg-gradient-to-r from-yellow-400 via-orange-500 to-red-500 bg-clip-text text-transparent"
                 >
                   LUNA ADMIN
@@ -269,7 +273,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                 Main Navigation
               </p>
               <div className="space-y-3">
-                {sidebarItems.map((item) => {
+                {visibleItems.map((item) => {
                   const Icon = item.icon;
                   const isActive = activeTab === item.id;
 
@@ -375,7 +379,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                   {user?.email || ""}
                 </p>
                 <p className="text-xs text-orange-400 capitalize font-medium">
-                  {user?.role || "Admin"}
+                  {user?.role === "normal" ? "User" : user?.role || ""}
                 </p>
               </div>
 

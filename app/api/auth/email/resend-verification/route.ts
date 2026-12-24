@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
     const { email } = resendSchema.parse(body);
 
     // Find user
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email: email.toLowerCase() });
     if (!user) {
       return returnError({
         message: 'User not found',
