@@ -77,4 +77,4 @@ const getUnreadCount = async (request: NextRequest) => {
   }
 };
 
-export const GET = withAuth(getUnreadCount, { roles: ['admin', 'super_admin'] });
+export const GET = withAuth(getUnreadCount);

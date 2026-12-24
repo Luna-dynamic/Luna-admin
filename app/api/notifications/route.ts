@@ -1,6 +1,7 @@
 // app/api/notifications/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import Notification from '@/models/Notification';
+import { fullAdmin } from "@/lib/access";
 import { withAuth } from '@/lib/api-middleware';
 import { returnError, returnSuccess } from '@/lib/response';
 import { connectDB } from '@/lib/db';
@@ -70,7 +71,9 @@ const getNotifications = async (request: NextRequest) => {
     return returnSuccess({
       message: 'Notifications retrieved successfully',
       data: {
-        notifications,
+        notifications: notifications.map((entry: any) => ({ ...entry,
+          actionUrl: entry.task?.taskId && !fullAdmin(user) ? "/dashboard/workspace?area=tasks&item=" + entry.task.taskId : entry.actionUrl,
+        })),
         pagination: {
           currentPage: page,
           totalPages,
@@ -197,5 +200,5 @@ const updateNotifications = async (request: NextRequest) => {
   }
 };
 
-export const GET = withAuth(getNotifications, { roles: ['admin', 'super_admin'] });
-export const PUT = withAuth(updateNotifications, { roles: ['admin', 'super_admin'] });
+export const GET = withAuth(getNotifications);
+export const PUT = withAuth(updateNotifications);

@@ -1,6 +1,8 @@
 // app/api/tasks/route.ts - Updated with HTML content handling
 import { NextRequest, NextResponse } from "next/server";
 import Task from "@/models/Task";
+import User from "@/models/User";
+import { activeAssignments, external } from "@/lib/access";
 import { withAuth } from "@/lib/api-middleware";
 import { returnError, returnSuccess } from "@/lib/response";
 import { connectDB } from "@/lib/db";
@@ -216,6 +218,10 @@ const createTask = async (request: NextRequest) => {
       });
     }
 
+    if (!mongoose.isValidObjectId(assignedUser._id)) return returnError({ message: "Select a valid assignee", status: BAD_REQUEST });
+    const recipient = await User.findOne({ _id: assignedUser._id, isActive: true, isEmailVerified: true });
+    if (!recipient || external(recipient.role)) return returnError({ message: "Choose an active internal staff member", status: FORBIDDEN });
+    assignedUser = recipient;
     const {
       _id: assignedToUserId_,
       name: assignedToName,
@@ -253,16 +259,19 @@ const createTask = async (request: NextRequest) => {
     }
 
     // Prevent self-assignment
-    if (assignedToUserId_ === user._id) {
+    if (String(assignedToUserId_) === String(user._id)) {
       return returnError({
         message: "Cannot assign task to yourself",
         status: BAD_REQUEST,
       });
     }
 
+    const teams = activeAssignments(recipient);
+    if (recipient.assignments?.length && !teams.length) return returnError({ message: "This staff assignment has expired", status: FORBIDDEN });
     // Create task - store HTML content as-is
     const task = new Task({
       title: title.trim(),
+      ...(teams.length === 1 ? { department: teams[0].department, project: teams[0].project } : {}),
       description: description.trim(), // Keep HTML content
       assignedBy: {
         userId: user._id,

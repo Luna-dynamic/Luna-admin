@@ -1,5 +1,5 @@
 // @/app/api/auth/me/route.ts
-import { fullAdmin, canManageStaff } from "@/lib/access";
+import { fullAdmin, canManageStaff, navigation } from "@/lib/access";
 import { NextRequest } from "next/server";
 import { returnSuccess, returnError } from "@/lib/response";
 import { connectDB } from "@/lib/db";
@@ -30,6 +30,7 @@ export async function GET(request: NextRequest) {
           role: authResult.user.role,
           fullAdmin: fullAdmin(authResult.user),
           canManageStaff: canManageStaff(authResult.user),
+          navigation: navigation(authResult.user),
           avatar: authResult?.user?.avatar,
           isEmailVerified: authResult?.user?.isEmailVerified,
           lastLogin: authResult?.user?.lastLogin,

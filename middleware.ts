@@ -10,6 +10,7 @@ interface AuthResult {
     role: "admin" | "user" | "normal" | "partner" | "moderator" | "corporate" | "super_admin";
     fullAdmin: boolean;
     canManageStaff: boolean;
+    navigation: import("@/lib/access").WorkspaceNavigation;
   };
   error?: string;
 }
@@ -152,9 +153,22 @@ function checkRouteAccess(pathname: string, user?: AuthResult["user"]) {
 
   // Restricted accounts use the scoped workspace and delegated staff tools.
   if (pathname.startsWith("/dashboard")) {
-    if (pathname === "/dashboard/workspace" || (user.canManageStaff &&
+    if (pathname === "/dashboard/workspace" || pathname === "/dashboard/notifications" || (user.canManageStaff &&
         ["/dashboard/access", "/dashboard/users/new"].includes(pathname))) {
       return { allowed: true };
+    }
+    const nav = user.navigation;
+    if (pathname.startsWith("/dashboard/tasks") && nav?.tasks) {
+      const task = pathname.split("/")[3];
+      const area = task === "new" && nav.assign ? "assign" : "tasks";
+      const item = /^[a-f0-9]{24}$/i.test(task) ? "&item=" + task : "";
+      return { allowed: false, redirectTo: "/dashboard/workspace?area=" + area + item };
+    }
+    if (pathname.startsWith("/dashboard/expenditure")) {
+      const area = pathname.includes("/approval") && nav?.approvals ? "approvals" :
+        (pathname.includes("/invoice") || pathname.includes("/income")) && nav?.invoices ? "invoices" :
+        nav?.claims ? "claims" : "";
+      if (area) return { allowed: false, redirectTo: "/dashboard/workspace?area=" + area };
     }
     return { allowed: false, redirectTo: "/dashboard/workspace" };
   }

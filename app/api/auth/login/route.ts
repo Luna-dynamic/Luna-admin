@@ -1,4 +1,4 @@
-import { fullAdmin, canManageStaff } from "@/lib/access";
+import { fullAdmin, canManageStaff, navigation } from "@/lib/access";
 
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
@@ -119,6 +119,7 @@ export async function POST(request: NextRequest) {
           role: user.role,
           fullAdmin: fullAdmin(user),
           canManageStaff: canManageStaff(user),
+          navigation: navigation(user),
           isActive: user.isActive,
           isEmailVerified: user.isEmailVerified,
           avatar: user.avatar,

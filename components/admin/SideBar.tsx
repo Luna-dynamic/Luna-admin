@@ -5,20 +5,16 @@ import {
   Building2,
   Mail,
   BarChart3,
-  Settings,
   LogOut,
   ChevronDown,
   User,
-  Moon,
-  Sun,
-  HelpCircle,
   FileText,
   LucideWorkflow,
   CreditCard, // Added for Expenditure icon
 } from "lucide-react";
 import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import NotificationBell from "../notifications/NotificationBell";
 import Image from "next/image";
 
@@ -36,10 +32,12 @@ const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
 }) => {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
-  const [isDarkMode, setIsDarkMode] = useState(false);
+
   const profileMenuRef = useRef<HTMLDivElement>(null);
   const { user, logout } = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
+  const query = useSearchParams();
 
   const sidebarItems = user?.role === "super_admin" ? [{
       id: "dashboard",
@@ -138,7 +136,19 @@ const Sidebar: React.FC<SidebarProps> = ({
 
   const work = { id: "workspace", label: "My workspace", icon: LucideWorkflow, description: "My assignments", href: "/workspace" };
   const staff = { id: "access", label: "Staff & Access", icon: Users, description: "Departments and permissions", href: "/access" };
-  const visibleItems = user?.fullAdmin ? [...sidebarItems, staff, work] : [work, ...(user?.canManageStaff ? [staff] : [])];
+  const nav = user?.navigation;
+  const actions = [
+    { id: "tasks", label: "My tasks", icon: LucideWorkflow, description: "Start and complete work", href: "/workspace?area=tasks", show: nav?.tasks },
+    { id: "assign", label: "Assign tasks", icon: Users, description: "Delegate work", href: "/workspace?area=assign", show: nav?.assign },
+    { id: "review", label: "Reviews", icon: FileText, description: "Review completed tasks", href: "/workspace?area=review", show: nav?.review },
+    { id: "invoices", label: "Invoices", icon: FileText, description: "View and prepare invoices", href: "/workspace?area=invoices", show: nav?.invoices },
+    { id: "claims", label: "Expense claims", icon: CreditCard, description: "Track your claims", href: "/workspace?area=claims", show: nav?.claims },
+    { id: "approvals", label: "Approvals", icon: FileText, description: "Review submitted expenses", href: "/workspace?area=approvals", show: nav?.approvals },
+    { id: "export", label: "Financial exports", icon: BarChart3, description: "Download visible records", href: "/workspace?area=export", show: nav?.export },
+  ];
+  const visibleItems = user?.fullAdmin
+    ? [...sidebarItems, ...(user.role === "admin" ? [{ id: "tasks", label: "Tasks", icon: LucideWorkflow, description: "Task management", href: "/tasks" }] : []), staff, work]
+    : [work, ...actions.filter(item => item.show), ...(user?.canManageStaff ? [staff] : [])];
 
   const profileMenuItems = [
     {
@@ -150,22 +160,10 @@ const Sidebar: React.FC<SidebarProps> = ({
       },
     },
     {
-      id: "settings",
-      label: "Settings",
-      icon: Settings,
-      action: () => console.log("Settings clicked"),
-    },
-    {
-      id: "theme",
-      label: isDarkMode ? "Light Mode" : "Dark Mode",
-      icon: isDarkMode ? Sun : Moon,
-      action: () => setIsDarkMode(!isDarkMode),
-    },
-    {
-      id: "help",
-      label: "Help & Support",
-      icon: HelpCircle,
-      action: () => console.log("Help clicked"),
+      id: "workspace",
+      label: "My workspace",
+      icon: LucideWorkflow,
+      action: () => router.push("/dashboard/workspace"),
     },
     {
       id: "logout",
@@ -178,37 +176,11 @@ const Sidebar: React.FC<SidebarProps> = ({
     },
   ];
 
-  // Set active tab based on current URL
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const pathname = window.location.pathname;
-
-      // Handle different URL patterns
-      if (pathname === "/dashboard" || pathname === "/dashboard/") {
-        setActiveTab("dashboard");
-      } else if (pathname.includes("/partners")) {
-        setActiveTab("partners");
-      } else if (pathname.includes("/subscribers")) {
-        setActiveTab("subscribers");
-      } else if (pathname.includes("/users")) {
-        setActiveTab("users");
-      } else if (pathname.includes("/expenditure")) {
-        // ADDED: Handle expenditure URL
-        setActiveTab("expenditure");
-      } else if (pathname.includes("/logs")) {
-        setActiveTab("logs");
-      } else {
-        // Fallback: try to extract from URL
-        const segments = pathname.split("/").filter(Boolean);
-        const lastSegment = segments[segments.length - 1];
-        const matchingItem = visibleItems.find(
-          (item) =>
-            item.id === lastSegment || item.href.includes(lastSegment)
-        );
-        setActiveTab(matchingItem?.id || "dashboard");
-      }
-    }
-  }, []); // Remove activeTab from dependencies
+    const section = pathname.split("/")[2] || "dashboard";
+    setActiveTab(section === "workspace" ? query.get("area") || "workspace" : section);
+    onCloseSidebar();
+  }, [pathname, query, setActiveTab]);
 
   // Close profile menu when clicking outside
   useEffect(() => {
@@ -228,12 +200,14 @@ const Sidebar: React.FC<SidebarProps> = ({
   // Handle menu item clicks
   const handleProfileMenuClick = (item: any) => {
     item.action();
+    onCloseSidebar();
     setProfileMenuOpen(false);
   };
 
   // Handle navigation item clicks
   const handleNavClick = (itemId: string) => {
     setActiveTab(itemId);
+    onCloseSidebar();
   };
 
   return (
@@ -241,7 +215,7 @@ const Sidebar: React.FC<SidebarProps> = ({
       {/* Sidebar */}
       <aside
         className={`
-          fixed inset-y-0 left-0 z-50 h-screen w-72 bg-gradient-to-b from-slate-900 via-slate-800 to-slate-900 
+          fixed print:hidden inset-y-0 left-0 z-50 h-dvh lg:h-full w-72 bg-gradient-to-b from-slate-900 via-slate-800 to-slate-900
           text-white transform transition-all duration-300 ease-in-out shadow-2xl
           lg:translate-x-0 lg:static lg:inset-0
           ${isSidebarOpen ? "translate-x-0" : "-translate-x-full"}
@@ -323,7 +297,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                 })}
 
                 <Link
-                  href={`/dashboard/notifications`}
+                  href="/dashboard/notifications" onClick={onCloseSidebar}
                   className={`
                         group w-full flex items-center px-4 py-3 text-sm font-medium rounded-xl 
                         transition-all duration-200 relative overflow-hidden text-slate-300 hover:text-white hover:bg-slate-700/50

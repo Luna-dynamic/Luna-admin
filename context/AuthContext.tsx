@@ -11,6 +11,7 @@ interface User {
   role: string;
   fullAdmin?: boolean;
   canManageStaff?: boolean;
+  navigation?: import("@/lib/access").WorkspaceNavigation;
   avatar?: string;
   isEmailVerified: boolean;
   lastLogin?: Date;
@@ -94,6 +95,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     try {
       await authApi.logout();
       setUser(null);
+      window.location.replace("/auth?auth=login");
     } catch (err) {
       console.error('Logout error:', err);
       setUser(null); // Force logout on client side

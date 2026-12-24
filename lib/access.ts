@@ -94,3 +94,21 @@ export function defaultAssignment(department: Department = "HR & People"): Assig
     project: "", supervisor: "", expires: "", lead: false, extras: [], blocked: [], approvalLimit: 0,
   };
 }
+
+export function workspaceTeams(user: Account) {
+  const teams = activeAssignments(user).map(a => ({ ...a, rights: permissions(a, user.role) }));
+  const personal = ["normal", "moderator"].includes(user.role) &&
+    (!user.assignments?.length || teams.length > 0) && !teams.some(a => a.department === "Finance & Accounts");
+  return { teams, personal };
+}
+
+export function navigation(user: Account) {
+  const { teams, personal } = workspaceTeams(user);
+  const can = (right: Right) => teams.some(a => a.rights.includes(right));
+  const finance = !external(user.role) && teams.some(a => a.department === "Finance & Accounts");
+  return {
+    tasks: !external(user.role) || teams.length > 0, review: can("review"), assign: can("assign"),
+    invoices: finance, claims: finance || personal, approvals: can("approve"), export: can("export"),
+  };
+}
+export type WorkspaceNavigation = ReturnType<typeof navigation>;

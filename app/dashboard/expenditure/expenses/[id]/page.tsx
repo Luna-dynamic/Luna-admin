@@ -3,12 +3,15 @@
 import React, { useState, useEffect } from "react";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
+import AssignRecord from "@/components/expenditure/AssignRecord";
+import { useAuth } from "@/context/AuthContext";
 import { ArrowLeft, Edit, Trash2, Calendar, DollarSign, Tag, FileText, Paperclip } from "lucide-react";
 import { FinancialRecord } from "@/types/expenditure";
 import { getFinancialRecord, deleteFinancialRecord } from "@/lib/expenditure";
 import StatusBadge from "@/components/expenditure/StatusBadge";
 
 export default function ExpenseDetailPage() {
+  const { user } = useAuth();
   const router = useRouter();
   const params = useParams();
   const id = params.id as string;
@@ -122,7 +125,7 @@ export default function ExpenseDetailPage() {
           <span className="text-sm font-medium">Back to Expenses</span>
         </Link>
 
-        <div className="flex gap-2">
+        {user?.role === "super_admin" && <div className="flex gap-2">
           <Link
             href={`/dashboard/expenditure/expenses/${id}/edit`}
             className="flex items-center gap-2 px-4 py-2 bg-orange-500 text-white rounded-lg hover:bg-orange-600 transition-colors"
@@ -138,8 +141,9 @@ export default function ExpenseDetailPage() {
             <Trash2 size={16} />
             {isDeleting ? 'Deleting...' : 'Delete'}
           </button>
-        </div>
+        </div>}
       </div>
+      <AssignRecord id={record._id} status={record.status} />
 
       {/* Header */}
       <div className="bg-white rounded-xl p-6 shadow-sm border border-gray-200">

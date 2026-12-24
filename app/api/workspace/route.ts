@@ -3,9 +3,10 @@ import { z } from "zod";
 import { connectDB } from "@/lib/db";
 import { withAuth } from "@/lib/api-middleware";
 import { allocateNumber } from "@/lib/documentNumbers";
-import { activeAssignments, external, fullAdmin, permissions, sameTeam, type Assignment } from "@/lib/access";
+import { activeAssignments, external, fullAdmin, permissions, sameTeam, workspaceTeams, type Assignment } from "@/lib/access";
 import User, { IUser } from "@/models/User";
 import Task from "@/models/Task";
+import Notification from "@/models/Notification";
 import FinancialRecord from "@/models/FinancialRecord";
 
 type Request = NextRequest & { user: IUser };
@@ -18,7 +19,7 @@ const taskScope = (a: Assignment, user: IUser) => ({
   ...(a.scope === "team" ? {} : { $or: [{ "assignedTo.userId": user._id }, { "assignedBy.userId": user._id }] }),
 });
 const financeScope = (a: Assignment, user: IUser) => ({
-  project: a.project,
+  project: a.project || { $in: ["", null] },
   ...(a.scope === "team" ? {} : { $or: [{ submittedBy: user._id }, { assignedTo: user._id }] }),
 });
 const reference = (user: IUser) => ({ userId: user._id, name: user.name, email: user.email, role: user.role });
@@ -27,15 +28,17 @@ async function list(request: Request) {
   const user = request.user;
   await connectDB();
   const assignments = activeAssignments(user);
-  const teams = assignments.map(a => ({ ...a, rights: permissions(a, user.role) }));
+  const { teams, personal } = workspaceTeams(user);
   const filters = [
     ...(!external(user.role) ? [{ "assignedTo.userId": user._id, department: { $exists: false } }] : []),
     ...assignments.map(a => taskScope(a, user)),
   ];
-  const tasks = filters.length ? await Task.find({ $or: filters }).select("title description status department project assignedTo.name assignedTo.userId reviewedBy")
+  const tasks = filters.length ? await Task.find({ $or: filters }).select("title description status department project assignedTo.name assignedTo.userId reviewedBy assignedBy.name comments.message comments.userName comments.createdAt dueDate priority")
     .sort({ updatedAt: -1 }).limit(200).lean() : [];
   const finance = assignments.filter(a => a.department === "Finance & Accounts" && !external(user.role));
-  const records = finance.length ? await FinancialRecord.find({ $or: finance.map(a => financeScope(a, user)) })
+  const recordFilters: object[] = finance.map(a => financeScope(a, user));
+  if (personal) recordFilters.push({ submittedBy: user._id, type: "expenditure" });
+  const records = recordFilters.length ? await FinancialRecord.find({ $or: recordFilters })
     .select("title description type amount currency status documentNumber project submittedBy assignedTo date hasReceipt")
     .sort({ updatedAt: -1 }).limit(200).lean() : [];
   const delegating = teams.filter(a => a.rights.includes("assign"));
@@ -43,7 +46,7 @@ async function list(request: Request) {
     isEmailVerified: true, isActive: true, "assignments.department": { $in: delegating.map(a => a.department) },
   }).select("name assignments").lean<IUser[]>() : [];
   return NextResponse.json({
-    id: String(user._id), name: user.name, full: fullAdmin(user), teams, tasks, records,
+    id: String(user._id), name: user.name, full: fullAdmin(user), teams, tasks, records, personal,
     people: people.map(p => ({
       id: String(p._id), name: p.name,
       teams: delegating.flatMap((a, index) => activeAssignments(p).some(b => sameTeam(a, b))
@@ -56,12 +59,23 @@ const action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("assign"), to: id, title: text, description: z.string().trim().min(1).max(2000) }),
   z.object({ action: z.literal("update"), id, status: z.enum(["in_progress", "completed"]) }),
   z.object({ action: z.literal("review"), id }),
+  z.object({ action: z.literal("comment"), id, message: z.string().trim().min(1).max(1000) }),
   z.object({ action: z.literal("draft"), id: id.optional(), title: text, description: text,
     amount: z.number().finite().positive().max(1e9), type: z.enum(["income", "expenditure"]) }),
   z.object({ action: z.literal("submit"), id }),
   z.object({ action: z.literal("approve"), id }),
   z.object({ action: z.literal("allocate"), id, to: id }),
 ]);
+
+async function createDraft(user: IUser, fields: { title: string; description: string; amount: number }, type: string, project: string) {
+  const record = new FinancialRecord({
+    ...fields, type, project, category: type === "income" ? "Invoice" : "Expense claim",
+    currency: "KES", status: "draft", date: new Date(), submittedBy: user._id,
+  });
+  record.documentNumber = await allocateNumber(type === "income" ? "invoice" : "claim",
+    String(record._id), record.date.toISOString().slice(0, 10), String(user._id));
+  await record.save();
+}
 
 async function change(request: Request) {
   const user = request.user;
@@ -71,6 +85,32 @@ async function change(request: Request) {
   const data = parsed.data;
   await connectDB();
   const team = activeAssignments(user).find(a => a.department === body.department && a.project === body.project);
+  const personal = !team && body.personal === true && workspaceTeams(user).personal;
+  if (data.action === "comment") {
+    if (team ? !permissions(team, user.role).includes("update") : external(user.role) || body.department || body.project) return deny();
+    const scope = team ? taskScope(team, user) : { department: { $exists: false }, "assignedTo.userId": user._id };
+    const result = await Task.updateOne({ ...scope, _id: data.id }, { $push: {
+      comments: { userId: user._id, userName: user.name, message: data.message, createdAt: new Date() },
+    } });
+    return result.modifiedCount ? NextResponse.json({ message: "Comment added." }) : deny();
+  }
+  if (personal && (data.action === "draft" || data.action === "submit")) {
+    const match = { _id: data.id, submittedBy: user._id, type: "expenditure", status: "draft" };
+    if (data.action === "submit") {
+      const result = await FinancialRecord.updateOne(match, { $set: { status: "pending", dateSubmitted: new Date() } });
+      if (!result.modifiedCount) return deny();
+    } else {
+      if (data.type !== "expenditure") return deny();
+      const fields = { title: data.title, description: data.description, amount: data.amount };
+      if (data.id) {
+        const result = await FinancialRecord.updateOne(match, { $set: fields });
+        if (!result.matchedCount) return deny();
+      } else {
+        await createDraft(user, fields, "expenditure", "");
+      }
+    }
+    return NextResponse.json({ message: "Saved." });
+  }
   if (!team) {
     if (data.action !== "update" || body.department || body.project || external(user.role)) return deny();
     const result = await Task.updateOne({
@@ -88,10 +128,16 @@ async function change(request: Request) {
     const recipient = await User.findOne({ _id: data.to, isActive: true, isEmailVerified: true }) as IUser | null;
     if (!recipient || !activeAssignments(recipient).some(a => sameTeam(a, team))) return deny();
     if (data.action === "assign") {
-      await Task.create({
+      const task = await Task.create({
         ...scope, title: data.title, description: data.description, category: "other",
         assignedTo: reference(recipient), assignedBy: reference(user),
       });
+      if (String(user._id) !== String(recipient._id)) {
+        await Notification.create({ type: "task_assigned", title: "New task",
+          message: user.name + " assigned you a task.", recipient: reference(recipient), actor: reference(user),
+          task: { taskId: task._id, title: task.title }, actionUrl: "/dashboard/workspace?area=tasks&item=" + task._id,
+        }).catch(() => console.error("Could not send task notification"));
+      }
     } else {
       if (!finance || external(recipient.role)) return deny();
       const result = await FinancialRecord.updateOne(
@@ -116,23 +162,17 @@ async function change(request: Request) {
     const fields = { title: data.title, description: data.description, amount: data.amount };
     if (data.id) {
       const result = await FinancialRecord.updateOne({
-        _id: data.id, project: team.project, status: "draft", type: data.type,
+        _id: data.id, project: team.project || { $in: ["", null] }, status: "draft", type: data.type,
         $or: [{ submittedBy: user._id }, { assignedTo: user._id }],
       }, { $set: fields });
       if (!result.matchedCount) return deny();
     } else {
-      const record = new FinancialRecord({
-        ...fields, type: data.type, project: team.project, category: data.type === "income" ? "Invoice" : "Expense claim",
-        currency: "KES", status: "draft", date: new Date(), submittedBy: user._id,
-      });
-      record.documentNumber = await allocateNumber(data.type === "income" ? "invoice" : "claim",
-        String(record._id), record.date.toISOString().slice(0, 10), String(user._id));
-      await record.save();
+      await createDraft(user, fields, data.type, team.project);
     }
   } else if (data.action === "submit") {
     if (!can("draft")) return deny();
     const result = await FinancialRecord.updateOne({
-      _id: data.id, project: team.project, status: "draft", submittedBy: user._id,
+      _id: data.id, project: team.project || { $in: ["", null] }, status: "draft", submittedBy: user._id,
     }, { $set: { status: "pending", dateSubmitted: new Date() } });
     if (!result.modifiedCount) return deny();
   } else if (data.action === "approve") {

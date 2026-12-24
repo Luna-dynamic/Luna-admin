@@ -1,4 +1,5 @@
 // app/api/tasks/assignable-users/route.ts
+import { activeAssignments } from "@/lib/access";
 import { NextRequest, NextResponse } from 'next/server';
 import User from '@/models/User'; // Assuming you have a User model
 import { withAuth } from '@/lib/api-middleware';
@@ -25,14 +26,14 @@ const getAssignableUsers = async (request: NextRequest) => {
     // Build query based on user role and permissions
     let query: any = {
       _id: { $ne: user._id }, // Exclude current user
-      role: { $in: ['admin', 'super_admin', 'moderator'] }, // Only admin users can be assigned tasks
+      role: { $in: ['normal', 'admin', 'super_admin', 'moderator'] },
       isActive: true, // Only active users
       isEmailVerified:true
     };
 
     // If current user is admin (not super_admin), they can only assign to other admins
     if (user.role === 'admin') {
-      query.role = { $in: ['admin', 'moderator'] };
+      query.role = { $in: ['normal', 'admin', 'moderator'] };
     }
 
     // Add search functionality
@@ -45,13 +46,13 @@ const getAssignableUsers = async (request: NextRequest) => {
 
     // Get users with minimal information needed for task assignment
     const assignableUsers = await User.find(query)
-      .select('name email role avatar createdAt')
+      .select('name email role avatar createdAt assignments')
       .sort({ name: 1 })
       .limit(50) // Limit results to prevent performance issues
-      .lean();
+      .lean<import("@/models/User").IUser[]>();
 
     // Format response with additional helpful information
-    const formattedUsers = assignableUsers.map(assignableUser => ({
+    const formattedUsers = assignableUsers.filter(person => !person.assignments?.length || activeAssignments(person).length > 0).map(assignableUser => ({
       _id: assignableUser._id,
       name: assignableUser.name,
       email: assignableUser.email,
@@ -66,7 +67,7 @@ const getAssignableUsers = async (request: NextRequest) => {
       data: {
         users: formattedUsers,
         totalCount: formattedUsers.length,
-        canAssignTo: user.role === 'super_admin' ? ['admin', 'super_admin'] : ['admin']
+        canAssignTo: user.role === 'super_admin' ? ['normal', 'moderator', 'admin', 'super_admin'] : ['normal', 'moderator', 'admin']
       },
       status: 200
     });

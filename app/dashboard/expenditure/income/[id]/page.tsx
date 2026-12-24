@@ -3,6 +3,8 @@
 import React, { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import AssignRecord from "@/components/expenditure/AssignRecord";
+import { useAuth } from "@/context/AuthContext";
 import { 
   ArrowLeft, 
   Edit, 
@@ -22,6 +24,7 @@ import { getFinancialRecord, updateRecordStatus } from "@/lib/expenditure";
 
 export default function IncomeDetailPage() {
   const params = useParams();
+  const { user } = useAuth();
   const router = useRouter();
   const id = params.id as string;
   
@@ -107,14 +110,15 @@ export default function IncomeDetailPage() {
           <h1 className="text-3xl font-bold text-gray-900">{record.title}</h1>
           <p className="text-gray-600 mt-1">{record.description}</p>
         </div>
-        <Link
+        {user?.role === "super_admin" && <Link
           href={`/dashboard/expenditure/income/${record._id}/edit`}
           className="flex items-center gap-2 px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition-colors"
         >
           <Edit size={18} />
           Edit
-        </Link>
+        </Link>}
       </div>
+      <AssignRecord id={record._id} status={record.status} />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Main Content */}
