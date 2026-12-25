@@ -6,6 +6,7 @@ import { Pagination } from '@/components/admin/LogsTable';
 
 interface FilterParams {
   searchTerm?: string;
+  status?: string;
   filterSeverity?: string;
   filterAction?: string;
   dateFrom?: string;
@@ -13,6 +14,8 @@ interface FilterParams {
 }
 
 interface LogsParams {
+  account?: string;
+  status?: string;
   page?: number;
   limit?: number;
   searchTerm?: string;
@@ -49,10 +52,11 @@ export function useLogs(initialParams?: LogsParams) {
   });
 
   // Use ref to track if initial load has happened
-  const hasInitiallyLoaded = useRef(false);
+  const requestId = useRef(0);
 
   // Remove currentParams from dependency array and use the params argument instead
   const getUserLogs = useCallback(async (params: LogsParams) => {
+    const id = ++requestId.current;
     try {
       setLoading(true);
       setError(null);
@@ -63,6 +67,8 @@ export function useLogs(initialParams?: LogsParams) {
         limit: params.limit || 20,
       };
       
+      if (params.account) queryParams.account = params.account;
+      if (params.status && params.status !== "all") queryParams.status = params.status;
       if (params.searchTerm && params.searchTerm.trim()) {
         queryParams.search = params.searchTerm.trim();
       }
@@ -89,6 +95,8 @@ export function useLogs(initialParams?: LogsParams) {
 
       const data = await logsApi.getLogs(queryParams);
       
+      if (id !== requestId.current) return;
+      if (!data?.success) throw new Error("Unable to load audit records. Check your filters.");
       setLogs(data?.logs || []);
       setPagination(data?.pagination || {
         page: 1,
@@ -100,63 +108,33 @@ export function useLogs(initialParams?: LogsParams) {
       });
       
     } catch (err) {
-      console.error('Error fetching logs:', err);
+      if (id !== requestId.current) return;
       setError(err instanceof Error ? err.message : 'Failed to fetch logs');
       setLogs([]);
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
   }, []); // Empty dependency array since we're using params argument
 
   // Update filters and fetch new data
   const updateFilters = useCallback((filters: FilterParams) => {
-    const newParams = {
-      ...currentParams,
-      ...filters,
-      page: 1 // Reset to first page when filters change
-    };
-    
-    setCurrentParams(newParams);
-    getUserLogs(newParams);
-  }, [getUserLogs]); // Only depend on getUserLogs, which is now stable
+    setCurrentParams(previous => ({ ...previous, ...filters, page: 1 }));
+  }, []);
 
-  // Change page
   const changePage = useCallback((page: number) => {
-    setCurrentParams(prevParams => {
-      const newParams = {
-        ...prevParams,
-        page: Math.max(1, Math.min(page, pagination.pages))
-      };
-      getUserLogs(newParams);
-      return newParams;
-    });
-  }, [getUserLogs, pagination.pages]);
+    setCurrentParams(previous => ({ ...previous, page: Math.max(1, Math.min(page, pagination.pages)) }));
+  }, [pagination.pages]);
 
-  // Change page size
   const changePageSize = useCallback((limit: number) => {
-    setCurrentParams(prevParams => {
-      const newParams = {
-        ...prevParams,
-        limit,
-        page: 1 // Reset to first page when page size changes
-      };
-      getUserLogs(newParams);
-      return newParams;
-    });
-  }, [getUserLogs]);
+    setCurrentParams(previous => ({ ...previous, limit, page: 1 }));
+  }, []);
 
   // Refetch current data (for retry functionality)
   const refetch = useCallback(() => {
     getUserLogs(currentParams);
   }, [getUserLogs, currentParams]);
 
-  // Initial load - only run once on mount
-  useEffect(() => {
-    if (!hasInitiallyLoaded.current) {
-      hasInitiallyLoaded.current = true;
-      getUserLogs(currentParams);
-    }
-  }, [getUserLogs, currentParams]);
+  useEffect(() => { void getUserLogs(currentParams); }, [getUserLogs, currentParams]);
 
   return {
     logs,

@@ -1,7 +1,7 @@
 "use client";
 import React, { useState, useRef, useEffect } from "react";
 import {
-  Network,
+  Network, ShieldCheck,
   Users,
   Building2,
   Mail,
@@ -155,10 +155,11 @@ const Sidebar: React.FC<SidebarProps> = ({
     { id: "partners", label: "Partners", icon: Building2, description: "Partner applications", href: "/partners" },
     { id: "subscribers", label: "Subscribers", icon: Mail, description: "Email subscriptions", href: "/subscribers" },
   ];
+  const system = { id: "system", label: "System overview", icon: ShieldCheck, description: "Account and sign-in activity", href: "/system" };
   const visibleItems = user?.access?.mode === "system"
-    ? [structure, ...sidebarItems.filter(item => ["users", "logs"].includes(item.id))]
+    ? [system, ...sidebarItems.filter(item => ["users", "logs"].includes(item.id)), structure]
     : user?.fullAdmin
-    ? [structure, ...sidebarItems, relations[1], projects, ...(user.role === "admin" ? [{ id: "tasks", label: "Tasks", icon: LucideWorkflow, description: "Task management", href: "/tasks" }] : []), staff, work]
+    ? [system, structure, ...sidebarItems, relations[1], projects, ...(user.role === "admin" ? [{ id: "tasks", label: "Tasks", icon: LucideWorkflow, description: "Task management", href: "/tasks" }] : []), staff, work]
     : [work, ...(user?.access ? [structure] : []), projects, finance, ...(nav?.relations ? relations : []), ...actions.filter(item => item.show), ...(user?.canManageStaff ? [staff] : [])];
 
   const profileMenuItems = [

@@ -59,10 +59,10 @@ export async function middleware(request: NextRequest) {
     if (mode && ["special", "choose", "waiting"].includes(mode)) {
       return pathname === "/dashboard/position" ? NextResponse.next() : createRedirectResponse(request, "/dashboard/position");
     }
-    if (mode === "system" && pathname !== "/profile" && !/^\/dashboard(?:\/(users|logs|position|organization)(\/.*)?)?$/.test(pathname)) {
-      return createRedirectResponse(request, "/dashboard/users");
+    if (mode === "system" && pathname !== "/profile" && !/^\/dashboard(?:\/(users|logs|position|organization|system)(\/.*)?)?$/.test(pathname)) {
+      return createRedirectResponse(request, "/dashboard/system");
     }
-    if (mode === "system" && pathname === "/dashboard") return createRedirectResponse(request, "/dashboard/users");
+    if (mode === "system" && pathname === "/dashboard") return createRedirectResponse(request, "/dashboard/system");
     if (!authResult.user?.profileComplete && pathname !== "/profile") {
       return createRedirectResponse(request, "/profile");
     }
@@ -81,15 +81,7 @@ export async function middleware(request: NextRequest) {
       }
     }
 
-    // Add user context to headers for downstream use
-    const response = NextResponse.next();
-    response.headers.set("x-user-id", authResult.user?.id || "");
-    response.headers.set("x-user-role", authResult.user?.role || "");
-
-    console.log(
-      `[Middleware] Access granted for ${authResult.user?.role} to ${pathname}`
-    );
-    return response;
+    return NextResponse.next();
   } catch (error) {
     console.error("[Middleware] Authentication error:", error);
 

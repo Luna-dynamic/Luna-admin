@@ -60,6 +60,9 @@ import { EditingUserPopup } from "./EditingUserPopup";
 import { Loading } from "@/components/LoadingComponent";
 
 import { User } from "@/lib/types";
+import { useAuth } from "@/context/AuthContext";
+import { useSearchParams } from "next/navigation";
+import { AccountDetails } from "./AccountDetails";
 import { useData } from "@/hooks/useData";
 
 // Types
@@ -83,7 +86,15 @@ const UsersTable: React.FC<UsersTableProps> = ({
   onUserUpdate,
   onUserDelete,
 }) => {
-  // Use the custom hook for data management
+  const { user: actor } = useAuth();
+  const query = useSearchParams();
+  const [details, setDetails] = useState<User | null>(null);
+  const [state, setState] = useState(query.get("state") || "all");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [reason, setReason] = useState("");
+  const isSuper = actor?.fullAdmin && actor.role === "super_admin";
+  const canEdit = (target: User) => target._id !== actor?.id && target.role !== "super_admin" && (isSuper || target.role !== "admin");
+  const canDelete = (target: User) => isSuper && canEdit(target) && !target.positionProtected && target.role !== "admin";
   const {
     users,
     pagination,
@@ -97,7 +108,7 @@ const UsersTable: React.FC<UsersTableProps> = ({
     updateUser,
   } = useData({
     limit: initialLimit,
-    autoFetch: true,
+    autoFetch: isCompact,
   });
 
   // Local state for UI interactions
@@ -123,14 +134,17 @@ const UsersTable: React.FC<UsersTableProps> = ({
     return () => clearTimeout(timer);
   }, [searchTerm]);
 
+  useEffect(() => { setState(query.get("state") || "all"); }, [query]);
+
   // Update filters when search or role changes
   useEffect(() => {
     const newFilters = {
       search: debouncedSearch,
+      state: state === "all" ? undefined : state,
       role: roleFilter !== "all" ? roleFilter : undefined,
     };
-    setFilters(newFilters);
-  }, [debouncedSearch, roleFilter, setFilters]);
+    if (!isCompact) setFilters(newFilters);
+  }, [debouncedSearch, roleFilter, state, setFilters, isCompact]);
 
   // Check for changes in form data
   useEffect(() => {
@@ -180,7 +194,7 @@ const UsersTable: React.FC<UsersTableProps> = ({
       moderator: { variant: "default" as const, label: "Moderator", icon: ShieldAlert },
     };
 
-    const config = roleConfig[role];
+    const config = roleConfig[role] || roleConfig.normal;
     const Icon = config.icon;
 
     return (
@@ -227,6 +241,8 @@ const UsersTable: React.FC<UsersTableProps> = ({
   };
 
   const handleEditUser = (user: User) => {
+    setCurrentPassword("");
+    setReason("");
     setEditingUser(user);
     const formData = {
       name: user.name,
@@ -260,10 +276,20 @@ const UsersTable: React.FC<UsersTableProps> = ({
 
     setEditLoading(true);
     try {
-      const result = await updateUser(editingUser._id, editFormData);
+      const grant = editFormData.role !== editingUser.role && ["admin", "super_admin"].includes(editFormData.role || "");
+      if (grant && (!currentPassword || reason.trim().length < 3)) {
+        setFormErrors({ general: "Enter your password and the reason for granting system access." });
+        return;
+      }
+      const result = await updateUser(editingUser._id, {
+        ...editFormData, expectedUpdatedAt: editingUser.updatedAt,
+        ...(grant ? { currentPassword } : {}), ...(reason.trim() ? { reason: reason.trim() } : {}),
+      });
+      setCurrentPassword("");
       
       if (result.success) {
         setSuccessMessage(result.message || "User updated successfully!");
+        refresh();
         
         if (onUserUpdate) {
           onUserUpdate(editingUser._id, editFormData);
@@ -290,6 +316,8 @@ const UsersTable: React.FC<UsersTableProps> = ({
 
   const handleCancelEdit = () => {
     setEditingUser(null);
+    setCurrentPassword("");
+    setReason("");
     setEditFormData({});
     setOriginalFormData({});
     setFormErrors({});
@@ -341,11 +369,12 @@ const UsersTable: React.FC<UsersTableProps> = ({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => handleEditUser(user)}>
+              <DropdownMenuItem onClick={() => setDetails(user)}><Eye className="w-4 h-4 mr-2"/>View account</DropdownMenuItem>
+              <DropdownMenuItem disabled={!canEdit(user)} onClick={() => handleEditUser(user)}>
                 <Edit2 className="w-4 h-4 mr-2" />
                 Edit
               </DropdownMenuItem>
-              <DropdownMenuItem 
+              <DropdownMenuItem disabled={!canDelete(user)}
                 onClick={() => setDeleting({ status: true, id: user._id })}
                 className="text-red-600"
               >
@@ -454,11 +483,11 @@ const UsersTable: React.FC<UsersTableProps> = ({
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-red-600">
               <Trash2 className="w-5 h-5" />
-              Confirm Deletion
+              Delete account
             </DialogTitle>
           </DialogHeader>
           <p className="text-sm text-gray-600">
-            Are you sure you want to remove this user? This action cannot be undone.
+            Permanently remove {users?.find(u => u._id === deleting.id)?.name}? This action cannot be undone.
           </p>
           <DialogFooter>
             <Button
@@ -481,23 +510,32 @@ const UsersTable: React.FC<UsersTableProps> = ({
         </DialogContent>
       </Dialog>
 
-      {EditingUserPopup(editingUser, handleCancelEdit, successMessage, formErrors, formatDate, editFormData, handleInputChange, hasChanges, editLoading, handleSaveEdit)}
+      {details && <AccountDetails target={details} actorId={actor?.id || ""} isSuper={!!isSuper}
+        close={() => setDetails(null)} refresh={refresh}/>}
+      {EditingUserPopup(editingUser, handleCancelEdit, successMessage, formErrors, formatDate, editFormData, handleInputChange, hasChanges, editLoading, handleSaveEdit, {
+        isSuper: !!isSuper, currentPassword, setCurrentPassword, reason, setReason,
+      })}
 
       {/* Search and Filter Bar */}
       <Card className="!border-none bg-red-40 rounded-none">
         <CardContent className="p-4 !border-none">
           <div className="flex flex-col sm:flex-row gap-4 items-center">
-            <div className="flex-1 !border-none relative">
+            <div className="w-full sm:flex-1 !border-none relative">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
               <Input
-                placeholder="Find name, email or staff number"
+                placeholder="Find name, email or staff number" aria-label="Search accounts" maxLength={100}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="pl-10 border-gray-200 focus:border-gray-200"
               />
             </div>
             
-            <div className="flex gap-2 items-center">
+            <div className="flex flex-wrap gap-2 items-center">
+              <select aria-label="Account status" className="rounded-md border border-gray-200 p-2 text-sm" value={state} onChange={e => setState(e.target.value)}>
+                <option value="all">All accounts</option><option value="active">Active</option><option value="inactive">Inactive</option>
+                <option value="unverified">Unverified email</option><option value="incomplete">Incomplete profile</option>
+                <option value="privileged">Administrators</option><option value="withoutTwoStep">Admins without two-step sign-in</option>
+              </select>
               <div className="relative">
                 <Filter className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4 z-10" />
                 <Select value={roleFilter} onValueChange={setRoleFilter}>
@@ -626,24 +664,24 @@ const UsersTable: React.FC<UsersTableProps> = ({
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center justify-end gap-2">
-                        <Button variant="ghost" size="sm">
+                        <Button variant="ghost" size="sm" aria-label={"View account " + user.name} onClick={() => setDetails(user)}>
                           <Eye className="w-4 h-4" />
                         </Button>
                         <Button 
                           variant="ghost" 
                           size="sm"
-                          onClick={() => handleEditUser(user)}
+                          aria-label={"Edit " + user.name} disabled={!canEdit(user)} onClick={() => handleEditUser(user)}
                         >
                           <Edit2 className="w-4 h-4" />
                         </Button>
-                        <DropdownMenu>
+                        {canDelete(user) && <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button variant="ghost" size="sm">
                               <MoreVertical className="w-4 h-4" />
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent className="bg-white border !cursor-pointer shadow-lg border-gray-300" align="end">
-                            <DropdownMenuItem 
+                            <DropdownMenuItem disabled={!canDelete(user)}
                               onClick={() => setDeleting({ status: true, id: user._id })}
                               className="text-red-600"
                             >
@@ -651,7 +689,7 @@ const UsersTable: React.FC<UsersTableProps> = ({
                               Delete User
                             </DropdownMenuItem>
                           </DropdownMenuContent>
-                        </DropdownMenu>
+                        </DropdownMenu>}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -671,7 +709,7 @@ const UsersTable: React.FC<UsersTableProps> = ({
               No users found
             </h3>
             <p className="text-gray-500">
-              {searchTerm || roleFilter !== "all"
+              {searchTerm || roleFilter !== "all" || state !== "all"
                 ? "Try adjusting your search or filter criteria."
                 : "No users have been registered yet."}
             </p>
@@ -680,7 +718,7 @@ const UsersTable: React.FC<UsersTableProps> = ({
       )}
 
       {/* Pagination */}
-      {!loading && pagination && pagination.pages > 1 && (
+      {!loading && pagination && pagination.total > 0 && (
         <Card className="!border-none !outline-none">
           <CardContent className="p-4 ">
             <div className="flex flex-col sm:flex-row items-center justify-between gap-4">

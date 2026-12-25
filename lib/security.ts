@@ -36,7 +36,7 @@ export async function limitAuth(request: NextRequest, action: string, account: s
   const window = Math.floor(Date.now() / windowMs);
   const expiresAt = new Date((window + 1) * windowMs);
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "unknown";
-  for (const [key, limit] of [["ip:" + ip, 100], ["account:" + account.toLowerCase(), maximum]] as const) {
+  for (const [key, limit] of [["ip:" + ip, 100], ["account:" + String(account).toLowerCase(), maximum]] as const) {
     const counter = await attempts.findOneAndUpdate(
       { _id: digest(action + ":" + window + ":" + key) },
       { $inc: { count: 1 }, $setOnInsert: { expiresAt } },

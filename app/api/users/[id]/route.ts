@@ -1,5 +1,5 @@
 // @/app/api/admin/users/[id]/route.ts (Update/Delete user - Admin only)
-import bcrypt from "bcryptjs";
+import { limitAuth } from "@/lib/security";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import User, { IUser } from "@/models/User";
@@ -14,13 +14,14 @@ import NotificationService from "@/lib/notificationService";
 const updateUserSchema = z.object({
   name: z.string().min(1).max(100).optional(),
   email: z.string().email().optional(),
-  password: z.string().min(12).refine(value => Buffer.byteLength(value) <= 72).optional(),
+  currentPassword: z.string().max(1024).optional(),
+  expectedUpdatedAt: z.string().datetime().optional(),
   role: z
     .enum(["normal", "admin", "super_admin", "corporate", "partner", "moderator"])
     .optional(),
   isActive: z.boolean().optional(),
   phone: z.string().optional(),
-  reason: z.string().optional(),
+  reason: z.string().trim().max(500).optional(),
   isEmailVerified: z.boolean().optional(),
 });
 
@@ -39,6 +40,7 @@ async function updateUserHandler(request: NextRequest) {
     const body = await request.json();
     await connectDB();
 
+    if (body?.password !== undefined) return returnError({ status: 403, message: "Use the account recovery page for password changes." });
     const { ...updateData } = body;
 
     const userId = request.url.split("/").pop();
@@ -53,7 +55,7 @@ async function updateUserHandler(request: NextRequest) {
     const validatedData = updateUserSchema.parse(updateData);
     const {
       reason = "Admin requested update",
-      password,
+      currentPassword, expectedUpdatedAt,
       ...userData
     } = validatedData;
 
@@ -70,7 +72,10 @@ async function updateUserHandler(request: NextRequest) {
       });
     }
 
-    if ((password || userData.isActive === false || userData.isEmailVerified === false ||
+    if (expectedUpdatedAt && new Date(currentUser.updatedAt).toISOString() !== expectedUpdatedAt) {
+      return returnError({ status: 409, message: "Account changed. Refresh and review the latest information." });
+    }
+    if ((userData.isActive === false || userData.isEmailVerified === false ||
         (userData.email && userData.email !== currentUser.email)) && await positionHolder(userId)) {
       return returnError({ message: "This account holds a company position.", status: 409 });
     }
@@ -78,9 +83,6 @@ async function updateUserHandler(request: NextRequest) {
 
 
     const performingUser = (request as any).user as IUser;
-    if (password && performingUser.role !== "super_admin") {
-      return returnError({ message: "Only a Super Admin may reset another account.", status: 403 });
-    }
     if (currentUser.role === "super_admin" && (userData.isActive === false || userData.isEmailVerified === false ||
         (userData.role && userData.role !== "super_admin"))) {
       return returnError({ message: "Super Admin accounts require a separate system transfer.", status: 403 });
@@ -163,8 +165,23 @@ async function updateUserHandler(request: NextRequest) {
       }
     }
 
+    if (userData.role && userData.role !== currentUser.role && ["super_admin", "admin"].includes(userData.role)) {
+      if (!body.reason?.trim() || reason.length < 3) return returnError({ status: 400, message: "Provide a reason for granting access." });
+      const blocked = await limitAuth(request, "grant-role", performingUser._id);
+      if (blocked) return blocked;
+      const account = await User.findOne({ _id: performingUser._id, sessionVersion: performingUser.sessionVersion }).select("+password");
+      if (!currentPassword || !account || !await account.comparePassword(currentPassword)) {
+        return returnError({ message: "Confirm your current password to grant system access.", status: 403 });
+      }
+      if (!currentUser.isActive || !currentUser.profileComplete) {
+        return returnError({ message: "Activate the user and complete their profile before granting system access.", status: 409 });
+      }
+    }
     if (userData.role && userData.role !== currentUser.role && !currentUser.isEmailVerified) {
       return returnError({ message: "Verify the email before changing the role", status: 400 });
+    }
+    if (userData.isEmailVerified === false && currentUser.isEmailVerified) {
+      return returnError({ message: "To suspend access, deactivate the account.", status: 400 });
     }
     if (userData.isEmailVerified && !currentUser.isEmailVerified) {
       return returnError({ message: "Use the email verification code to verify this account", status: 400 });
@@ -174,19 +191,14 @@ async function updateUserHandler(request: NextRequest) {
     }
     // Prepare update data
     const updatePayload: any = { ...userData };
-    if (userData.phone !== undefined && userData.phone !== currentUser.phone) updatePayload.profileComplete = false;
+    if (userData.phone !== undefined && userData.phone !== (currentUser.phone || "")) updatePayload.profileComplete = false;
     if (userData.role && userData.role !== currentUser.role) {
       if (currentUser.assignments?.length) return returnError({ message: "Change assigned roles in Staff & Access", status: 409 });
       updatePayload.assignments = [];
       updatePayload.scoped = userData.role !== "super_admin" && userData.role !== "admin";
     }
-    if (userData.isActive === false || userData.isEmailVerified === false || password || (userData.role && userData.role !== currentUser.role)) {
+    if (userData.isActive === false || userData.isEmailVerified === false || (userData.role && userData.role !== currentUser.role)) {
       updatePayload.$inc = { sessionVersion: 1 };
-    }
-
-    // Hash password if provided
-    if (password) {
-      updatePayload.password = await bcrypt.hash(password, 12);
     }
 
     if (userData.role && userData.role !== currentUser.role) {
@@ -194,11 +206,11 @@ async function updateUserHandler(request: NextRequest) {
     }
 
     // Update user
-    const updatedUser:IUser | null = await User.findOneAndUpdate({ _id: userId, role: currentUser.role, sessionVersion: currentUser.sessionVersion, isEmailVerified: currentUser.isEmailVerified }, updatePayload, {
+    const updatedUser:IUser | null = await User.findOneAndUpdate({ _id: userId, role: currentUser.role, sessionVersion: currentUser.sessionVersion, updatedAt: currentUser.updatedAt, isEmailVerified: currentUser.isEmailVerified }, updatePayload, {
       new: true,
       runValidators: true,
     })
-      .select("-password")
+      .select("name email role isActive isEmailVerified avatar lastLogin createdAt pfNumber profileComplete phone multifactorAuthentication sessionVersion updatedAt")
       .lean() as any;
 
     if (!updatedUser) return returnError({ message: "Account changed. Reload and try again", status: 409 });
@@ -222,7 +234,7 @@ async function updateUserHandler(request: NextRequest) {
           name: updatedUser.name,
           email: updatedUser.email,
         },
-      });
+      }).catch(() => console.error("Role notification failed"));
     }
 
     await Logger.logUserUpdate(
@@ -334,7 +346,8 @@ async function deleteUserHandler(request: NextRequest) {
     }
 
     // Delete user
-    await User.findByIdAndDelete(userId);
+    const deleted = await User.deleteOne({ _id: userId, role: userToDelete.role, updatedAt: userToDelete.updatedAt });
+    if (!deleted.deletedCount) return returnError({ status: 409, message: "Account changed. Review before deleting." });
 
     const { ip, userAgent } = getClientInfo(request);
     await Logger.logUserDeletion(
@@ -390,5 +403,5 @@ export const PUT = withAuth(updateUserHandler, {
   roles: ["admin", "super_admin"],
 });
 export const DELETE = withAuth(deleteUserHandler, {
-  roles: ["admin", "super_admin"],
+  roles: ["super_admin"],
 });

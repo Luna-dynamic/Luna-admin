@@ -3,6 +3,8 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { returnSuccess, returnError } from '@/lib/response';
 import { connectDB } from '@/lib/db';
+import { Logger } from "@/lib/logger";
+import VerificationCode, { VerificationCodeType } from "@/models/VerificationCode";
 import { limitAuth, newPassword } from "@/lib/security";
 import { verifyAuthToken } from '@/lib/auth';
 
@@ -13,7 +15,7 @@ const changePasswordSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    await connectDB();
+    const db = await connectDB();
 
     const authResult = await verifyAuthToken(request);
     if (!authResult?.success) {
@@ -28,32 +30,25 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { currentPassword, newPassword } = changePasswordSchema.parse(body);
 
-    // Verify current password
-    const account = await (await import("@/models/User")).default.findById(authResult.user?._id).select("+password");
-    const isCurrentPasswordValid = await account?.comparePassword(currentPassword);
-    if (!isCurrentPasswordValid) {
-      return returnError({
-        message: 'Current password is incorrect',
-        status: 400,
-      });
+    const user = authResult.user!;
+    const account = await (await import("@/models/User")).default.findOne({
+      _id: user._id, sessionVersion: user.sessionVersion,
+    }).select("+password");
+    if (!account || !await account.comparePassword(currentPassword)) {
+      return returnError({ status: 400, message: "Current password is incorrect" });
     }
-
-    if(!authResult.user) return returnError(
-      {
-         message: 'Current password is incorrect',
-        status: 400,
-      }
-    )
-
-    // Update password
-    authResult.user.password = newPassword;
-    authResult.user.passwordChangedAt = new Date();
-
-    // Increment session version to invalidate all other sessions
-    await authResult?.user?.incrementSessionVersion();
-
-    await authResult?.user?.save();
-
+    if (await account.comparePassword(newPassword)) {
+      return returnError({ status: 400, message: "Choose a different password." });
+    }
+    account.password = newPassword;
+    account.sessionVersion++;
+    await db.connection.transaction(async session => {
+      await account.save({ session });
+      await VerificationCode.deleteMany({ userId: account._id, type: { $in: [
+        VerificationCodeType.PasswordReset, VerificationCodeType.Login,
+      ] } }, { session });
+    });
+    await Logger.security(request, user._id, "update", "Password changed and sessions revoked");
     return returnSuccess({
       message: 'Password changed successfully',
     });

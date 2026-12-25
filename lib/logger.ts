@@ -1,5 +1,6 @@
 
 // @/lib/logger.ts - Logger Service
+import type { NextRequest } from "next/server";
 import Log from '@/models/Log';
 import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
@@ -41,6 +42,16 @@ export class Logger {
       console.error("Failed to create log entry");
       // Don't throw error to avoid breaking the main operation
     }
+  }
+
+  static async security(request: NextRequest, id: string, action: "login" | "logout" | "update",
+    reason: string, status: "success" | "failed" = "success") {
+    await this.log({
+      action, entity: "User", entityId: id, performedBy: id, status,
+      severity: status === "failed" || action === "update" ? "high" : "low",
+      ip: request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "unknown",
+      userAgent: request.headers.get("user-agent")?.slice(0, 250), metadata: { reason },
+    });
   }
 
   static async logUserUpdate(
@@ -109,11 +120,12 @@ export class Logger {
       entityId: userId,
       performedBy,
       metadata: {
-        new: userData
+        new: userData, reason: userData.reason,
+        changes: userData.verifiedBy ? ["isEmailVerified", "role"] : ["role"]
       },
       ip,
       userAgent,
-      severity: 'medium',
+      severity: userData.verifiedBy || userData.role === "admin" ? "high" : "medium",
       status: 'success'
     });
   }

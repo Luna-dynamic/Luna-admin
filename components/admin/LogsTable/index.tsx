@@ -26,6 +26,7 @@
     pages: number;
     hasNext: boolean;
     hasPrev: boolean;
+    critical?: number; recent?: number;
     }
 
     export interface LogResponse {
@@ -61,7 +62,9 @@
     isCompact?: boolean;
     onPageChange?: (page: number) => void;
     onPageSizeChange?: (limit: number) => void;
+    initialFailed?: boolean;
     onFiltersChange?: (filters: {
+        status?: string;
         searchTerm?: string;
         filterSeverity?: string;
         filterAction?: string;
@@ -79,13 +82,14 @@
     isCompact = false,
     onPageChange,
     onPageSizeChange,
-    onFiltersChange,
+    onFiltersChange, initialFailed,
     onRetry
     }) => {
     // State for filters (these will be passed back to parent via onFiltersChange)
     const [searchTerm, setSearchTerm] = useState('');
     const [filterSeverity, setFilterSeverity] = useState<string>('all');
-    const [filterAction, setFilterAction] = useState<string>('all');
+    const [filterAction, setFilterAction] = useState(initialFailed ? "login" : "all");
+    const [status, setStatus] = useState(initialFailed ? "failed" : "all");
     const [dateFrom, setDateFrom] = useState('');
     const [dateTo, setDateTo] = useState('');
 
@@ -108,14 +112,14 @@
     useEffect(() => {
         if (onFiltersChange) {
         onFiltersChange({
-            searchTerm: debouncedSearchTerm,
+            searchTerm: debouncedSearchTerm, status,
             filterSeverity,
             filterAction,
             dateFrom,
             dateTo
         });
         }
-    }, [debouncedSearchTerm, filterSeverity, filterAction, dateFrom, dateTo, onFiltersChange]);
+    }, [debouncedSearchTerm, status, filterSeverity, filterAction, dateFrom, dateTo, onFiltersChange]);
 
     const handlePageChange = (newPage: number) => {
         onPageChange?.(newPage);
@@ -129,6 +133,7 @@
         setSearchTerm('');
         setFilterSeverity('all');
         setFilterAction('all');
+        setStatus('all');
         setDateFrom('');
         setDateTo('');
     };
@@ -216,20 +221,8 @@
         setExpandedLogs(newExpanded);
     };
 
-    // Client-side filtering for search term (if backend doesn't support it)
-    const filteredLogs = logs.filter(log => {
-        if (!debouncedSearchTerm.trim()) return true;
-        
-        const searchLower = debouncedSearchTerm.toLowerCase();
-        return (
-        log.performedBy?.name.toLowerCase().includes(searchLower) ||
-        log.performedBy.email.toLowerCase().includes(searchLower) ||
-        log.action.toLowerCase().includes(searchLower) ||
-        log.entity.toLowerCase().includes(searchLower)
-        );
-    });
-
-    const uniqueActions = ['create', 'update', 'delete', 'login', 'logout'];
+    const filteredLogs = logs;
+    const uniqueActions = ['create', 'update', 'delete', 'login', 'logout', 'activate', 'deactivate', 'export', 'view'];
     const uniqueSeverities = ['low', 'medium', 'high', 'critical'];
 
     if (error) {
@@ -264,7 +257,7 @@
                     <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
                     <input
                     type="text"
-                    placeholder="Search logs..."
+                    placeholder="Search accounts, actions or reasons" maxLength={100} aria-label="Search activity logs"
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
                     className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
@@ -284,7 +277,11 @@
                 ))}
                 </select>
 
-                {/* Action Filter */}
+                <select aria-label="Outcome" value={status} onChange={e => setStatus(e.target.value)}
+                  className="px-3 py-2 border rounded-lg bg-white">
+                  <option value="all">All outcomes</option><option value="success">Successful</option>
+                  <option value="failed">Failed</option><option value="partial">Partial</option>
+                </select>
                 <select
                 value={filterAction}
                 onChange={(e) => setFilterAction(e.target.value)}
@@ -325,7 +322,7 @@
                 
                 </div>
 
-                {(searchTerm || filterSeverity !== 'all' || filterAction !== 'all' || dateFrom || dateTo) && (
+                {(searchTerm || status !== "all" || filterSeverity !== 'all' || filterAction !== 'all' || dateFrom || dateTo) && (
                 <button
                     onClick={clearFilters}
                     className="px-3 py-2 text-sm text-gray-600 hover:text-gray-800 border border-gray-300 rounded-lg hover:bg-gray-50"
@@ -402,7 +399,7 @@
                             {getActionIcon(log.action)}
                             <div>
                                 <div className="font-medium text-gray-900 capitalize">
-                                {log.action} {log.entity}
+                                {log.action} {log.entity} {log.status === "failed" && <span className="text-red-700"> · Failed</span>}
                                 </div>
                                 {isCompact && (
                                 <div className="text-xs text-gray-500">
@@ -574,7 +571,7 @@
             </div>
             <h3 className="text-lg font-medium text-gray-900 mb-1">No logs found</h3>
             <p className="text-gray-500">
-                {searchTerm || filterSeverity !== 'all' || filterAction !== 'all' || dateFrom || dateTo
+                {searchTerm || status !== "all" || filterSeverity !== 'all' || filterAction !== 'all' || dateFrom || dateTo
                 ? 'Try adjusting your search or filters'
                 : 'No activity logs available'}
             </p>
@@ -643,14 +640,11 @@
                     </div>
                 </div>
 
-                {selectedLog.metadata.old && (
-                    <div>
-                    <label className="font-medium text-gray-700">Previous Data</label>
-                    <pre className="mt-2 text-xs bg-gray-100 p-3 rounded-lg overflow-x-auto">
-                        {JSON.stringify(selectedLog.metadata.old, null, 2)}
-                    </pre>
-                    </div>
-                )}
+                <div className="text-sm space-y-2">
+                    <p>Target {selectedLog.entity} · {selectedLog.entityId}</p>
+                    {selectedLog.metadata.reason && <p>{selectedLog.metadata.reason}</p>}
+                    {selectedLog.metadata.changes?.length > 0 && <p>Changed fields · {selectedLog.metadata.changes.join(", ")}</p>}
+                </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>

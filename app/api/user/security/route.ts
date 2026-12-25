@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import type { IUser } from "@/models/User";
 import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
+import { Logger } from "@/lib/logger";
 import { limitAuth } from "@/lib/security";
 import { returnError, returnSuccess } from "@/lib/response";
 import User from "@/models/User";
@@ -20,6 +21,7 @@ export const POST = withAuth(async (request: NextRequest & { user: IUser }) => {
     $set: { multifactorAuthentication: input.data.enabled }, $inc: { sessionVersion: 1 },
   });
   if (!result.modifiedCount) return returnError({ status: 409, message: "Sign in again to update your settings." });
+  await Logger.security(request, user._id, "update", input.data.enabled ? "Two-step sign-in enabled" : "Two-step sign-in disabled");
   const response = returnSuccess({ message: "Security settings updated." });
   response.cookies.delete("auth-token");
   return response;

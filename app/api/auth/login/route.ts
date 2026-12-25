@@ -1,3 +1,4 @@
+import { Logger } from "@/lib/logger";
 import { loadAccess, sessionAccess } from "@/lib/organizationStore";
 import { after } from "next/server";
 import { sendBirthdays } from "@/lib/birthdays";
@@ -31,10 +32,15 @@ export async function POST(request: NextRequest) {
     if (blocked) return blocked;
     const user = await User.findOne({ email: email.toLowerCase() }).select("+password");
     const invalid = () => returnError({ message: "Invalid credentials or expired sign-in code.", status: 401 });
-    if (!user || (!code && (!password || !await user.comparePassword(password)))) return invalid();
+    if (!user) return invalid();
+    if (!code && (!password || !await user.comparePassword(password))) {
+      await Logger.security(request, user._id, "login", "Password check failed", "failed");
+      return invalid();
+    }
 
     // Check if email is verified
     if (!user.isEmailVerified) {
+      await Logger.security(request, user._id, "login", "Unverified email", "failed");
       return returnError({
         message: 'Please verify your email before logging in',
         status: 401,
@@ -42,6 +48,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (!user.isActive) {
+      await Logger.security(request, user._id, "login", "Inactive account", "failed");
       return returnError({
         message: "Your account is inactive. Please contact support for assistance.",
         status: 403
@@ -57,7 +64,10 @@ export async function POST(request: NextRequest) {
           userId: user._id, type: VerificationCodeType.Login,
           code: codeHash(scope + ":" + challenge, code), expiresAt: { $gt: new Date() },
         });
-        if (!matched) return invalid();
+        if (!matched) {
+          await Logger.security(request, user._id, "login", "Sign-in code rejected", "failed");
+          return invalid();
+        }
       } else {
         const limited = await limitAuth(request, "login-email", email, 3);
         if (limited) return limited;
@@ -95,6 +105,7 @@ export async function POST(request: NextRequest) {
     user.activePosition = "";
     user.lastLogin = updated.lastLogin;
     await loadAccess(user);
+    await Logger.security(request, user._id, "login", code ? "Two-step sign-in" : "Password sign-in");
 
     // Generate JWT token
     const token = jwt.sign(

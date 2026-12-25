@@ -1,11 +1,12 @@
 // @/context/AuthContext.ts (Updated with proper pagination support)
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { authApi, usersApi } from '@/lib/api';
 import { Pagination, User } from '@/lib/types';
 
 // Define the filters interface
 interface UserFilters {
   search?: string;
+  state?: string;
   role?: string;
   isActive?: string;
   isEmailVerified?: string;
@@ -26,6 +27,7 @@ export function useData({
   filters = {},
   autoFetch = true
 }: UseDataParams = {}) {
+  const requestId = useRef(0);
   const [users, setUsers] = useState<User[] | null>(null);
   const [pagination, setPagination] = useState<Pagination>();
   const [loading, setLoading] = useState(autoFetch);
@@ -42,6 +44,7 @@ export function useData({
     targetLimit = currentLimit,
     targetFilters = currentFilters
   ) => {
+    const id = ++requestId.current;
     try {
       setLoading(true);
       setError(null);
@@ -62,6 +65,8 @@ export function useData({
 
       const data = await usersApi.getUsers(queryParams);
       
+      if (id !== requestId.current) return;
+      if (!data.success) throw new Error("Could not load user accounts.");
       setUsers(data.users);
       setPagination(data.pagination);
       
@@ -72,12 +77,13 @@ export function useData({
       
       return { success: true, data };
     } catch (err: any) {
+      if (id !== requestId.current) return;
       const errorMessage = err?.response?.data?.message || err.message || 'Failed to fetch users';
       setError(errorMessage);
       setUsers(null);
       return { success: false, error: errorMessage };
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
   }, [currentPage, currentLimit, currentFilters]);
 
@@ -175,7 +181,7 @@ export function useData({
     }
   };
 
-  const updateUser = async (id: string, updateData: Partial<User>) => {
+  const updateUser = async (id: string, updateData: Partial<User> & { currentPassword?: string; reason?: string; expectedUpdatedAt?: string }) => {
     try {
       setLoading(true);
       const response = await usersApi.updateUser({ id, updateUserData: updateData });
@@ -183,7 +189,7 @@ export function useData({
       if (response.success) {
         // Update user in current list
         const updatedUsers = users?.map(user => 
-          user._id === id ? { ...user, ...updateData } : user
+          user._id === id ? { ...user, ...response.user } : user
         ) || [];
         setUsers(updatedUsers);
         

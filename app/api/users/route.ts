@@ -6,7 +6,7 @@ import { z } from 'zod';
 import User from '@/models/User';
 import { returnSuccess, returnError } from '@/lib/response';
 import { connectDB } from '@/lib/db';
-import { positionHolder } from "@/lib/organizationStore";
+import { organizationStore, positionHolder } from "@/lib/organizationStore";
 import { withAuth } from '@/lib/api-middleware';
 import { Logger } from '@/lib/logger';
 import { User as UserType } from '@/lib/types';
@@ -20,6 +20,7 @@ const getUsersSchema = z.object({
   page: z.string().transform(val => parseInt(val, 10)).refine(val => val > 0).default('1'),
   limit: z.string().transform(val => parseInt(val, 10)).refine(val => val > 0 && val <= 100).default('10'),
   search: z.string().trim().max(100).optional(),
+  state: z.enum(["unverified", "inactive", "incomplete", "privileged", "withoutTwoStep", "active"]).optional(),
   role: z.enum(['normal', 'admin', 'super_admin', 'corporate', 'partner', 'moderator', 'all']).default('all'),
   sortBy: z.enum(['name', 'email', 'createdAt', 'lastLogin']).default('createdAt'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
@@ -28,19 +29,19 @@ const getUsersSchema = z.object({
 });
 
 const createUserSchema = z.object({
-  name: z.string().min(1, 'Name is required').max(100),
-  email: z.string().email('Invalid email format'),
+  name: z.string().trim().min(2, "Name is required").max(50),
+  email: z.string().trim().toLowerCase().email("Invalid email format").max(254),
   password: newPassword,
   role: z.enum(['normal', 'admin', 'super_admin', 'corporate', 'partner', 'moderator']).default('normal'),
   isActive: z.boolean().default(true),
   isEmailVerified: z.boolean().default(false),
-  phone: z.string().optional(),
-  reason: z.string().optional(), // Reason for creating the user
+  phone: z.string().trim().max(40).optional(),
+  reason: z.string().trim().min(3).max(500).optional(),
 });
 
 const bulkActionSchema = z.object({
   action: z.enum(['activate', 'deactivate', 'delete']),
-  userIds: z.array(z.string().regex(/^[a-f0-9]{24}$/i)).max(100).min(1, 'At least one user ID is required'),
+  userIds: z.array(z.string().regex(/^[a-f0-9]{24}$/i)).max(100).min(1, "At least one user ID is required"),
   reason: z.string().optional(),
 });
 
@@ -76,6 +77,13 @@ async function getUsersHandler(request: NextRequest) {
 
     // Build filter query
     const filter: any = {};
+    const state = validatedParams.state;
+    if (state === "unverified") filter.isEmailVerified = { $ne: true };
+    if (state === "inactive") filter.isActive = false;
+    if (state === "active") filter.isActive = true;
+    if (state === "incomplete") Object.assign(filter, { isActive: true, isEmailVerified: true, profileComplete: { $ne: true } });
+    if (state === "privileged" || state === "withoutTwoStep") filter.role = { $in: ["admin", "super_admin"] };
+    if (state === "withoutTwoStep") Object.assign(filter, { isActive: true, multifactorAuthentication: { $ne: true } });
 
     // Search filter
     if (search) {
@@ -89,6 +97,7 @@ async function getUsersHandler(request: NextRequest) {
 
     // Role filter
     if (role !== 'all') {
+      if (filter.role && !filter.role.$in.includes(role)) filter._id = { $in: [] };
       filter.role = role;
     }
 
@@ -108,6 +117,7 @@ async function getUsersHandler(request: NextRequest) {
     // Build sort object
     const sort: any = {};
     sort[sortBy] = sortOrder === 'asc' ? 1 : -1;
+    sort._id = -1;
 
     // Get total count for pagination (with filters applied)
     const total = await User.countDocuments(filter);
@@ -117,7 +127,7 @@ async function getUsersHandler(request: NextRequest) {
 
     // Get users with pagination and filters
     const users = await User.find(filter)
-      .select("name email role isActive isEmailVerified avatar lastLogin createdAt pfNumber profileComplete phone") // Exclude password field
+      .select("name email role isActive isEmailVerified avatar lastLogin createdAt pfNumber profileComplete phone multifactorAuthentication sessionVersion updatedAt") // Exclude password field
       .skip(skip)
       .limit(limit)
       .sort(sort)
@@ -125,9 +135,13 @@ async function getUsersHandler(request: NextRequest) {
 
     
 
+    const { company } = await organizationStore();
+    const structure = await company.findOne({ _id: "company" }, { projection: { "positions.holder": 1, "pending.after.holder": 1 } });
+    const protectedUsers = new Set([...(structure?.positions || []).map(p => p.holder),
+      ...(structure?.pending || []).map(r => r.after?.holder)]);
     return returnSuccess({
       data: {
-        users,
+        users: users.map(user => ({ ...user, positionProtected: protectedUsers.has(String(user._id)) })),
         pagination: {
           page,
           limit,
@@ -183,6 +197,7 @@ async function createUserHandler(request: NextRequest) {
     if (userData.isEmailVerified && actor.role !== "super_admin") {
       return returnError({ message: "Only Super Admin can verify an email during account creation.", status: 403 });
     }
+    if (userData.isEmailVerified && !reason) return returnError({ status: 400, message: "Enter a reason for the email override." });
     if (userData.role === "super_admin" || (actor.role !== "super_admin" && userData.role === "admin")) {
       return returnError({ message: "Create a verified account before granting Super Admin access. Only Super Admin can create Admin accounts.", status: 403 });
     }
@@ -222,7 +237,7 @@ async function createUserHandler(request: NextRequest) {
     await Logger.logUserCreation(
       newUser._id.toString(),
       performedBy,
-      { ...userData, createdBy: performedBy, reason, ...(userData.isEmailVerified && { verifiedBy: performedBy }) },
+      { ...userData, createdBy: performedBy, reason: userData.isEmailVerified ? "Email verified by Super Admin · " + reason : reason, ...(userData.isEmailVerified && { verifiedBy: performedBy }) },
       ip,
       userAgent
     );
@@ -307,14 +322,15 @@ async function bulkActionHandler(request: NextRequest) {
         errors.push({ id: user._id, message: "This account holds a company position." });
         continue;
       }
-      if (user.role === "super_admin") {
-        errors.push({ id: user._id, message: "Super Admin accounts require individual review" });
+      if (user.role === "super_admin" || user.role === "admin") {
+        errors.push({ id: user._id, message: "Administrator accounts require individual review" });
         continue;
       }
       try {
         switch (action) {
           case 'activate':
-            await User.findByIdAndUpdate(user._id, { isActive: true });
+            const activated = await User.updateOne({ _id: user._id, role: user.role, updatedAt: user.updatedAt }, { isActive: true });
+            if (!activated.matchedCount) throw new Error("Account changed. Reload and retry.");
             await Logger.log({
               action: 'update',
               entity: 'User',
@@ -333,7 +349,8 @@ async function bulkActionHandler(request: NextRequest) {
             break;
 
           case 'deactivate':
-            await User.findByIdAndUpdate(user._id, { isActive: false, $inc: { sessionVersion: 1 } });
+            const deactivated = await User.updateOne({ _id: user._id, role: user.role, updatedAt: user.updatedAt }, { isActive: false, $inc: { sessionVersion: 1 } });
+            if (!deactivated.matchedCount) throw new Error("Account changed. Reload and retry.");
             await Logger.log({
               action: 'update',
               entity: 'User',
@@ -352,7 +369,8 @@ async function bulkActionHandler(request: NextRequest) {
             break;
 
           case 'delete':
-            await User.findByIdAndDelete(user._id);
+            const deleted = await User.deleteOne({ _id: user._id, role: user.role, updatedAt: user.updatedAt });
+            if (!deleted.deletedCount) throw new Error("Account changed. Reload and retry.");
             await Logger.logUserDeletion(
               user._id.toString(),
               performedBy,
@@ -408,7 +426,7 @@ async function deleteUserHandler(request: NextRequest) {
     const body = await request.json();
     const { userId, reason } = body;
     
-    if (!userId) {
+    if (typeof userId !== "string" || !/^[a-f0-9]{24}$/i.test(userId)) {
       return returnError({
         message: 'User ID is required',
         status: 400,
@@ -425,16 +443,17 @@ async function deleteUserHandler(request: NextRequest) {
     }
 
     // Super Admin accounts require the individual account safeguards.
-    if (userToDelete.role === 'super_admin') {
+    if (userToDelete.role === "super_admin" || userToDelete.role === "admin") {
       return returnError({
-        message: 'Cannot delete super admin user',
+        message: 'Administrator accounts require individual review',
         status: 403,
       });
     }
 
     if (await positionHolder(userId)) return returnError({ message: "This account holds a company position.", status: 409 });
     // Delete user
-    await User.findByIdAndDelete(userId);
+    const deleted = await User.deleteOne({ _id: userId, role: userToDelete.role, updatedAt: userToDelete.updatedAt });
+    if (!deleted.deletedCount) return returnError({ status: 409, message: "Account changed. Reload before deleting." });
 
     // Log the deletion
     const { ip, userAgent } = getClientInfo(request);

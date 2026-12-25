@@ -131,7 +131,7 @@ const CreateUserPage: React.FC = () => {
 
     // Reason for creation validation
 
-    if(!formData.reason){
+    if (formData.reason.trim().length < 3 || formData.reason.length > 500) {
         newErrors.reason = 'Please enter a valid reason for user creation.'
     }
 
@@ -175,6 +175,7 @@ const CreateUserPage: React.FC = () => {
       return;
     }
 
+    if (isLoading) return;
     setIsLoading(true);
 
     try {
@@ -226,7 +227,7 @@ const CreateUserPage: React.FC = () => {
         color: "bg-red-100 text-red-700 border-red-200",
         icon: ShieldCheck,
         label: "Admin",
-        description: "Full dashboard access. Use Staff & Access for a scoped Admin.",
+        description: "Manage system accounts and review activity logs.",
       },
       partner: {
         color: "bg-teal-100 text-teal-700 border-teal-200",
@@ -414,7 +415,7 @@ const CreateUserPage: React.FC = () => {
                     <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
                     <input
                       type={showPassword ? "text" : "password"}
-                      name="password"
+                      name="password" autoComplete="new-password"
                       value={formData.password}
                       onChange={handleInputChange}
                       className={`w-full pl-10 pr-10 py-2 border rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-transparent outline-none transition-colors ${
@@ -444,7 +445,7 @@ const CreateUserPage: React.FC = () => {
                     <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
                     <input
                       type={showConfirmPassword ? "text" : "password"}
-                      name="confirmPassword"
+                      name="confirmPassword" autoComplete="new-password"
                       value={formData.confirmPassword}
                       onChange={handleInputChange}
                       className={`w-full pl-10 pr-10 py-2 border rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-transparent outline-none transition-colors ${
@@ -547,14 +548,14 @@ const CreateUserPage: React.FC = () => {
             <div className="border-t pt-6">
                 <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
                 <ShieldQuestion className="w-5 h-5" />
-                Reason for creating User
+                Reason for creating this account
               </h3>
 
               <div className="relative">
                   {/* <ShieldQuestion className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" /> */}
                   <textarea
                     
-                    name="reason"
+                    name="reason" minLength={3} maxLength={500} required
                     value={formData.reason}
                     onChange={(e)=>{
                         setFormData((prev)=>({
@@ -565,7 +566,7 @@ const CreateUserPage: React.FC = () => {
                     className={`w-full pl-3 pr-3 py-2 flex items-center justify-center border rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-transparent outline-none transition-colors ${
                       errors.reason ? "border-red-300" : "border-gray-300"
                     }`}
-                    placeholder="Enter reason for creating User"
+                    placeholder="Reason for access and any email verification override"
                   />
                 </div>
                 {errors.reason && (

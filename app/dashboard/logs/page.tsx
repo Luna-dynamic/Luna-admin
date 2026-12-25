@@ -1,11 +1,14 @@
 // app/dashboard/logs/page.tsx
 "use client";
-import React, { useCallback } from "react";
+import { useSearchParams } from "next/navigation";
+import Link from "next/link";
+import React, { useCallback, Suspense } from "react";
 import LogsTable from "@/components/admin/LogsTable";
 import { useLogs } from "@/hooks/useLogs";
 
 interface FilterParams {
   searchTerm?: string;
+  status?: string;
   filterSeverity?: string;
   filterAction?: string;
   dateFrom?: string;
@@ -13,6 +16,9 @@ interface FilterParams {
 }
 
 const LogsPage = () => {
+  const query = useSearchParams();
+  const account = query.get("account") || undefined;
+  const failed = query.get("failed") === "true";
   const { 
     logs, 
     loading, 
@@ -22,17 +28,12 @@ const LogsPage = () => {
     updateFilters,
     changePage,
     changePageSize
-  } = useLogs();
+  } = useLogs({ account, status: failed ? "failed" : undefined, filterAction: failed ? "login" : "all" });
 
   const stats = {
     totalLogs: pagination?.total || 0,
-    criticalLogs: logs?.filter((log) => log.severity === "critical").length || 0,
-    recentLogs: logs?.filter((log) => {
-      const logDate = new Date(log.createdAt);
-      const today = new Date();
-      const daysDiff = (today.getTime() - logDate.getTime()) / (1000 * 3600 * 24);
-      return daysDiff <= 7;
-    }).length || 0,
+    criticalLogs: pagination?.critical || 0,
+    recentLogs: pagination?.recent || 0,
   };
 
   const handleFiltersChange = useCallback((filters: FilterParams) => {
@@ -55,12 +56,13 @@ const LogsPage = () => {
     <div className="min-h-screen bg-gray-50 p-4 lg:p-6">
       <div className="max-w-7xl mx-auto">
          <div className="p-4 lg:p-6 bg-white rounded-xl shadow-sm mb-5  border-gray-200">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h3 className="text-lg font-semibold">Activity Logs</h3>
             <p className="text-sm text-gray-600 mt-1">
-              System activity and audit trail
+              {account ? "Actions by or affecting this account" : "System activity and audit trail"}
             </p>
+            {account && <Link className="text-sm text-orange-700" href="/dashboard/logs">Show all accounts</Link>}
           </div>
           <div className="flex items-center gap-4 text-sm text-gray-600">
             <div className="flex items-center gap-2">
@@ -73,7 +75,7 @@ const LogsPage = () => {
             </div>
             <div className="flex items-center gap-2">
               <div className="w-3 h-3 bg-green-500 rounded-full"></div>
-              <span>This Week: {stats.recentLogs}</span>
+              <span>Last 7 days: {stats.recentLogs}</span>
             </div>
           </div>
         </div>
@@ -81,7 +83,7 @@ const LogsPage = () => {
 
         {/* Main Logs Table */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-          <LogsTable
+          <LogsTable initialFailed={failed}
             logs={logs || []}
             pagination={pagination}
             loading={loading}
@@ -97,4 +99,6 @@ const LogsPage = () => {
   );
 };
 
-export default LogsPage;
+export default function Logs() {
+  return <Suspense fallback={<p>Opening activity logs…</p>}><LogsPage/></Suspense>;
+}

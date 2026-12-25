@@ -3,6 +3,7 @@
 import { NextRequest } from 'next/server';
 import { returnSuccess, returnError } from '@/lib/response';
 import { connectDB } from '@/lib/db';
+import { Logger } from "@/lib/logger";
 import { crossOrigin } from "@/lib/security";
 import { verifyAuthToken } from '@/lib/auth';
 
@@ -20,7 +21,8 @@ export async function POST(request: NextRequest) {
     }
 
     // Increment session version to invalidate all sessions
-    await authResult?.user?.incrementSessionVersion();
+    await authResult.user!.incrementSessionVersion();
+    await Logger.security(request, authResult.user!._id, "logout", "Signed out on all devices");
 
     const response = returnSuccess({
       message: 'Logout successful',

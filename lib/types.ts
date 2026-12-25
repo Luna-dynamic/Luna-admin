@@ -32,6 +32,8 @@ export interface Pagination {
 
 export interface User {
   pfNumber?: string;
+  positionProtected?: boolean;
+  multifactorAuthentication?: boolean;
   profileComplete?: boolean;
   _id: string;
   name: string;
@@ -97,6 +99,8 @@ export interface CreateUserFormData {
   reason:string
 }
 export interface UpdateuserData {
+  currentPassword?: string;
+  expectedUpdatedAt?: string;
   name?: string;
   email?: string;
   password?: string;

@@ -231,6 +231,7 @@ export const usersApi = {
     role?: string;
     isActive?: string;
     isEmailVerified?: string;
+    state?: string;
     sortBy?: string;
     sortOrder?: 'asc' | 'desc';
   }): Promise<UsersResponse> => {
@@ -294,6 +295,9 @@ interface ILogResponse {
 }
 
 interface GetLogsParams {
+  search?: string;
+  account?: string;
+  status?: string;
   page?: number;
   limit?: number;
   action?: string;
@@ -314,6 +318,9 @@ export const logsApi = {
     if (params.limit) queryParams.append('limit', params.limit.toString());
     
     // Add filter parameters
+    if (params.search) queryParams.append("search", params.search);
+    if (params.account) queryParams.append("account", params.account);
+    if (params.status) queryParams.append("status", params.status);
     if (params.action) queryParams.append('action', params.action);
     if (params.entity) queryParams.append('entity', params.entity);
     if (params.performedBy) queryParams.append('performedBy', params.performedBy);

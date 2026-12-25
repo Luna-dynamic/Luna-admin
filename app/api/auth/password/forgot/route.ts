@@ -5,6 +5,7 @@ import User from "@/models/User";
 import VerificationCode, { VerificationCodeType } from "@/models/VerificationCode";
 import { SendPWDResetEmail, sendPasswordChangedEmail } from "@/lib/email";
 import { connectDB } from "@/lib/db";
+import { Logger } from "@/lib/logger";
 import { digest, limitAuth, newPassword, resetFilter } from "@/lib/security";
 
 const invalid = () => NextResponse.json({ error: "This reset link is invalid or expired." }, { status: 400 });
@@ -50,12 +51,13 @@ export async function PATCH(request: NextRequest) {
     const user = await User.findOne({ _id: record.userId, isActive: true, isEmailVerified: true }).session(session);
     if (!user) return null;
     user.password = parsed.data.newPassword;
-    await user.incrementSessionVersion();
+    user.sessionVersion++;
     await user.save({ session });
     await VerificationCode.deleteMany({ userId: user._id, type: { $in: [VerificationCodeType.PasswordReset, VerificationCodeType.Login] } }, { session });
-    return { name: user.name, email: user.email };
+    return { id: user._id, name: user.name, email: user.email };
   });
   if (!updated) return invalid();
+  await Logger.security(request, updated.id, "update", "Password reset and sessions revoked");
   after(() => sendPasswordChangedEmail(updated).then(() => undefined, () => undefined));
   return NextResponse.json({ message: "Password updated successfully" });
 }

@@ -1,3 +1,4 @@
+import { Logger } from "@/lib/logger";
 import { codeHash, limitAuth } from "@/lib/security";
 import { ensurePF } from "@/lib/staffNumber";
 
@@ -49,7 +50,8 @@ export async function POST(request: NextRequest) {
     // Update user
     user.isEmailVerified = true;
     await user.save();
-    await ensurePF(user);
+    await ensurePF(user).catch(() => undefined);
+    await Logger.security(request, user._id, "update", "Email verified by code");
 
     return returnSuccess({
       message: 'Email verified successfully',

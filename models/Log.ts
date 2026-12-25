@@ -60,4 +60,8 @@ const logSchema = new Schema<ILog>({
   
 });
 
+logSchema.index({ createdAt: -1, _id: -1 });
+logSchema.index({ entityId: 1, createdAt: -1 });
+logSchema.index({ action: 1, status: 1, createdAt: -1 });
+
 export default mongoose.models.Log || mongoose.model<ILog>('Log', logSchema);

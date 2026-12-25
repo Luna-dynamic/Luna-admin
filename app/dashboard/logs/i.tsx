@@ -256,6 +256,11 @@ const LogsPDFDocument: React.FC<{ logs: LogResponse[] }> = ({ logs }) => {
 };
 
 // Download utilities (keeping original CSV and TXT functions)
+function csvField(value: unknown) {
+  const text = String(value ?? "");
+  return '"' + (/^[\s]*[=+@-]/.test(text) ? "'" : "") + text.replaceAll('"', '""') + '"';
+}
+
 const downloadUtils = {
   // Generate CSV content
   generateCSV: (logs: LogResponse[]) => {
@@ -282,15 +287,15 @@ const downloadUtils = {
           log.action,
           log.entity,
           log.entityId,
-          `"${log.performedBy.name}"`,
+          log.performedBy.name,
           log.performedBy.email,
           log.performedBy.role,
           log.severity,
           log.status,
           log.ip,
-          `"${log.metadata.reason || "Not-provided"}"`,
-          `"${log.userAgent || ""}"`,
-        ].join(",")
+          log.metadata.reason || "",
+          log.userAgent || "",
+        ].map(csvField).join(",")
       ),
     ].join("\n");
 
@@ -384,7 +389,7 @@ export const DownloadButton = ({ logs }:{ logs: LogResponse[] }) => {
         className="flex items-center gap-2 px-4 py-2 bg-gray-400 text-white rounded-lg cursor-not-allowed"
       >
         <Download className="w-4 h-4" />
-        No Logs Available
+        No logs on this page
       </button>
     );
   }
@@ -396,7 +401,7 @@ export const DownloadButton = ({ logs }:{ logs: LogResponse[] }) => {
         className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
       >
         <Download className="w-4 h-4" />
-        Download
+        Download page
         <ChevronDown
           className={`w-4 h-4 transition-transform ${
             isOpen ? "rotate-180" : ""

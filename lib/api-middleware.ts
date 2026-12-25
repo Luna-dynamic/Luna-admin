@@ -22,13 +22,13 @@ export function withAuth(handler: Function, options?: { roles?: string[]; setup?
 
       const mode = authResult.user?.organization?.mode;
       const path = request.nextUrl.pathname;
-      const systemRoute = /^\/api\/(users|logs|user|sessions)(\/|$)/.test(path) ||
+      const systemRoute = /^\/api\/(users|logs|user|sessions|system)(\/|$)/.test(path) ||
         (path === "/api/organization" && request.method === "GET");
       if (mode && mode !== "position" && !(mode === "system" && systemRoute) &&
           !(mode === "choose" && path === "/api/user/photo")) {
         return returnError({ message: "Select an authorized position.", status: 403 });
       }
-      if (mode === "position" && (path.startsWith("/api/access") || path.startsWith("/api/users") ||
+      if (mode === "position" && (path.startsWith("/api/system") || path.startsWith("/api/access") || path.startsWith("/api/users") ||
           path === "/api/user/pf" || path.startsWith("/api/workspace/assignments"))) {
         return returnError({ message: "System access required.", status: 403 });
       }
@@ -58,28 +58,3 @@ export function withAuth(handler: Function, options?: { roles?: string[]; setup?
     }
   };
 }
-
-
-
-
-
-
-
-
-
-
-// Package.json dependencies to add:
-/*
-{
-  "dependencies": {
-    "jsonwebtoken": "^9.0.0",
-    "bcryptjs": "^2.4.3",
-    "resend": "^3.0.0",
-    "zod": "^3.22.0"
-  },
-  "devDependencies": {
-    "@types/jsonwebtoken": "^9.0.0",
-    "@types/bcryptjs": "^2.4.0"
-  }
-}
-*/

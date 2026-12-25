@@ -33,6 +33,7 @@ interface User {
   avatar?: string;
   createdAt: string;
   lastLogin?: Date;
+  positionProtected?: boolean;
 }
 
 export function EditingUserPopup(
@@ -45,7 +46,8 @@ export function EditingUserPopup(
   handleInputChange: (field: keyof User, value: any) => void,
   hasChanges: boolean,
   loading: boolean,
-  handleSaveEdit: () => Promise<void>
+  handleSaveEdit: () => Promise<void>,
+  security: { isSuper: boolean; currentPassword: string; setCurrentPassword: (v: string) => void; reason: string; setReason: (v: string) => void }
 ) {
   return (
     <Dialog
@@ -144,7 +146,7 @@ export function EditingUserPopup(
                     Email Address <span className="text-red-500">*</span>
                   </Label>
                   <Input
-                    id="email"
+                    id="email" readOnly aria-readonly="true"
                     type="email"
                     value={editFormData.email || ""}
                     onChange={(e) => handleInputChange("email", e.target.value)}
@@ -198,6 +200,7 @@ export function EditingUserPopup(
                     User Role
                   </Label>
                   <Select
+                    disabled={!editingUser.isEmailVerified}
                     value={editFormData.role || "normal"}
                     onValueChange={(value) =>
                       handleInputChange("role", value as User["role"])
@@ -211,8 +214,8 @@ export function EditingUserPopup(
                       <SelectItem value="corporate">Corporate</SelectItem>
                       <SelectItem value="partner">Partner</SelectItem>
                       <SelectItem value="moderator">Moderator</SelectItem>
-                      <SelectItem value="admin">Admin</SelectItem>
-                      <SelectItem value="super_admin">Super Admin</SelectItem>
+                      {security.isSuper && <SelectItem value="admin">Admin</SelectItem>}
+                      {security.isSuper && <SelectItem value="super_admin">Super Admin</SelectItem>}
                     </SelectContent>
                   </Select>
                 </div>
@@ -228,14 +231,14 @@ export function EditingUserPopup(
                         Email Verification
                       </Label>
                       <p className="text-xs text-gray-600 mt-1">
-                        Mark email as verified
+                        Email verification is handled during account setup.
                       </p>
                     </div>
                     <div className="flex items-center">
                       <Switch
                         id="email-verified"
                         checked={editFormData.isEmailVerified || false}
-                        disabled={!editingUser.isEmailVerified}
+                        disabled
                         onCheckedChange={(checked) =>
                           handleInputChange("isEmailVerified", checked)
                         }
@@ -254,12 +257,12 @@ export function EditingUserPopup(
                         Account Status
                       </Label>
                       <p className="text-xs text-gray-600 mt-1">
-                        Enable or disable user account
+                        {editingUser.positionProtected ? "This account has an active or proposed position." : "Disabling an account signs it out on all devices."}
                       </p>
                     </div>
                     <div className="flex items-center">
                       <Switch
-                        id="active-status"
+                        id="active-status" disabled={editingUser.positionProtected}
                         checked={editFormData.isActive || false}
                         onCheckedChange={(checked) =>
                           handleInputChange("isActive", checked)
@@ -294,7 +297,13 @@ export function EditingUserPopup(
                   </div>
                 </div>
 
-                {/* Changes Indicator */}
+                {editFormData.role !== editingUser.role && ["admin", "super_admin"].includes(editFormData.role || "") && <div className="space-y-3">
+                  <p className="text-sm text-orange-800">Granting system access signs this user out. Confirm the change with your password.</p>
+                  <Label htmlFor="grant-reason">Reason for granting access</Label>
+                  <Input id="grant-reason" maxLength={500} value={security.reason} onChange={e => security.setReason(e.target.value)}/>
+                  <Label htmlFor="grant-password">Your current password</Label>
+                  <Input id="grant-password" type="password" autoComplete="current-password" value={security.currentPassword} onChange={e => security.setCurrentPassword(e.target.value)}/>
+                </div>}
                 {hasChanges && (
                   <Alert className="border-blue-200 bg-blue-50">
                     <Info className="h-4 w-4 text-blue-600" />

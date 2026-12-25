@@ -1,7 +1,7 @@
 "use client";
 import UsersTable from "@/components/admin/UserTable";
 import Link from "next/link";
-import React from "react";
+import React, { Suspense } from "react";
 import { Plus } from "lucide-react";
 
 
@@ -9,7 +9,7 @@ const Subs = () => {
  
   return (
     <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-      <div className="p-4 lg:p-6 border-b flex border-gray-200">
+      <div className="p-4 lg:p-6 border-b flex flex-wrap gap-3 border-gray-200">
         <div className="flex flex-1 flex-col justify-center">
           <h3 className="text-lg font-semibold">User Management</h3>
           <p className="text-sm text-gray-600 mt-1">
@@ -28,10 +28,7 @@ const Subs = () => {
         </div>
       </div>
       
-        <UsersTable
-          
-        
-        />
+        <Suspense fallback={<p className="p-5">Opening accounts…</p>}><UsersTable/></Suspense>
     
     </div>
   );
