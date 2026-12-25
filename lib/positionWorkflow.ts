@@ -1,5 +1,5 @@
 import {
-  ancestors, branchOf, canCreate, canDecide, canPropose, founderCount, majority, nextReviewers, requiresFounderReview, validTitle,
+  ancestors, branchOf, canCreate, canDecide, canPropose, founderCount, majority, nextReviewers, requiresFounderReview,
   type Audit, type Command, type Organization, type Position, type Proposal,
 } from "./organization";
 
@@ -25,7 +25,6 @@ export function establish(founders: string[], by: string) {
 }
 
 function validatePosition(positions: Position[], p: Position) {
-  requireRule(validTitle(p.rank, p.title), "Use the title format for this level.");
   requireRule(p.rank === 1 ? !!p.appointment && !p.parent : !p.appointment, "Check the appointment and reporting line.");
   if (p.rank !== 1) {
     // Reporting lines link positions. A supervisor may also hold their direct report’s position.

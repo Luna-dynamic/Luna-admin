@@ -4,7 +4,6 @@ export const ranks = [
   "Founder / Owner", "CEO", "Chief Officer", "Vice President", "Executive Director",
   "Manager", "Senior Specialist", "Specialist", "Special position",
 ] as const;
-export const specialTitles = ["Stakeholder", "Shareholder", "Director", "Partner"] as const;
 export const appointmentMethods = ["Employed", "Nominated", "Selected by owners"] as const;
 export const founderCount = 7;
 export const majority = 4;
@@ -14,7 +13,7 @@ const account = z.string().regex(/^[a-f0-9]{24}$/);
 const reason = z.string().trim().min(3).max(500);
 const text = z.string().trim().min(3).max(1500);
 const details = z.object({
-  title: z.string().trim().min(2).max(100),
+  title: z.string().trim().min(1).max(100),
   holder: account,
   parent: z.union([id, z.literal("")]),
   department: z.string().trim().min(2).max(100),
@@ -142,14 +141,4 @@ export function canDecide(actor: Position, request: Proposal, positions: Positio
 export function nextReviewers(request: Proposal) {
   return [...new Set(request.routes.map(route => route.find(id =>
     !request.approved.includes(id) && !request.bypassed.includes(id))).filter((id): id is string => !!id))];
-}
-
-export function validTitle(rank: number, title: string) {
-  if (rank === 1) return title === "CEO";
-  if (rank === 2) return /^Chief [\p{L}][\p{L}\p{N} &,'()./-]* Officer$/u.test(title) && title.toLowerCase() !== "chief executive officer";
-  if (rank === 3) return /^Vice President of [\p{L}][\p{L}\p{N} &,'()./-]*$/u.test(title);
-  if (rank === 4) return /^Executive Director(?: of .+)?$/.test(title);
-  if (rank === 5) return /^(?:.+ )?Manager$/.test(title);
-  if (rank === 8) return specialTitles.some(t => title === t);
-  return !/^(?:CEO|Chief .+ Officer|Vice President of .+|Founder|Owner)$/i.test(title);
 }

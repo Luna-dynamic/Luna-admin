@@ -6,7 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 import { ChevronRight, CircleCheck, FolderTree, Plus, UserRound } from "lucide-react";
 import { departments } from "@/lib/access";
 import {
-  appointmentMethods, canCreate, canPropose, founderCount, majority, nextReviewers, ranks, requiresFounderReview, specialTitles,
+  appointmentMethods, canCreate, canPropose, founderCount, majority, nextReviewers, ranks, requiresFounderReview,
   type Audit, type Command, type Details, type Position, type Proposal,
 } from "@/lib/organization";
 import { Drawer, dates, field, mainButton, panel, plainButton } from "@/components/projects/ProjectForms";
@@ -29,8 +29,6 @@ const label = "block font-medium space-y-1";
 const formatTime = (at: string) => new Date(at).toLocaleString("en-GB", {
   timeZone: "Africa/Nairobi", dateStyle: "medium", timeStyle: "short",
 });
-const titleHints = ["", "CEO", "Chief Technology Officer", "Vice President of Technical Operations",
-  "Executive Director of Engineering", "Operations Manager", "Senior Engineer", "Engineer"];
 const descriptions = [
   ["duties", "Day-to-day duties"], ["responsibilities", "Responsibilities and expected outcomes"],
   ["authority", "Decision-making authority"], ["timeline", "Deadlines and review schedule"],
@@ -107,7 +105,6 @@ export default function OrganizationPage() {
         {ranks.slice(0, 8).map((rank, index) => <li key={rank} className="flex flex-wrap items-center gap-3 py-3">
           <span className="text-sm text-slate-500 w-14">Level {index}</span>
           <span className="font-medium">{rank}</span>
-          {index > 1 && <span className="text-sm text-slate-500">{titleHints[index]}</span>}
         </li>)}
       </ol>
       <p className="border-t pt-4 text-sm text-slate-700">
@@ -271,6 +268,7 @@ function PositionDetails({ position: p, person, parent }: {
 }) {
   return <dl className="text-sm space-y-3">
     <div><dt className="text-slate-500">Position</dt><dd>{p.title} · {person(p.holder)} · {p.department}</dd></div>
+    <div><dt className="text-slate-500">Position level</dt><dd>{ranks[p.rank]}</dd></div>
     <div><dt className="text-slate-500">Reporting line</dt><dd>{p.parent ? parent(p.parent) : "Founders and owners"}</dd></div>
     {p.appointment && <div><dt className="text-slate-500">Appointment</dt><dd>{p.appointment}</dd></div>}
     <div><dt className="text-slate-500">Term</dt><dd>{dates(p.starts)} to {p.ends ? dates(p.ends) : "ongoing"}</dd></div>
@@ -288,7 +286,6 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
   const { actor, supervisors } = data;
   const [rank, setRank] = useState(editor.rank);
   const departmentNames = [...new Set([...Object.keys(departments), ...data.positions.map(position => position.department)])];
-  const [title, setTitle] = useState(p?.title || (rank === 1 ? "CEO" : ""));
   const [holder, setHolder] = useState(p?.holder || "");
   const [search, setSearch] = useState("");
   const options = data.people.filter(person => person._id === holder ||
@@ -300,7 +297,7 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
     const reason = String(form.get("reason"));
     form.delete("reason");
     const details = {
-      ...Object.fromEntries(form), title, holder, financialApproval: form.has("financialApproval"),
+      ...Object.fromEntries(form), holder, financialApproval: form.has("financialApproval"),
       parent: rank === 1 ? "" : form.get("parent") || actor.id,
     } as Details;
     const action: Command = p ? { action: "change", target: p.id, details, reason }
@@ -312,20 +309,15 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
   return <Drawer title={chooseLevel ? "Create position" : (p ? "Change " : rank === 1 ? "Nominate " : "Create ") + ranks[rank]} close={close}>
     <form onSubmit={submit} className="space-y-4 text-sm">
       {chooseLevel && <label className={label}>Position level
-        <select className={field} value={rank} onChange={e => {
-          setRank(Number(e.target.value));
-          setTitle("");
-        }}>
+        <select className={field} value={rank} onChange={e => setRank(Number(e.target.value))}>
           {ranks.map((name, level) => level > 1 && level < 8 && canCreate(actor, level) &&
             <option key={name} value={level}>{name}</option>)}
         </select>
         <span className="block text-slate-600 font-normal">Reports directly to {actor.title}</span>
       </label>}
       <label className={label}>Position title
-        {rank === 8 ? <select className={field} required value={title} onChange={e => setTitle(e.target.value)}>
-          <option value="">Select position</option>{specialTitles.map(t => <option key={t}>{t}</option>)}
-        </select> : <input className={field} required readOnly={rank === 1} maxLength={100} value={title}
-          placeholder={titleHints[rank]} onChange={e => setTitle(e.target.value)}/>}
+        <input name="title" className={field} required maxLength={100} defaultValue={p?.title ?? (rank === 1 ? "CEO" : "")}
+          placeholder="Enter a position title"/>
       </label>
       {rank === 1 && <label className={label}>Selection method<select className={field} name="appointment" defaultValue={p?.appointment}>
         {appointmentMethods.map(t => <option key={t}>{t}</option>)}
