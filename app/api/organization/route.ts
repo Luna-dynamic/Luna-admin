@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
-import { canReservePF } from "@/lib/staffNumber";
+import { canReservePF, companyEmail } from "@/lib/staffNumber";
+import { fullAdmin } from "@/lib/access";
 import { command, branchOf, canDecide, type Organization, type Audit } from "@/lib/organization";
 import { organizationStore } from "@/lib/organizationStore";
 import { applyCommand, establish, PolicyError } from "@/lib/positionWorkflow";
@@ -17,6 +18,9 @@ const directory = () => User.find({ isActive: true, isEmailVerified: true })
 async function list({ user }: Request) {
   const { company, history } = await organizationStore();
   const state = await company.findOne({ _id: "company" });
+  if (fullAdmin(user) && (state || !canReservePF(user))) {
+    return NextResponse.json({ status: state ? "active" : "pending", companyEmail });
+  }
   if (!state) {
     if (!canReservePF(user)) return fail("The company account must register the founders first.");
     return NextResponse.json({ revision: 0, people: await directory() });

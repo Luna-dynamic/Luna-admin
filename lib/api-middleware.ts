@@ -18,8 +18,10 @@ export function withAuth(handler: Function, options?: { roles?: string[]; setup?
 
       const mode = authResult.user?.organization?.mode;
       const path = request.nextUrl.pathname;
-      if (mode && mode !== "position" && !(mode === "system" &&
-          /^\/api\/(users|logs|user|sessions)(\/|$)/.test(path)) && !(mode === "choose" && path === "/api/user/photo")) {
+      const systemRoute = /^\/api\/(users|logs|user|sessions)(\/|$)/.test(path) ||
+        (path === "/api/organization" && request.method === "GET");
+      if (mode && mode !== "position" && !(mode === "system" && systemRoute) &&
+          !(mode === "choose" && path === "/api/user/photo")) {
         return returnError({ message: "Select an authorized position.", status: 403 });
       }
       if (mode === "position" && (path.startsWith("/api/access") || path.startsWith("/api/users") ||

@@ -151,9 +151,9 @@ const Sidebar: React.FC<SidebarProps> = ({
   const finance = { id: "expenditure", label: "Expenditure", icon: CreditCard, description: "Income, expenses and documents", href: "/expenditure" };
   const structure = { id: "organization", label: "Company structure", icon: Network, description: "Positions and approvals", href: "/organization" };
   const visibleItems = user?.access?.mode === "system"
-    ? sidebarItems.filter(item => ["users", "logs"].includes(item.id))
+    ? [structure, ...sidebarItems.filter(item => ["users", "logs"].includes(item.id))]
     : user?.fullAdmin
-    ? [...sidebarItems, ...(user.setupOrganization ? [structure] : []), projects, ...(user.role === "admin" ? [{ id: "tasks", label: "Tasks", icon: LucideWorkflow, description: "Task management", href: "/tasks" }] : []), staff, work]
+    ? [structure, ...sidebarItems, projects, ...(user.role === "admin" ? [{ id: "tasks", label: "Tasks", icon: LucideWorkflow, description: "Task management", href: "/tasks" }] : []), staff, work]
     : [work, ...(user?.access ? [structure] : []), projects, finance, ...actions.filter(item => item.show), ...(user?.canManageStaff ? [staff] : [])];
 
   const profileMenuItems = [

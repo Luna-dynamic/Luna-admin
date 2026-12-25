@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useAuth } from "@/context/AuthContext";
 import { ChevronRight, CircleCheck, FolderTree, Plus, UserRound } from "lucide-react";
 import { departments } from "@/lib/access";
 import {
@@ -11,6 +13,8 @@ import { Drawer, dates, field, mainButton, panel, plainButton } from "@/componen
 
 type Person = { _id: string; name: string; email?: string; pfNumber?: string };
 type Data = {
+  status?: "active" | "pending";
+  companyEmail?: string;
   revision: number;
   actor: Position;
   people: Person[];
@@ -34,6 +38,7 @@ const descriptions = [
 ] as const;
 
 export default function OrganizationPage() {
+  const { user } = useAuth();
   const [data, setData] = useState<Data>();
   const [tab, setTab] = useState("Positions");
   const [selected, setSelected] = useState("");
@@ -79,6 +84,34 @@ export default function OrganizationPage() {
 
   if (!data) return <p role="status">{message || "Opening company structure…"}</p>;
   const feedback = message && <p className="text-sm p-3 bg-orange-50 rounded-lg text-orange-900" role="status">{message}</p>;
+  if (data.status) return <main className="max-w-4xl mx-auto space-y-5 text-slate-900">
+    <header>
+      <h1 className="text-3xl font-bold tracking-tight">Company structure</h1>
+      <p className="text-slate-600 mt-1">System administration</p>
+    </header>
+    <section className={panel + " space-y-3"}>
+      <h2 className="text-xl font-semibold">{data.status === "pending" ? "Waiting for founder registration" : "Company structure active"}</h2>
+      {data.status === "pending" ? <p className="text-slate-700">
+        The company Super Admin account <strong>{data.companyEmail}</strong> can register the seven founders here.
+        The founders then nominate and select one CEO with four votes.
+      </p> : <p className="text-slate-700">Select a company position to view its reporting line and requests.</p>}
+      {user?.access && user.access.choices.length > 1 &&
+        <Link className={mainButton} href="/dashboard/position">Switch access level</Link>}
+    </section>
+    <section className={panel + " space-y-4"}>
+      <h2 className="font-semibold text-lg">Reporting levels</h2>
+      <ol className="divide-y divide-slate-100">
+        {ranks.slice(0, 8).map((rank, index) => <li key={rank} className="flex flex-wrap items-center gap-3 py-3">
+          <span className="text-sm text-slate-500 w-14">Level {index}</span>
+          <span className="font-medium">{rank}</span>
+          {index > 1 && <span className="text-sm text-slate-500">{titleHints[index]}</span>}
+        </li>)}
+      </ol>
+      <p className="border-t pt-4 text-sm text-slate-700">
+        The CEO can also create sign-in-only positions for stakeholders, shareholders, directors and partners.
+      </p>
+    </section>
+  </main>;
   if (!data.revision) return <main className="max-w-2xl mx-auto">
     <form className={panel + " space-y-4"} onSubmit={e => {
       e.preventDefault();

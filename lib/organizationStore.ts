@@ -1,4 +1,3 @@
-import { canReservePF } from "@/lib/staffNumber";
 import { connectDB } from "@/lib/db";
 import { accessFor, type Audit, type Organization } from "@/lib/organization";
 import type { IUser } from "@/models/User";
@@ -22,7 +21,7 @@ export async function loadAccess(user: IUser) {
 
 export function sessionAccess(user: IUser) {
   const access = user.organization;
-  if (!access) return { setupOrganization: canReservePF(user) };
+  if (!access) return {};
   return { access: { mode: access.mode, choices: access.choices, selected: access.selected, approvals: access.approvals } };
 }
 
