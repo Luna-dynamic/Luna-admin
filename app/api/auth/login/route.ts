@@ -1,3 +1,4 @@
+import { loadAccess, sessionAccess } from "@/lib/organizationStore";
 import { after } from "next/server";
 import { sendBirthdays } from "@/lib/birthdays";
 import { ensurePF } from "@/lib/staffNumber";
@@ -98,7 +99,10 @@ export async function POST(request: NextRequest) {
     const pfNumber = await ensurePF(user);
     if (!process.env.CRON_SECRET) after(() => sendBirthdays().catch(() => console.error("Birthday check failed")));
     // A role change or suspension during login must invalidate the new session too.
+    user.activePosition = "";
+    user.markModified("activePosition");
     await user.incrementSessionVersion();
+    await loadAccess(user);
     user.lastLogin = new Date();
     await user.save();
 
@@ -122,6 +126,7 @@ export async function POST(request: NextRequest) {
           name: user.name,
           email: user.email,
           role: user.role,
+          ...sessionAccess(user),
           pfNumber, profileComplete: !!user.profileComplete,
           fullAdmin: fullAdmin(user),
           canManageStaff: canManageStaff(user),

@@ -1,4 +1,4 @@
-import { isAdministrator } from "@/lib/projects";
+import { financialScope } from "@/lib/financialAudit";
 import { NextRequest, NextResponse } from "next/server";
 import { withAuth } from "@/lib/api-middleware";
 import { connectDB } from "@/lib/db";
@@ -14,13 +14,12 @@ async function receipt(request: Request) {
   const id = nextUrl.searchParams.get("id");
   if (!id || !/^[a-f0-9]{24}$/i.test(id)) return denied();
   await connectDB();
-  const record = await FinancialRecord.findById(id).select("project submittedBy assignedTo status type").lean<{
+  const scope = financialScope(user);
+  const record = await FinancialRecord.findOne({ _id: id, ...scope }).select("project submittedBy assignedTo status type").lean<{
     project: string; submittedBy: string; assignedTo?: string; status: string; type: string;
   }>();
   if (!record) return denied();
   const owner = String(record.submittedBy) === String(user._id);
-  if (!owner && !isAdministrator(user.role)) return denied();
-  const scope = isAdministrator(user.role) ? {} : { submittedBy: user._id };
 
   if (request.method === "GET") {
     const file = await FinancialRecord.findOne({ _id: id, ...scope }).select("+receipt");
@@ -38,7 +37,7 @@ async function receipt(request: Request) {
     return NextResponse.json({ message: "Choose a PDF, PNG or JPEG up to 3 MB." }, { status: 400 });
   }
   const result = await FinancialRecord.updateOne(
-    { _id: id, status: "draft", submittedBy: user._id },
+    { _id: id, status: "draft", ...financialScope(user, true) },
     { $set: { receipt: { data: Buffer.from(await file.arrayBuffer()), type: file.type }, hasReceipt: true } },
   );
   return result.matchedCount ? NextResponse.json({ message: "Receipt saved." }) : denied();

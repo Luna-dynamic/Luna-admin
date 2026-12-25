@@ -118,7 +118,7 @@ export default function IncomeDetailPage() {
           <h1 className="text-3xl font-bold text-gray-900">{record.title}</h1>
           <p className="text-gray-600 mt-1">{record.description}</p>
         </div>
-        {user?.role === "super_admin" && <Link
+        {!user?.access && user?.role === "super_admin" && <Link
           href={`/dashboard/expenditure/income/${record._id}/edit`}
           className="flex items-center gap-2 px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition-colors"
         >
@@ -288,7 +288,7 @@ export default function IncomeDetailPage() {
 
             {/* Status Actions */}
             <div className="space-y-3">
-              {(user?.role === 'admin' || user?.role === 'super_admin') && record.status === 'pending' && (
+              {user?.navigation?.approvals && record.status === 'pending' && (
                 <>
                   <button
                     onClick={() => handleStatusUpdate('approved')}
@@ -307,7 +307,7 @@ export default function IncomeDetailPage() {
                 </>
               )}
 
-              {user?.role === 'super_admin' && record.status === 'approved' && (
+              {!user?.access && user?.role === 'super_admin' && record.status === 'approved' && (
                 <button
                   onClick={() => handleStatusUpdate('paid')}
                   disabled={isUpdating}

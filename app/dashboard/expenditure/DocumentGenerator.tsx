@@ -27,7 +27,7 @@ export default function DocumentGenerator({ kind, id, recordId, project }: { kin
       </nav>}
       <div className="flex justify-between items-center gap-3">
         <h1 className="text-3xl font-bold text-gray-900">{title}</h1>
-        {recordId && user?.role === "super_admin" && <button className="text-red-700" onClick={async () => {
+        {recordId && !user?.access && user?.role === "super_admin" && <button className="text-red-700" onClick={async () => {
           if (!confirm("Permanently delete this financial record?")) return;
           try { await deleteFinancialRecord(recordId); window.location.assign(base); }
           catch { alert("Unable to delete this record."); }

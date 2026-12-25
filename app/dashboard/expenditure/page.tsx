@@ -168,7 +168,7 @@ export default function ExpenditureDashboard() {
       <div className="flex flex-col xl:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-3xl font-bold text-gray-900">Financial Management</h1>
-          <p className="text-gray-600 mt-1">{user?.role === "admin" || user?.role === "super_admin" ? "Company financial records" : "Your financial records"}</p>
+          <p className="text-gray-600 mt-1">{user?.access ? "Financial records in your reporting line" : user?.fullAdmin ? "Company financial records" : "Your financial records"}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <ExportDropdown
@@ -216,7 +216,7 @@ export default function ExpenditureDashboard() {
       </div>
 
       {/* Tab Navigation */}
-      <TabsNavigation activeTab={activeTab} onTabChange={setActiveTab} pendingCount={pendingCount} showApproval={user?.role === "admin" || user?.role === "super_admin"} />
+      <TabsNavigation activeTab={activeTab} onTabChange={setActiveTab} pendingCount={pendingCount} showApproval={!!user?.navigation?.approvals} />
 
       {/* Overview Stats */}
       {activeTab === 'overview' && summary && (

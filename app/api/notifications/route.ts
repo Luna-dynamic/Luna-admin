@@ -1,5 +1,6 @@
 // app/api/notifications/route.ts
 import { NextRequest, NextResponse } from 'next/server';
+import { notificationScope } from "@/lib/notificationScope";
 import Notification from '@/models/Notification';
 import { fullAdmin } from "@/lib/access";
 import { withAuth } from '@/lib/api-middleware';
@@ -30,7 +31,8 @@ const getNotifications = async (request: NextRequest) => {
 
     // Build query filters
     const filters: any = {
-      'recipient.userId': new mongoose.Types.ObjectId(user._id)
+      'recipient.userId': new mongoose.Types.ObjectId(user._id),
+      ...notificationScope(user)
     };
 
     if (!includeRead) {
@@ -58,6 +60,7 @@ const getNotifications = async (request: NextRequest) => {
       Notification.countDocuments(filters),
       Notification.countDocuments({
         'recipient.userId': new mongoose.Types.ObjectId(user._id),
+        ...notificationScope(user),
         isRead: false,
         isArchived: false
       })
@@ -175,7 +178,8 @@ const updateNotifications = async (request: NextRequest) => {
     const result = await Notification.updateMany(
       {
         _id: { $in: validIds.map(id => new mongoose.Types.ObjectId(id)) },
-        'recipient.userId': new mongoose.Types.ObjectId(user._id)
+        'recipient.userId': new mongoose.Types.ObjectId(user._id),
+        ...notificationScope(user)
       },
       updateQuery
     );

@@ -13,7 +13,7 @@ const Subs = () => {
         <div className="flex flex-1 flex-col justify-center">
           <h3 className="text-lg font-semibold">User Management</h3>
           <p className="text-sm text-gray-600 mt-1">
-            Manage users and account status · <Link href="/dashboard/access" className="text-orange-700 font-semibold">Staff & Access</Link>
+            Manage users and account status
           </p>
         </div>
 

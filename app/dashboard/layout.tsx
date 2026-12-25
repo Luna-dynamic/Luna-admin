@@ -1,5 +1,8 @@
 "use client";
 // import AuthenticationRequired from "@/components/admin/AuthRequired";
+import { usePathname } from "next/navigation";
+import { useAuth } from "@/context/AuthContext";
+import Link from "next/link";
 import Sidebar from "@/components/admin/SideBar";
 import { Menu, X } from "lucide-react";
 import React, { useState, Suspense } from "react";
@@ -14,6 +17,9 @@ const layout = ({
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   
   const [activeTab, setActiveTab] = useState("dashboard");
+  const { user } = useAuth();
+  const pathname = usePathname();
+  if (pathname === "/dashboard/position") return <div className="min-h-dvh bg-slate-50 p-4">{children}</div>;
 
   return (
     <div className="h-dvh flex flex-col bg-gray-50 print:h-auto">
@@ -22,6 +28,8 @@ const layout = ({
         <h1 className="text-lg font-bold bg-gradient-to-r from-yellow-400 via-orange-500 to-red-500 bg-clip-text text-transparent">
           LUNA ADMIN
         </h1>
+        {user?.access && user.access.choices.length > 1 && <Link href="/dashboard/position"
+          className="text-sm font-medium text-orange-700">Switch access level</Link>}
         <button
           aria-label="Toggle navigation" aria-expanded={isSidebarOpen}
           onClick={() => setIsSidebarOpen(!isSidebarOpen)}

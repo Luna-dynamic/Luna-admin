@@ -21,6 +21,7 @@ export interface IUserRef {
 export interface ITask extends Document {
   department?: string;
   pathwayId?: string;
+  positionId?: string;
   project?: string;
   reviewedBy?: string;
   title: string;
@@ -91,6 +92,7 @@ const UserRefSchema = new Schema<IUserRef>({
 const TaskSchema = new Schema<ITask>({
   department: { type: String, index: true },
   pathwayId: { type: String, index: true },
+  positionId: { type: String, index: true },
   project: { type: String },
   reviewedBy: { type: String },
   title: {

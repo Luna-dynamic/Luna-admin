@@ -8,6 +8,7 @@ interface AuthResult {
   user?: {
     id: string;
     role: "admin" | "user" | "normal" | "partner" | "moderator" | "corporate" | "super_admin";
+    access?: Pick<import("@/lib/organization").Access, "mode" | "choices" | "selected" | "approvals">;
     fullAdmin: boolean;
     profileComplete: boolean;
     canManageStaff: boolean;
@@ -54,6 +55,14 @@ export async function middleware(request: NextRequest) {
       return createRedirectResponse(request, REDIRECT_ROUTES.login);
     }
 
+    const mode = authResult.user?.access?.mode;
+    if (mode && ["special", "choose", "waiting"].includes(mode)) {
+      return pathname === "/dashboard/position" ? NextResponse.next() : createRedirectResponse(request, "/dashboard/position");
+    }
+    if (mode === "system" && pathname !== "/profile" && !/^\/dashboard(?:\/(users|logs|position)(\/.*)?)?$/.test(pathname)) {
+      return createRedirectResponse(request, "/dashboard/users");
+    }
+    if (mode === "system" && pathname === "/dashboard") return createRedirectResponse(request, "/dashboard/users");
     if (!authResult.user?.profileComplete && pathname !== "/profile") {
       return createRedirectResponse(request, "/profile");
     }
@@ -156,9 +165,12 @@ function checkRouteAccess(pathname: string, user?: AuthResult["user"]) {
 
   // Restricted accounts use the scoped workspace and delegated staff tools.
   if (pathname.startsWith("/dashboard")) {
-    if (pathname === "/dashboard/expenditure/approval" && user.role !== "admin") {
+    if (pathname === "/dashboard/organization" && user.access?.mode === "position") return { allowed: true };
+    if (pathname === "/dashboard/position" && user.access) return { allowed: true };
+    if (pathname === "/dashboard/expenditure/approval" && !user.navigation?.approvals) {
       return { allowed: false, redirectTo: "/dashboard/expenditure" };
     }
+    if (pathname === "/dashboard/access" && user.access) return { allowed: false, redirectTo: "/dashboard/organization" };
     if (pathname === "/dashboard/workspace" || pathname === "/dashboard/notifications" ||
         pathname.startsWith("/dashboard/projects") || pathname.startsWith("/dashboard/expenditure") || (user.canManageStaff &&
         ["/dashboard/access", "/dashboard/users/new"].includes(pathname))) {

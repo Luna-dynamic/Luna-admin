@@ -1,5 +1,4 @@
-import { financialProject, actorName } from "@/lib/financialAudit";
-import { isAdministrator } from "@/lib/projects";
+import { financialScope, financialProject, actorName } from "@/lib/financialAudit";
 // app/api/financial-records/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import FinancialRecord from '@/models/FinancialRecord';
@@ -23,7 +22,7 @@ async function getFinancialRecordsHandler(request: NextRequest) {
 
     // Build query
     const actor = (request as any).user as IUser;
-    const query: any = isAdministrator(actor.role) ? {} : { submittedBy: actor._id };
+    const query: any = financialScope(actor);
     const project = searchParams.get("project");
     if (project) {
       if (!await financialProject(actor, project)) return NextResponse.json({ error: "Project unavailable." }, { status: 403 });
@@ -94,6 +93,7 @@ async function createFinancialRecordHandler(request: NextRequest) {
       attachments: body.attachments || [],
       // Track creation
       submittedBy: userId,
+      positionId: user.organization?.selected,
       creatorName: actorName(user),
       project: body.project || undefined,
       dateSubmitted: new Date(),

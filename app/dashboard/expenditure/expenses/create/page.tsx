@@ -112,7 +112,7 @@ export default function CreateExpensePage() {
           onSubmit={handleSubmit}
           onCancel={handleCancel}
           isSubmitting={isSubmitting}
-          availableBudget={user?.role === "admin" || user?.role === "super_admin" ? availableBudget : undefined}
+          availableBudget={user?.fullAdmin ? availableBudget : undefined}
         />
       </div>
     </div>

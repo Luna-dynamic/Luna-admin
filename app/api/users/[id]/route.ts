@@ -5,6 +5,7 @@ import { z } from "zod";
 import User, { IUser } from "@/models/User";
 import { returnSuccess, returnError } from "@/lib/response";
 import { connectDB } from "@/lib/db";
+import { positionHolder } from "@/lib/organizationStore";
 import { withAuth } from "@/lib/api-middleware";
 import { User as UserType } from "@/lib/types";
 import { Logger } from "@/lib/logger";
@@ -69,6 +70,10 @@ async function updateUserHandler(request: NextRequest) {
       });
     }
 
+    if ((password || userData.isActive === false || userData.isEmailVerified === false ||
+        (userData.email && userData.email !== currentUser.email)) && await positionHolder(userId)) {
+      return returnError({ message: "This account holds a company position.", status: 409 });
+    }
     const oldRole = currentUser.role
 
 
@@ -291,6 +296,7 @@ async function deleteUserHandler(request: NextRequest) {
 
     const performingUser = (request as any).user;
 
+    if (await positionHolder(userId)) return returnError({ message: "This account holds a company position.", status: 409 });
     // Security checks
     // 1. Prevent self-deletion
     if (userId === String(performingUser._id)) {

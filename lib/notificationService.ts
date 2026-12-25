@@ -11,6 +11,7 @@ interface UserData {
 }
 
 interface TaskData {
+  positionId?: string;
   taskId: string;
   title: string;
   assignedBy: UserData;
@@ -527,6 +528,7 @@ export class NotificationService {
       const notification = await Notification.create({
         type: 'task_assigned',
         title: 'New Task Assigned',
+        metadata: { position: taskData.positionId },
         message: `${taskData.assignedBy.name} assigned you a new task: "${taskData.title}"`,
         recipient: {
           userId: taskData.assignedTo.userId,

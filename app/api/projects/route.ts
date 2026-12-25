@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
 import { connectDB } from "@/lib/db";
-import { isAdministrator, projectProgress, statuses } from "@/lib/projects";
-import { event, getProject, manageProject, projectFilter, type StoredProject } from "@/lib/projectAccess";
+import { projectProgress, statuses } from "@/lib/projects";
+import { canManageProjects, projectPeople, event, getProject, manageProject, projectFilter, type StoredProject } from "@/lib/projectAccess";
 import User, { IUser } from "@/models/User";
 import Project from "@/models/Project";
 import Task from "@/models/Task";
@@ -30,13 +30,14 @@ async function list(request: Request) {
   await connectDB();
   const user = request.user;
   const id = request.nextUrl.searchParams.get("id");
-  const admin = isAdministrator(user.role);
+  const admin = canManageProjects(user);
   const select = "name pfNumber";
   const directory = (filter: object) => User.find(filter).select(select).sort({ name: 1 })
     .lean<IUser[]>().then(users => users.map(p => ({ id: String(p._id), name: p.name, pfNumber: p.pfNumber })));
   if (!id) {
     const projects = await Project.find(projectFilter(user)).select("-activity").sort({ updatedAt: -1 }).lean<StoredProject[]>();
-    const people = await directory(admin ? { isActive: true, isEmailVerified: true } :
+    const people = await directory(user.organization ?
+      { _id: { $in: projectPeople(user).map(p => p.holder) }, isActive: true, isEmailVerified: true } : admin ? { isActive: true, isEmailVerified: true } :
       { _id: { $in: projects.map(p => p.owner) } });
     return NextResponse.json({ projects: projects.map(p => serialize(p, user)), people, admin });
   }
@@ -44,12 +45,13 @@ async function list(request: Request) {
   if (!project) return fail("Project unavailable.", 404);
   const db = (await connectDB()).connection.db!;
   const [people, tasks, documents] = await Promise.all([
-    directory(admin ? { $or: [{ isActive: true, isEmailVerified: true }, { _id: { $in: project.members } }] } : { _id: { $in: project.members } }),
+    directory(user.organization ? { _id: { $in: [...new Set([...projectPeople(user).map(p => p.holder), ...project.members])] } } : admin ? { $or: [{ isActive: true, isEmailVerified: true }, { _id: { $in: project.members } }] } : { _id: { $in: project.members } }),
     Task.find({ pathwayId: id }).select("title description status priority assignedTo.name assignedTo.userId dueDate")
       .sort({ createdAt: -1 }).lean(),
     db.collection("project_documents").find({ project: id }).project({ bytes: 0 }).sort({ date: -1 }).toArray(),
   ]);
-  return NextResponse.json({ project: serialize(project, user), people, tasks, documents, admin, userId: String(user._id) });
+  const editable = admin && manageProject(user, project);
+  return NextResponse.json({ project: serialize(project, user), people, tasks, documents, admin: editable, userId: String(user._id) });
 }
 
 async function save(request: Request) {
@@ -58,10 +60,10 @@ async function save(request: Request) {
   if (!parsed.success) return fail("Check the project name, owner, dates and milestones.");
   const { id, revision, ...fields } = parsed.data;
   await connectDB();
-  const admin = isAdministrator(user.role);
+  const admin = canManageProjects(user);
   const existing = id ? await getProject(user, id) : null;
   if (id && !existing) return fail("Project unavailable.", 404);
-  if (!admin && (!existing || !manageProject(user, existing))) return fail("Project manager access required.", 403);
+  if ((!existing && !admin) || (existing && !manageProject(user, existing))) return fail("Project manager access required.", 403);
   if (!admin && existing && (fields.owner !== existing.owner ||
       fields.members.join(",") !== existing.members.join(",") || fields.status === "Archived" || existing.status === "Archived")) {
     return fail("Only administrators can change membership, ownership or archive a project.", 403);
@@ -77,11 +79,21 @@ async function save(request: Request) {
   }
   if (new Set(fields.milestones.map(m => m.id)).size !== fields.milestones.length) return fail("Duplicate milestone.");
   const added = fields.members.filter(m => !existing?.members.includes(m));
+  let membership = {};
+  if (user.organization) {
+    const branch = projectPeople(user);
+    const select = (holder: string) => branch.find(p => p.holder === holder && existing?.memberPositions?.includes(p.id)) ??
+      branch.find(p => p.holder === holder && p.id === user.organization!.selected) ??
+      (branch.filter(p => p.holder === holder).length === 1 ? branch.find(p => p.holder === holder) : undefined);
+    const chosen = fields.members.map(select);
+    if (chosen.some(p => !p)) return fail("Choose members with a single position in your reporting line.", 403);
+    membership = { ownerPosition: select(fields.owner)!.id, memberPositions: chosen.map(p => p!.id) };
+  }
   const count = await User.countDocuments({ _id: { $in: added }, isEmailVerified: true, isActive: true });
   if (count !== added.length) return fail("Choose active, verified members.");
   fields.progress = projectProgress(fields);
   if (!existing) {
-    const created = await Project.create({ ...fields, activity: [event(user, "Created project as " + fields.status)] });
+    const created = await Project.create({ ...fields, ...membership, activity: [event(user, "Created project as " + fields.status)] });
     return NextResponse.json({ id: String(created._id) }, { status: 201 });
   }
   const removed = existing.members.filter(m => !fields.members.includes(m));
@@ -95,7 +107,7 @@ async function save(request: Request) {
   if (fields.owner !== existing.owner) changes.push("Changed owner");
   if (JSON.stringify(fields.milestones) !== JSON.stringify(existing.milestones)) changes.push("Updated milestones");
   const result = await Project.updateOne({ _id: id, revision }, {
-    $set: fields, $inc: { revision: 1 },
+    $set: { ...fields, ...membership }, $inc: { revision: 1 },
     $push: { activity: event(user, changes.join(" / ") || "Updated project details") },
   });
   if (!result.modifiedCount) return fail("The project changed. Reload before saving.", 409);

@@ -1,5 +1,6 @@
 // @/lib/auth.ts
 import { NextRequest } from 'next/server';
+import { loadAccess } from "@/lib/organizationStore";
 import jwt from 'jsonwebtoken';
 import User, { IUser } from '@/models/User';
 import { connectDB } from '@/lib/db';
@@ -53,7 +54,7 @@ export async function verifyAuthToken(request: NextRequest): Promise<AuthResult>
       return { success: false, error: 'Password changed after token issued' };
     }
 
-    return { success: true, user };
+    return { success: true, user: await loadAccess(user) };
   } catch (error) {
     console.log(error)
     return { success: false, error: 'Invalid token' };

@@ -1,4 +1,5 @@
 // @/app/api/auth/me/route.ts
+import { sessionAccess } from "@/lib/organizationStore";
 import { fullAdmin, canManageStaff, navigation } from "@/lib/access";
 import { NextRequest } from "next/server";
 import { returnSuccess, returnError } from "@/lib/response";
@@ -27,6 +28,7 @@ export async function GET(request: NextRequest) {
           id: authResult?.user?._id,
           name: authResult?.user?.name,
           email: authResult?.user?.email,
+          ...sessionAccess(authResult.user),
           role: authResult.user.role,
           pfNumber: authResult.user.pfNumber,
           profileComplete: !!authResult.user.profileComplete,

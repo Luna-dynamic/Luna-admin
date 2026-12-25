@@ -131,14 +131,14 @@ export default function ExpenseTable({
                     >
                       <Eye size={16} />
                     </Link>
-                    {user?.role === "super_admin" && !record.generatorId && <Link
+                    {!user?.access && user?.role === "super_admin" && !record.generatorId && <Link
                       href={`/dashboard/expenditure/${record.type === 'income' ? 'income' : 'expenses'}/${record._id}/edit`}
                       className="p-1.5 text-gray-400 hover:text-orange-600 hover:bg-orange-50 rounded transition-colors"
                       title="Edit"
                     >
                       <Edit size={16} />
                     </Link>}
-                    {user?.role === "super_admin" && onDeleteRecord && (
+                    {!user?.access && user?.role === "super_admin" && onDeleteRecord && (
                       <button
                         onClick={() => handleDelete(record._id)}
                         disabled={deletingId === record._id}

@@ -71,15 +71,15 @@ function WorkspaceContent() {
   const financeArea = area === "export";
   const taskArea = ["tasks", "assign", "review"].includes(area);
   const choices = work?.teams.map((team, index) => ({ team, index })).filter(({ team }) => {
-    if (financeArea && team.department !== "Finance & Accounts") return false;
+    if (financeArea && !user?.access && team.department !== "Finance & Accounts") return false;
     if (area === "approvals") return team.rights.includes("approve");
     if (area === "export") return team.rights.includes("export");
     if (area === "review" || area === "assign") return team.rights.includes(area);
     return true;
   }) ?? [];
   const linkedTask = work?.tasks.find(t => t._id === item);
-  const linkedIndex = linkedTask ? work?.teams.findIndex(t => t.department === linkedTask.department && t.project === linkedTask.project) : undefined;
-  const selected = choice ?? linkedIndex ?? (area === "tasks" ? -1 : choices[0]?.index ?? -1);
+  const linkedIndex = user?.access ? 0 : linkedTask ? work?.teams.findIndex(t => t.department === linkedTask.department && t.project === linkedTask.project) : undefined;
+  const selected = choice ?? linkedIndex ?? (area === "tasks" && !user?.access ? -1 : choices[0]?.index ?? -1);
   const team = work?.teams[selected];
   const project = work?.projects.find(p => p._id === team?.project);
 
@@ -89,7 +89,7 @@ function WorkspaceContent() {
     if (item) return t._id === item;
     if (area === "review" && (t.status !== "completed" || t.reviewedBy || t.assignedTo.userId === work.id)) return false;
     if (area === "tasks" && choice === undefined) return t.assignedTo.userId === work.id;
-    return t.department === team?.department && t.project === team?.project;
+    return !!user?.access || (t.department === team?.department && t.project === team?.project);
   }) ?? [];
   const records = work?.records ?? [];
   const titles: Record<string, string> = {
@@ -128,9 +128,10 @@ function WorkspaceContent() {
     setMessage("");
   };
   function taskContext(task: Task) {
+    if (user?.access) return { id: task._id, department: work?.teams[0].department, project: "" };
     return { id: task._id, department: task.department, project: task.project };
   }
-  const taskRights = (task: Task) => work?.teams.find(a => a.department === task.department && a.project === task.project)?.rights;
+  const taskRights = (task: Task) => user?.access ? work?.teams[0]?.rights : work?.teams.find(a => a.department === task.department && a.project === task.project)?.rights;
   if (loading || (!work && !message)) return <p>Opening workspace...</p>;
   if (["invoices", "claims", "approvals"].includes(area) && permitted) {
     const path = area === "claims" ? "claims" : area === "invoices" ? "invoices" : "approval";
@@ -156,6 +157,7 @@ function WorkspaceContent() {
                 {key === "claims" && <p className="text-sm text-gray-500">Create and track claims</p>}
                 {key === "approvals" && <p className="text-sm text-gray-500">Review eligible expenses</p>}
               </Link>)}
+            {user?.access && <Link className="rounded-lg border p-4 hover:bg-orange-50" href="/dashboard/organization">Company structure</Link>}
             <Link className="rounded-lg border p-4 hover:bg-orange-50" href="/dashboard/projects">Pathways / Projects</Link>
             <Link className="rounded-lg border p-4 hover:bg-orange-50" href="/dashboard/expenditure">Expenditure</Link>
             <Link className="rounded-lg border p-4 hover:bg-orange-50" href="/dashboard/notifications">Notifications</Link>
@@ -188,7 +190,7 @@ function WorkspaceContent() {
           {!team?.project && (taskArea || area === "overview" && (team || tasks.length)) && <section className={panel}>
             <div className="flex items-center justify-between">
               <h2 className="font-semibold text-xl flex items-center gap-2"><ClipboardList size={20}/> {area === "review" ? "Awaiting review" : "Tasks"}</h2>
-              {can("update") && !item && !["review", "assign"].includes(area) && user?.role !== "corporate" && user?.role !== "partner" && <button className={button} onClick={() => setLogging(!logging)}>{logging ? "Cancel" : "Add my work"}</button>}
+              {can("update") && !item && !["review", "assign"].includes(area) && (user?.access || (user?.role !== "corporate" && user?.role !== "partner")) && <button className={button} onClick={() => setLogging(!logging)}>{logging ? "Cancel" : "Add my work"}</button>}
               {can("assign") && area !== "assign" && area !== "review" && !item && <button className={button} onClick={() => setAssigning(!assigning)}>{assigning ? "Cancel" : "Assign task"}</button>}
             </div>
             {(logging || assigning || area === "assign") && <form className="space-y-3" onSubmit={e => {

@@ -5,6 +5,7 @@ import { z } from 'zod';
 import User from '@/models/User';
 import { returnSuccess, returnError } from '@/lib/response';
 import { connectDB } from '@/lib/db';
+import { positionHolder } from "@/lib/organizationStore";
 import { withAuth } from '@/lib/api-middleware';
 import { Logger } from '@/lib/logger';
 import { User as UserType } from '@/lib/types';
@@ -301,6 +302,10 @@ async function bulkActionHandler(request: NextRequest) {
     const errors: any[] = [];
 
     for (const user of usersBeforeAction) {
+      if (action !== "activate" && await positionHolder(String(user._id))) {
+        errors.push({ id: user._id, message: "This account holds a company position." });
+        continue;
+      }
       if (user.role === "super_admin") {
         errors.push({ id: user._id, message: "Super Admin accounts require individual review" });
         continue;
@@ -426,6 +431,7 @@ async function deleteUserHandler(request: NextRequest) {
       });
     }
 
+    if (await positionHolder(userId)) return returnError({ message: "This account holds a company position.", status: 409 });
     // Delete user
     await User.findByIdAndDelete(userId);
 

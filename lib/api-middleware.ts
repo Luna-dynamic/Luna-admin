@@ -16,6 +16,16 @@ export function withAuth(handler: Function, options?: { roles?: string[]; setup?
         });
       }
 
+      const mode = authResult.user?.organization?.mode;
+      const path = request.nextUrl.pathname;
+      if (mode && mode !== "position" && !(mode === "system" &&
+          /^\/api\/(users|logs|user|sessions)(\/|$)/.test(path)) && !(mode === "choose" && path === "/api/user/photo")) {
+        return returnError({ message: "Select an authorized position.", status: 403 });
+      }
+      if (mode === "position" && (path.startsWith("/api/access") || path.startsWith("/api/users") ||
+          path === "/api/user/pf" || path.startsWith("/api/workspace/assignments"))) {
+        return returnError({ message: "System access required.", status: 403 });
+      }
       if (!options?.setup && !authResult.user?.profileComplete) {
         return returnError({ message: "Complete your profile first", status: 403 });
       }

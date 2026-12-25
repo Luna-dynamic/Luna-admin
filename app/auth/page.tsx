@@ -161,7 +161,7 @@ export default function AuthPage() {
           setMessage({ type: 'success', text: data.message || 'Login successful!' });
           // Redirect to dashboard or reload page
           setTimeout(() => {
-            window.location.assign(data.user?.profileComplete ? '/dashboard' : '/profile');
+            window.location.assign("/dashboard");
           }, 1500);
         } else {
           setMessage({ type: 'success', text: data.message || 'Registration successful!' });

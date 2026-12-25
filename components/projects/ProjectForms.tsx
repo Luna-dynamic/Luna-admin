@@ -56,7 +56,7 @@ export async function request(path: string, body?: object | FormData, method = "
   if (!response.ok) throw new Error(data.message || "Unable to complete the request.");
   return data;
 }
-function Drawer({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+export function Drawer({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current!;

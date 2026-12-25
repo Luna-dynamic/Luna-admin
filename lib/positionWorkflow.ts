@@ -1,0 +1,192 @@
+import {
+  ancestors, branchOf, canCreate, canDecide, canPropose, founderCount, majority, nextReviewers, validTitle,
+  type Audit, type Command, type Organization, type Position, type Proposal,
+} from "./organization";
+
+export class PolicyError extends Error {}
+
+function requireRule(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new PolicyError(message);
+}
+
+export function establish(founders: string[], by: string) {
+  requireRule(new Set(founders).size === founderCount, "Select seven distinct founders.");
+  const positions: Position[] = founders.map(holder => ({
+    id: crypto.randomUUID(), rank: 0, holder, parent: "", title: "Founder / Owner",
+    department: "Management", duties: "Company governance", responsibilities: "Select the CEO and oversee the company",
+    authority: "Founder decisions", starts: new Date().toISOString().slice(0, 10), ends: "",
+    timeline: "Ongoing", payment: "Under the ownership agreement", financialApproval: false,
+  }));
+  const audit: Audit[] = positions.map(p => ({
+    at: new Date().toISOString(), by, actor: "Company account", action: "Founder registered",
+    subject: p.title, position: p.id, after: p,
+  }));
+  return { state: { revision: 1, positions, pending: [] }, audit };
+}
+
+function validatePosition(positions: Position[], p: Position) {
+  requireRule(validTitle(p.rank, p.title), "Use the title format for this level.");
+  requireRule(p.rank === 1 ? !!p.appointment && !p.parent : !p.appointment, "Check the appointment and reporting line.");
+  if (p.rank !== 1) {
+    const parent = positions.find(a => a.id === p.parent);
+    requireRule(parent && canCreate(parent, p.rank), "Choose a supervisor one level above this position.");
+    requireRule(parent.holder !== p.holder, "A person cannot report directly to themselves.");
+  }
+  requireRule(!p.financialApproval || p.rank < 7, "Financial approval requires a senior position.");
+  requireRule(!positions.some(a => a.id !== p.id && a.parent === p.parent &&
+    a.title.toLowerCase() === p.title.toLowerCase() && a.holder === p.holder), "This person already holds that position.");
+  requireRule(!positions.some(a => a.parent === p.id && a.holder === p.holder), "A person cannot supervise themselves.");
+}
+
+function reviewPath(positions: Position[], supervisor: Position, initiator: Position) {
+  const chain = [supervisor, ...ancestors(positions, supervisor)];
+  const path = chain.filter(p => p.id !== initiator.id && p.rank >= 2);
+  if (!path.length) {
+    const ceo = positions.find(p => p.rank === 1 && p.id !== initiator.id);
+    if (ceo) return [ceo.id];
+    return positions.filter(p => p.rank === 0).map(p => p.id);
+  }
+  return path.map(p => p.id);
+}
+
+function approvalsFor(positions: Position[], actor: Position, before: Position, after: Position) {
+  const routes = [reviewPath(positions, actor, actor)];
+  if (before.parent !== after.parent) {
+    const incoming = positions.find(p => p.id === after.parent)!;
+    routes.push(reviewPath(positions, incoming, actor));
+  }
+  return routes;
+}
+
+function checkRemoval(state: Organization, target: Position) {
+  requireRule(!state.positions.some(p => p.parent === target.id), "Move or remove direct reports first.");
+  requireRule(!state.pending.some(r => r.target !== target.id &&
+    (r.after?.parent === target.id || r.initiatedBy === target.id || r.routes.flat().includes(target.id))),
+    "Resolve the outstanding requests involving this position first.");
+}
+
+export function applyCommand(state: Organization, actor: Position, input: Exclude<Command, { action: "setup" }>) {
+  const { positions, pending } = state;
+  const at = new Date().toISOString();
+  const audit: Audit[] = [];
+  const find = (id: string) => positions.find(p => p.id === id)!;
+  const founders = positions.filter(p => p.rank === 0).map(p => p.id);
+  let request: Proposal | undefined;
+  let before: Position | undefined;
+  let after: Position | undefined;
+  const record = (action: string, reason?: string, recipient?: string, message?: string) => {
+    const subject = after ?? before!;
+    audit.push({ at, by: actor.holder, actor: actor.title, actorId: actor.id, action, position: subject.id,
+      subject: subject.title, request: request?.id, reason, recipient, message, before, after });
+  };
+  const notify = (id: string, message: string) => {
+    const recipient = find(id) ?? (id === before?.id ? before : after);
+    if (recipient && recipient.rank !== 8) record("Notification", undefined, id, message);
+  };
+  const notifyNext = () => {
+    const reviewers = request!.kind === "change" && before?.rank !== 1 && before?.rank !== 2 && before?.rank !== 8
+      ? nextReviewers(request!) : founders.filter(id => !request!.approved.includes(id));
+    for (const id of reviewers) if (id !== request!.initiatedBy) notify(id, "Review requested for " + (after ?? before!).title + ".");
+  };
+
+  requireRule(find(actor.id)?.holder === actor.holder && actor.rank !== 8, "Select an authorized position.");
+  if (input.action === "create") {
+    requireRule(canCreate(actor, input.rank), "You can create only the next level under your position.");
+    after = { ...input.details, rank: input.rank, id: crypto.randomUUID() };
+    requireRule(after.parent === (after.rank === 1 ? "" : actor.id), "Check the reporting line.");
+    validatePosition(positions, after);
+    if (after.rank !== 1) {
+      positions.push(after);
+      record("Created");
+      notify(after.id, "You have been appointed as " + after.title + ".");
+      return audit;
+    }
+    requireRule(!positions.some(p => p.rank === 1) && !pending.some(r => r.kind === "appoint"),
+      "There is already a CEO or an open nomination.");
+  } else if (input.action === "change" || input.action === "delete") {
+    before = find(input.target);
+    requireRule(before && before.rank !== 0, "Founder positions are fixed.");
+    requireRule(!pending.some(r => r.target === before!.id), "This position already has an open request.");
+    requireRule(!pending.some(r => r.before && r.before.parent !== r.after?.parent && r.after &&
+      branchOf(positions, r.before).includes(before!)), "Wait for the reporting line change to be resolved.");
+    if (input.action === "delete") {
+      requireRule(branchOf(positions, actor).includes(before), "Choose a position within your reporting line.");
+      checkRemoval(state, before);
+    } else {
+      requireRule(canPropose(actor, before), "Only the direct supervisor can propose this change.");
+      after = { ...input.details, id: before.id, rank: before.rank };
+      validatePosition(positions, after);
+      if (after.parent !== before.parent) {
+        const affected = branchOf(positions, before);
+        requireRule(!pending.some(r => affected.some(p => p.id === r.target || p.id === r.after?.parent)),
+          "Resolve requests within this branch before moving it.");
+      }
+      requireRule(Object.keys(after).some(k => after![k as keyof Position] !== before![k as keyof Position]),
+        "Change at least one position detail.");
+    }
+  } else {
+    request = pending.find(r => r.id === input.request);
+    requireRule(request && canDecide(actor, request, positions), "This decision is unavailable for your position.");
+    before = request.before;
+    after = request.after;
+    if (input.action === "reject") {
+      record("Rejected", input.reason);
+      state.pending = pending.filter(r => r !== request);
+      notify(request.initiatedBy, "Your request for " + (after ?? before!).title + " was rejected.");
+      return audit;
+    }
+    request.approved.push(actor.id);
+    record("Approved");
+    const vote = request.kind === "appoint" || before?.rank === 1 && request.kind === "change";
+    if (vote && request.approved.length < majority) return audit;
+    if (!vote && request.kind === "change") {
+      for (const route of request.routes) {
+        for (const id of route) {
+          if (request.approved.includes(id) || request.bypassed.includes(id)) continue;
+          const officer = find(id);
+          if (actor.rank === 0 || ancestors(positions, officer).some(p => p.id === actor.id)) {
+            request.bypassed.push(id);
+            record("Approval inherited", undefined, id);
+            notify(id, actor.title + " approved the change to " + after!.title + " on your behalf.");
+          }
+        }
+      }
+      if (nextReviewers(request).length) {
+        notifyNext();
+        return audit;
+      }
+    }
+    state.pending = pending.filter(r => r !== request);
+    if (request.kind === "delete") {
+      checkRemoval(state, before!);
+      state.positions = positions.filter(p => p.id !== before!.id);
+      record("Deleted");
+    } else {
+      validatePosition(positions, after!);
+      if (before) {
+        requireRule(find(before.id) && JSON.stringify(find(before.id)) === JSON.stringify(before),
+          "The position changed. Submit a fresh request.");
+        state.positions = positions.map(p => p.id === before!.id ? after! : p);
+      } else {
+        requireRule(!positions.some(p => p.rank === 1), "A CEO has already been appointed.");
+        positions.push(after!);
+      }
+      record(before ? "Changed" : "Created");
+      notify(after!.id, "Your position as " + after!.title + " is now active.");
+    }
+    notify(request.initiatedBy, "Your request for " + (after ?? before!).title + " has been approved.");
+    return audit;
+  }
+
+  const kind = input.action === "create" ? "appoint" : input.action;
+  const routes = kind === "change" && before!.rank !== 1 ? approvalsFor(positions, actor, before!, after!) : [founders];
+  request = {
+    id: crypto.randomUUID(), target: (after ?? before!).id, kind, before, after, initiatedBy: actor.id,
+    reason: input.action === "create" ? "CEO nomination" : input.reason,
+    routes, approved: [], bypassed: [], requestedAt: at,
+  };
+  pending.push(request);
+  record(kind === "appoint" ? "Nominated" : kind === "delete" ? "Deletion requested" : "Change requested", request.reason);
+  notifyNext();
+  return audit;
+}

@@ -41,18 +41,33 @@ export interface Assignment {
   extras: Right[];
   blocked: Right[];
   approvalLimit: number;
+  positionId?: string;
+  inherited?: Right[];
 }
 export interface Account {
   role: string;
   assignments?: Assignment[];
   scoped?: boolean;
+  organization?: import("./organization").Access;
 }
 
 export const external = (role: string) => role === "partner" || role === "corporate";
 export const fullAdmin = (user: Account) =>
-  user.role === "super_admin" || (user.role === "admin" && !user.scoped && !user.assignments?.length);
+  user.organization ? user.organization.mode === "system" :
+    user.role === "super_admin" || (user.role === "admin" && !user.scoped && !user.assignments?.length);
 
-export function activeAssignments(user: Account, now = new Date()) {
+export function activeAssignments(user: Account, now = new Date()): Assignment[] {
+  if (user.organization) {
+    const { current, branch } = user.organization;
+    if (!current || !branch.length) return [];
+    const inherited: Right[] = ["update", "draft"];
+    if (current.rank < 7) inherited.push("assign", "review", "export");
+    if (user.organization.approvals) inherited.push("approve");
+    return [{
+      ...defaultAssignment(current.department), position: current.title,
+      positionId: current.id, inherited, scope: "team",
+    }];
+  }
   const today = now.toISOString().slice(0, 10);
   return (user.assignments ?? []).filter(a => !a.expires || a.expires >= today);
 }
@@ -65,6 +80,7 @@ export function availableRights(a: Assignment) {
 }
 
 export function permissions(a: Assignment, role: string): Right[] {
+  if (a.inherited) return a.inherited;
   const defaults: Right[] = ["update"];
   const rank = levels.indexOf(a.level);
   if (rank >= 2 || role === "moderator" || a.lead) defaults.push("review");
@@ -81,6 +97,7 @@ export function permissions(a: Assignment, role: string): Right[] {
 }
 
 export function canManageStaff(user: Account) {
+  if (user.organization) return fullAdmin(user);
   return fullAdmin(user) || activeAssignments(user).some(a => permissions(a, user.role).includes("staff"));
 }
 
@@ -97,7 +114,7 @@ export function defaultAssignment(department: Department = "HR & People"): Assig
 
 export function workspaceTeams(user: Account) {
   const teams = activeAssignments(user).map(a => ({ ...a, rights: permissions(a, user.role) }));
-  const personal = ["normal", "moderator"].includes(user.role) &&
+  const personal = !user.organization && ["normal", "moderator"].includes(user.role) &&
     (!user.assignments?.length || teams.length > 0) && !teams.some(a => a.department === "Finance & Accounts");
   return { teams, personal };
 }
@@ -108,7 +125,7 @@ export function navigation(user: Account) {
 
   return {
     tasks: true, review: can("review"), assign: can("assign"),
-    invoices: true, claims: true, approvals: user.role === "admin" || user.role === "super_admin", export: can("export"),
+    invoices: true, claims: true, approvals: user.organization ? can("approve") : user.role === "admin" || user.role === "super_admin", export: can("export"),
   };
 }
 export type WorkspaceNavigation = ReturnType<typeof navigation>;

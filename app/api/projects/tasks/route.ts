@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
 import { connectDB } from "@/lib/db";
-import { getProject, event, manageProject } from "@/lib/projectAccess";
-import { isAdministrator } from "@/lib/projects";
+import { getProject, event, manageProject, projectPeople, canManageProjects } from "@/lib/projectAccess";
 import User, { IUser } from "@/models/User";
 import Project from "@/models/Project";
 import Task from "@/models/Task";
@@ -27,17 +26,20 @@ async function create(request: Request) {
   const pathway = project ? await getProject(user, project) : null;
   if (project && (!pathway || !manageProject(user, pathway) || !pathway.members.includes(to) ||
       ["Archived", "Completed"].includes(pathway.status))) return deny("Choose a member of an open project.");
-  if (!project && !isAdministrator(user.role)) return deny();
+  if (!project && !canManageProjects(user)) return deny();
+  const positions = projectPeople(user, pathway ?? undefined).filter(p => p.holder === to);
+  const target = positions.find(p => p.id === user.organization?.selected) ?? positions[0];
+  if (user.organization && (!target || (positions.length > 1 && target.id !== user.organization.selected))) return deny();
   const recipient = await User.findOne({ _id: to, isActive: true, isEmailVerified: true });
   if (!recipient) return deny("Choose a verified, active member.");
   const task = await Task.create({ title, description, assignedBy: ref(user), assignedTo: ref(recipient),
-    pathwayId: project, category: "other", dueDate: due || undefined, priority });
+    positionId: target?.id, pathwayId: project, category: "other", dueDate: due || undefined, priority });
   if (project) await Project.updateOne({ _id: project }, {
     $push: { activity: event(user, "Assigned " + title + " to " + recipient.name) }, $inc: { revision: 1 },
   });
   if (to !== String(user._id)) await Notification.create({
     type: "task_assigned", title: "New task", message: user.name + " assigned you a task.",
-    actor: ref(user), recipient: ref(recipient), task: { title, taskId: task._id },
+    actor: ref(user), recipient: ref(recipient), metadata: { position: target?.id }, task: { title, taskId: task._id },
     actionUrl: project ? "/dashboard/projects/" + project + "?tab=Tasks" : "/dashboard/workspace?area=tasks&item=" + task._id,
   }).catch(() => console.error("Task notification failed"));
   return NextResponse.json({ id: String(task._id) }, { status: 201 });
@@ -54,7 +56,12 @@ async function update(request: Request) {
   if (!pathway || ["Archived", "Completed"].includes(pathway.status)) return deny();
   const manager = manageProject(user, pathway);
   if (!manager && !["in_progress", "completed"].includes(status)) return deny();
+  const positionScope = user.organization && !manager ? {
+    $or: [{ positionId: user.organization.selected }, ...(user.organization.legacyHolders.includes(String(user._id))
+      ? [{ positionId: { $exists: false } }] : [])],
+  } : {};
   const changed = await Task.findOneAndUpdate({
+    ...positionScope,
     _id: task, pathwayId: project, ...(!manager ? { "assignedTo.userId": user._id, status: { $in: ["pending", "in_progress"] } } : {}),
   }, { $set: { status, completedAt: status === "completed" ? new Date() : null } });
   if (!changed) return deny();

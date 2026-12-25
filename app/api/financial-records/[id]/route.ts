@@ -1,4 +1,4 @@
-import { actorName } from "@/lib/financialAudit";
+import { financialScope, actorName } from "@/lib/financialAudit";
 import { isAdministrator } from "@/lib/projects";
 // app/api/financial-records/[id]/route.ts
 import { NextRequest, NextResponse } from 'next/server';
@@ -22,7 +22,7 @@ async function getFinancialRecordHandler(
     await connectDB();
     const id = (await params).id;
     const actor = (request as any).user as IUser;
-    const record = await FinancialRecord.findOne({ _id: id, ...(!isAdministrator(actor.role) && { submittedBy: actor._id }) }).populate("submittedBy", "name pfNumber _id").populate("approvedBy", "name pfNumber _id");
+    const record = await FinancialRecord.findOne({ _id: id, ...financialScope(actor) }).populate("submittedBy", "name pfNumber _id").populate("approvedBy", "name pfNumber _id");
 
     if (!record) {
       return NextResponse.json(
@@ -57,7 +57,7 @@ async function updateFinancialRecordHandler(
     const userId = user._id;
 
     // Check authorization
-    if (!isAdministrator(user.role)) {
+    if (user.organization ? !user.organization.approvals : !isAdministrator(user.role)) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized - Insufficient permissions' },
         { status: 403 }
@@ -65,7 +65,7 @@ async function updateFinancialRecordHandler(
     }
 
     // Fetch existing record
-    const existingRecord: IFinancialRecord | null = await FinancialRecord.findById(id);
+    const existingRecord: IFinancialRecord | null = await FinancialRecord.findOne({ _id: id, ...financialScope(user) });
     if (!existingRecord) {
       return NextResponse.json(
         { success: false, error: 'Financial record not found' },
@@ -73,7 +73,7 @@ async function updateFinancialRecordHandler(
       );
     }
 
-    if (user.role !== "super_admin" && (!["approved", "rejected"].includes(body.status) || Object.keys(body).some(k => k !== "status" && k !== "keepExistingAttachments"))) {
+    if ((user.organization || user.role !== "super_admin") && (!["approved", "rejected"].includes(body.status) || Object.keys(body).some(k => k !== "status" && k !== "keepExistingAttachments"))) {
       return NextResponse.json({ error: "Only Super Admin can edit financial records." }, { status: 403 });
     }
     // Track status changes
@@ -81,6 +81,9 @@ async function updateFinancialRecordHandler(
     const newStatus = body.status?.toLowerCase();
     const statusChanged = newStatus && originalStatus !== newStatus;
 
+    if (user.organization && (originalStatus !== "pending" || String(existingRecord.submittedBy) === String(userId))) {
+      return NextResponse.json({ error: "A different reviewer must review a pending record." }, { status: 403 });
+    }
     if (statusChanged && ["approved", "paid"].includes(newStatus) &&
         (String(existingRecord.submittedBy) === String(userId) ||
          (newStatus === "paid" && originalStatus !== "approved") ||
@@ -177,14 +180,14 @@ async function deleteFinancialRecordHandler(
     const user = (request as any).user as IUser;
 
     // Check authorization - only super_admin can delete
-    if (user.role !== 'super_admin') {
+    if (user.organization || user.role !== 'super_admin') {
       return NextResponse.json(
         { success: false, error: 'Unauthorized - Only super admins can delete records' },
         { status: 403 }
       );
     }
 
-    const record = await FinancialRecord.findById(id);
+    const record = await FinancialRecord.findOne({ _id: id, ...financialScope(user) });
 
     if (!record) {
       return NextResponse.json(

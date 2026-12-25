@@ -34,13 +34,14 @@ export class NotificationScheduler {
           // Create notification for assignee
           await NotificationService.createTaskAssignedNotification({
             taskId: task._id.toString(),
+            positionId: task.positionId,
             title: `OVERDUE: ${task.title}`,
             assignedBy: task.assignedBy as any,
             assignedTo: task.assignedTo as any
           });
 
           // Also notify the task creator if different from assignee
-          if (task.assignedBy.userId.toString() !== task.assignedTo.userId.toString()) {
+          if (!task.positionId && task.assignedBy.userId.toString() !== task.assignedTo.userId.toString()) {
             // Create custom overdue notification for creator
             const Notification = (await import('@/models/Notification')).default;
             await Notification.create({
@@ -138,6 +139,7 @@ export class NotificationScheduler {
             priority: hoursUntilDue < 6 ? 'high' : 'medium',
             actionUrl: `/dashboard/tasks/${task._id}`,
             metadata: {
+              position: task.positionId,
               hoursUntilDue,
               dueDate: task.dueDate
             }

@@ -1,6 +1,7 @@
 "use client";
 import React, { useState, useRef, useEffect } from "react";
 import {
+  Network,
   Users,
   Building2,
   Mail,
@@ -148,9 +149,12 @@ const Sidebar: React.FC<SidebarProps> = ({
   ];
   const projects = { id: "projects", label: "Pathways / Projects", icon: LucideWorkflow, description: "Projects and milestones", href: "/projects" };
   const finance = { id: "expenditure", label: "Expenditure", icon: CreditCard, description: "Income, expenses and documents", href: "/expenditure" };
-  const visibleItems = user?.fullAdmin
-    ? [...sidebarItems, projects, ...(user.role === "admin" ? [{ id: "tasks", label: "Tasks", icon: LucideWorkflow, description: "Task management", href: "/tasks" }] : []), staff, work]
-    : [work, projects, finance, ...actions.filter(item => item.show), ...(user?.canManageStaff ? [staff] : [])];
+  const structure = { id: "organization", label: "Company structure", icon: Network, description: "Positions and approvals", href: "/organization" };
+  const visibleItems = user?.access?.mode === "system"
+    ? sidebarItems.filter(item => ["users", "logs"].includes(item.id))
+    : user?.fullAdmin
+    ? [...sidebarItems, ...(user.setupOrganization ? [structure] : []), projects, ...(user.role === "admin" ? [{ id: "tasks", label: "Tasks", icon: LucideWorkflow, description: "Task management", href: "/tasks" }] : []), staff, work]
+    : [work, ...(user?.access ? [structure] : []), projects, finance, ...actions.filter(item => item.show), ...(user?.canManageStaff ? [staff] : [])];
 
   const profileMenuItems = [
     {
@@ -161,12 +165,12 @@ const Sidebar: React.FC<SidebarProps> = ({
         router.push("/profile");
       },
     },
-    {
+    ...(!user?.access || user.access.mode === "position" ? [{
       id: "workspace",
       label: "My workspace",
       icon: LucideWorkflow,
       action: () => router.push("/dashboard/workspace"),
-    },
+    }] : []),
     {
       id: "logout",
       label: "Sign Out",
@@ -298,7 +302,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                   );
                 })}
 
-                <Link
+                {user?.access?.mode !== "system" && <Link
                   href="/dashboard/notifications" onClick={onCloseSidebar}
                   className={`
                         group w-full flex items-center px-4 py-3 text-sm font-medium rounded-xl
@@ -314,7 +318,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                     </div>
                     <p className="text-xs text-slate-400 mt-0.5"></p>
                   </div>
-                </Link>
+                </Link>}
               </div>
             </div>
           </div>
@@ -355,7 +359,8 @@ const Sidebar: React.FC<SidebarProps> = ({
                   {user?.email || ""}
                 </p>
                 <p className="text-xs text-orange-400 capitalize font-medium">
-                  {user?.role === "normal" ? "User" : user?.role || ""}
+                  {user?.access?.choices.find(c => c.id === user.access?.selected)?.label ||
+                    (user?.role === "normal" ? "User" : user?.role || "")}
                 </p>
               </div>
 
@@ -366,6 +371,11 @@ const Sidebar: React.FC<SidebarProps> = ({
                 }`}
               />
             </button>
+
+            {user?.access && user.access.choices.length > 1 && <Link href="/dashboard/position"
+              className="block text-sm text-orange-300 hover:underline px-4 pb-3" onClick={onCloseSidebar}>
+              Switch access level
+            </Link>}
 
             {/* Profile Dropdown Menu */}
             {profileMenuOpen && (

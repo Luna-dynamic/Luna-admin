@@ -40,6 +40,8 @@ export interface IUser extends Document<string> {
   photo?: Buffer;
   photoType?: string;
   avatar?: string;
+  activePosition?: string;
+  organization?: import("@/lib/organization").Access;
   sessionVersion: number;
   passwordChangedAt?: Date;
   createdAt: Date;
@@ -120,6 +122,7 @@ const UserSchema = new Schema<IUser>(
       type: String,
       default: null,
     },
+    activePosition: { type: String, default: "" },
     sessionVersion: {
       type: Number,
       default: 0,

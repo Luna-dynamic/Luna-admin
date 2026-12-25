@@ -10,6 +10,7 @@ export interface IFinancialRecord extends Document<string> {
   generatorId?: string;
   documentNumber?: string;
   project?: string;
+  positionId?: string;
   creatorName?: string;
   reviewerName?: string;
   reviewedAt?: Date;
@@ -54,6 +55,7 @@ const FinancialRecordSchema = new Schema<IFinancialRecord>(
   generatorId: { type: String, unique: true, sparse: true },
   documentNumber: { type: String },
   project: { type: String, index: true },
+  positionId: { type: String, index: true },
   creatorName: String,
   reviewerName: String,
   reviewedAt: Date,

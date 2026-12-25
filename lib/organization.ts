@@ -1,0 +1,149 @@
+import { z } from "zod";
+import { departments, type Department } from "./access";
+
+export const ranks = [
+  "Founder / Owner", "CEO", "Chief Officer", "Vice President", "Executive Director",
+  "Manager", "Senior Specialist", "Specialist", "Special position",
+] as const;
+export const specialTitles = ["Stakeholder", "Shareholder", "Director", "Partner"] as const;
+export const appointmentMethods = ["Employed", "Nominated", "Selected by owners"] as const;
+export const founderCount = 7;
+export const majority = 4;
+
+const id = z.string().uuid();
+const account = z.string().regex(/^[a-f0-9]{24}$/);
+const reason = z.string().trim().min(3).max(500);
+const text = z.string().trim().min(3).max(1500);
+const details = z.object({
+  title: z.string().trim().min(2).max(100),
+  holder: account,
+  parent: z.union([id, z.literal("")]),
+  department: z.enum(Object.keys(departments) as [Department, ...Department[]]),
+  duties: text,
+  responsibilities: text,
+  authority: text,
+  starts: z.string().date(),
+  ends: z.union([z.string().date(), z.literal("")]),
+  timeline: text,
+  payment: text,
+  appointment: z.enum(appointmentMethods).optional(),
+  financialApproval: z.boolean(),
+}).strict().refine(p => !p.ends || p.ends >= p.starts, "End date must follow the start date.");
+
+export const command = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("setup"), founders: z.array(account).length(founderCount) }).strict(),
+  z.object({ action: z.literal("create"), rank: z.number().int().min(1).max(8), details }).strict(),
+  z.object({ action: z.literal("change"), target: id, details, reason }).strict(),
+  z.object({ action: z.literal("delete"), target: id, reason }).strict(),
+  z.object({ action: z.literal("approve"), request: id }).strict(),
+  z.object({ action: z.literal("reject"), request: id, reason }).strict(),
+]);
+export type Command = z.infer<typeof command>;
+export type Details = z.infer<typeof details>;
+export type Position = Details & { id: string; rank: number };
+export type Proposal = {
+  id: string;
+  kind: "appoint" | "change" | "delete";
+  target: string;
+  before?: Position;
+  after?: Position;
+  initiatedBy: string;
+  reason: string;
+  routes: string[][];
+  approved: string[];
+  bypassed: string[];
+  requestedAt: string;
+};
+export type Organization = { revision: number; positions: Position[]; pending: Proposal[] };
+export type Audit = {
+  at: string; by: string; actor: string; actorId?: string; action: string; subject: string;
+  position: string; request?: string; reason?: string; before?: Position; after?: Position;
+  recipient?: string; message?: string;
+};
+export type Choice = { id: string; label: string };
+export type Access = {
+  choices: Choice[];
+  selected: string;
+  mode: "system" | "position" | "special" | "choose" | "waiting";
+  current?: Position;
+  branch: Position[];
+  legacyHolders: string[];
+  approvals: boolean;
+};
+
+export function ancestors(positions: Position[], position: Position) {
+  const result: Position[] = [];
+  let parent = positions.find(p => p.id === position.parent);
+  while (parent) {
+    result.push(parent);
+    const next = parent.parent;
+    parent = positions.find(p => p.id === next);
+  }
+  return result;
+}
+
+export function branchOf(positions: Position[], current: Position) {
+  if (current.rank === 0) return positions;
+  return positions.filter(p => p.id === current.id || ancestors(positions, p).some(a => a.id === current.id));
+}
+
+export function accessFor(positions: Position[], userId: string, role: string, selected: string) {
+  const mine = positions.filter(p => p.holder === userId);
+  const choices = mine.map(p => {
+    const parent = positions.find(other => other.id === p.parent);
+    return { id: p.id, label: [p.title, p.department, parent?.title].filter(Boolean).join(" · ") };
+  });
+  if (role === "admin" || role === "super_admin") {
+    choices.push({ id: "system", label: role === "admin" ? "Admin · System" : "Super Admin · System" });
+  }
+  if (choices.length === 1) selected = choices[0].id;
+  const current = mine.find(p => p.id === selected);
+  const mode: Access["mode"] = current ? current.rank === 8 ? "special" : "position"
+    : selected === "system" && choices.some(c => c.id === selected) ? "system"
+    : choices.length ? "choose" : "waiting";
+  const branch = current && mode === "position" ? branchOf(positions, current) : [];
+  const counts = new Map<string, number>();
+  for (const p of positions) counts.set(p.holder, (counts.get(p.holder) ?? 0) + 1);
+  return {
+    choices, selected: mode === "choose" || mode === "waiting" ? "" : selected, mode, current, branch,
+    legacyHolders: branch.filter(p => counts.get(p.holder) === 1).map(p => p.holder),
+    approvals: branch.some(p => p.financialApproval),
+  } satisfies Access;
+}
+
+export function canCreate(parent: Position, rank: number) {
+  if (parent.rank === 1 && rank === 8) return true;
+  return parent.rank < 7 && rank === parent.rank + 1;
+}
+
+export function canPropose(actor: Position, target: Position) {
+  return target.rank === 1 ? actor.rank === 0 : target.parent === actor.id;
+}
+
+export function canDecide(actor: Position, request: Proposal, positions: Position[]) {
+  if (request.approved.includes(actor.id) || request.bypassed.includes(actor.id)) return false;
+  if (request.kind === "appoint" || (request.before?.rank === 1 && request.kind === "change")) return actor.rank === 0;
+  if (actor.id === request.initiatedBy) return false;
+  if (request.kind === "delete") return actor.rank === 0;
+  if (actor.rank === 0) return true;
+  return request.routes.some(route => route.some(id => {
+    if (request.approved.includes(id) || request.bypassed.includes(id)) return false;
+    const reviewer = positions.find(p => p.id === id)!;
+    return id === actor.id || ancestors(positions, reviewer).some(p => p.id === actor.id);
+  }));
+}
+
+export function nextReviewers(request: Proposal) {
+  return [...new Set(request.routes.map(route => route.find(id =>
+    !request.approved.includes(id) && !request.bypassed.includes(id))).filter((id): id is string => !!id))];
+}
+
+export function validTitle(rank: number, title: string) {
+  if (rank === 1) return title === "CEO";
+  if (rank === 2) return /^Chief [\p{L}][\p{L}\p{N} &,'()./-]* Officer$/u.test(title) && title.toLowerCase() !== "chief executive officer";
+  if (rank === 3) return /^Vice President of [\p{L}][\p{L}\p{N} &,'()./-]*$/u.test(title);
+  if (rank === 4) return /^Executive Director(?: of .+)?$/.test(title);
+  if (rank === 5) return /^(?:.+ )?Manager$/.test(title);
+  if (rank === 8) return specialTitles.some(t => title === t);
+  return !/^(?:CEO|Chief .+ Officer|Vice President of .+|Founder|Owner)$/i.test(title);
+}

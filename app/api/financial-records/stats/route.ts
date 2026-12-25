@@ -1,4 +1,4 @@
-import { isAdministrator } from "@/lib/projects";
+import { financialScope } from "@/lib/financialAudit";
 // app/api/financial-records/stats/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 // import dbConnect from '@/lib/mongodb';
@@ -23,7 +23,7 @@ async function getStats(request: NextRequest) {
     }
 
     const user = (request as any).user;
-    const query = { ...(!isAdministrator(user.role) && { submittedBy: user._id }), status: { $ne: "draft" }, ...(dateFilter.$gte || dateFilter.$lte ? { date: dateFilter } : {}) };
+    const query = { ...financialScope(user), status: { $ne: "draft" }, ...(dateFilter.$gte || dateFilter.$lte ? { date: dateFilter } : {}) };
 
     // Aggregate statistics
     const [incomeStats, expenditureStats, categoryBreakdown] = await Promise.all([

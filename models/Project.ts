@@ -9,6 +9,7 @@ const event = new Schema({
 }, { _id: false });
 const schema = new Schema({
   avatar: String,
+  ownerPosition: String, memberPositions: { type: [String], default: undefined },
   name: { type: String, required: true }, description: String, category: String,
   owner: { type: String, required: true }, members: { type: [String], index: true },
   start: String, end: String, objectives: String, milestones: [milestone],

@@ -1,5 +1,6 @@
 // app/api/notifications/unread-count/route.ts
 import { NextRequest, NextResponse } from 'next/server';
+import { notificationScope } from "@/lib/notificationScope";
 import Notification from '@/models/Notification';
 import { withAuth } from '@/lib/api-middleware';
 import { returnError, returnSuccess } from '@/lib/response';
@@ -23,6 +24,7 @@ const getUnreadCount = async (request: NextRequest) => {
     // Get unread count
     const unreadCount = await Notification.countDocuments({
       'recipient.userId': new mongoose.Types.ObjectId(user._id),
+      ...notificationScope(user),
       isRead: false,
       isArchived: false
     });
@@ -32,6 +34,7 @@ const getUnreadCount = async (request: NextRequest) => {
       {
         $match: {
           'recipient.userId': new mongoose.Types.ObjectId(user._id),
+          ...notificationScope(user),
           isRead: false,
           isArchived: false,
           createdAt: { $gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) } // Last 7 days
