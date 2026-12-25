@@ -38,7 +38,7 @@ const descriptions = [
 ] as const;
 
 export default function OrganizationPage() {
-  const { user } = useAuth();
+  const { user, checkAuth } = useAuth();
   const [data, setData] = useState<Data>();
   const [tab, setTab] = useState("Positions");
   const [selected, setSelected] = useState("");
@@ -73,6 +73,9 @@ export default function OrganizationPage() {
         return;
       }
       setEditor(undefined);
+      if (action.action === "approve" || (action.action === "create" && action.details.holder === data.actor.holder)) {
+        await checkAuth();
+      }
       await load();
       if (action.action === "delete" || action.action === "change" || (action.action === "create" && action.rank === 1)) {
         setTab("Requests");
@@ -108,6 +111,9 @@ export default function OrganizationPage() {
         </li>)}
       </ol>
       <p className="border-t pt-4 text-sm text-slate-700">
+        Supervisors can assign themselves the position directly below theirs and switch between the two roles.
+      </p>
+      <p className="text-sm text-slate-700">
         The CEO can also create sign-in-only positions for stakeholders, shareholders, directors and partners.
       </p>
     </section>
@@ -309,10 +315,15 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
       </select></label>}
       <label className={label}>Find a verified account<input type="search" className={field} value={search}
         placeholder="Name or PF number" onChange={e => setSearch(e.target.value)}/></label>
+      {rank > 1 && rank < 8 && <button type="button" className="text-orange-700 font-semibold hover:underline"
+        onClick={() => setHolder(actor.holder)}>Assign to me</button>}
       <select className={field} required aria-label="Position holder" value={holder} onChange={e => setHolder(e.target.value)}>
         <option value="">Choose a person</option>
         {options.map(person => <option key={person._id} value={person._id}>{person.name} {person.pfNumber} {person.email}</option>)}
       </select>
+      {rank > 1 && rank < 8 && holder === actor.holder && <p className="text-slate-600">
+        This position reports to your {actor.title} role. Use Switch access level to work in either position.
+      </p>}
       {rank === 1 && <p className="text-slate-500">A new candidate can register at /auth and verify their email before nomination. Four founder votes are required.</p>}
       <label className={label}>Department<select name="department" className={field} defaultValue={p?.department || actor.department}>
         {Object.keys(departments).map(d => <option key={d}>{d}</option>)}

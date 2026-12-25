@@ -71,6 +71,16 @@ async function update(request: Request) {
         state = { revision: current.revision, positions: current.positions, pending: current.pending };
         audit = applyCommand(state, actor, action);
         state.revision++;
+        const addedPosition = audit.some(event => (event.action === "Created" || event.action === "Changed") &&
+          event.after?.holder === actor.holder && event.before?.holder !== actor.holder);
+        if (addedPosition && user.organization?.choices.length === 1) {
+          // A single position is selected implicitly. Keep it selected when adding a second one.
+          const selection = await User.updateOne(
+            { _id: user._id, sessionVersion: user.sessionVersion, activePosition: user.activePosition || { $in: ["", null] } },
+            { $set: { activePosition: actor.id } }, { session },
+          );
+          if (!selection.matchedCount) throw new PolicyError("Your active position changed. Refresh and try again.");
+        }
       }
 
       const ids = new Set(audit.flatMap(event => [event.before?.holder, event.after?.holder]).filter(Boolean));

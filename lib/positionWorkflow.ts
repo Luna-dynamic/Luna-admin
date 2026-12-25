@@ -28,14 +28,13 @@ function validatePosition(positions: Position[], p: Position) {
   requireRule(validTitle(p.rank, p.title), "Use the title format for this level.");
   requireRule(p.rank === 1 ? !!p.appointment && !p.parent : !p.appointment, "Check the appointment and reporting line.");
   if (p.rank !== 1) {
+    // Reporting lines link positions. A supervisor may also hold their direct report’s position.
     const parent = positions.find(a => a.id === p.parent);
     requireRule(parent && canCreate(parent, p.rank), "Choose a supervisor one level above this position.");
-    requireRule(parent.holder !== p.holder, "A person cannot report directly to themselves.");
   }
   requireRule(!p.financialApproval || p.rank < 7, "Financial approval requires a senior position.");
   requireRule(!positions.some(a => a.id !== p.id && a.parent === p.parent &&
     a.title.toLowerCase() === p.title.toLowerCase() && a.holder === p.holder), "This person already holds that position.");
-  requireRule(!positions.some(a => a.parent === p.id && a.holder === p.holder), "A person cannot supervise themselves.");
 }
 
 function reviewPath(positions: Position[], supervisor: Position, initiator: Position) {
