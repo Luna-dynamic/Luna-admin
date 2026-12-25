@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { departments, type Department } from "./access";
 
 export const ranks = [
   "Founder / Owner", "CEO", "Chief Officer", "Vice President", "Executive Director",
@@ -18,7 +17,7 @@ const details = z.object({
   title: z.string().trim().min(2).max(100),
   holder: account,
   parent: z.union([id, z.literal("")]),
-  department: z.enum(Object.keys(departments) as [Department, ...Department[]]),
+  department: z.string().trim().min(2).max(100),
   duties: text,
   responsibilities: text,
   authority: text,
@@ -50,6 +49,7 @@ export type Proposal = {
   initiatedBy: string;
   reason: string;
   routes: string[][];
+  founderReview?: boolean;
   approved: string[];
   bypassed: string[];
   requestedAt: string;
@@ -111,9 +111,15 @@ export function accessFor(positions: Position[], userId: string, role: string, s
   } satisfies Access;
 }
 
-export function canCreate(parent: Position, rank: number) {
-  if (parent.rank === 1 && rank === 8) return true;
-  return parent.rank < 7 && rank === parent.rank + 1;
+export function canCreate(parent: Pick<Position, "rank">, rank: number) {
+  if (rank === 1) return parent.rank === 0;
+  if (rank === 2 || rank === 8) return parent.rank === 1;
+  return rank >= 3 && rank <= 7 && parent.rank < rank;
+}
+
+export function requiresFounderReview(request: Proposal) {
+  return request.kind !== "change" || request.founderReview ||
+    request.before?.rank === 1 || request.before?.rank === 2 || request.before?.rank === 8;
 }
 
 export function canPropose(actor: Position, target: Position) {

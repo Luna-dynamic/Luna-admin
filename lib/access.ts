@@ -30,7 +30,7 @@ export const rights = {
 
 export type Right = keyof typeof rights;
 export interface Assignment {
-  department: Department;
+  department: string;
   position: string;
   level: typeof levels[number];
   scope: "assigned" | "team";
@@ -64,7 +64,7 @@ export function activeAssignments(user: Account, now = new Date()): Assignment[]
     if (current.rank < 7) inherited.push("assign", "review", "export");
     if (user.organization.approvals) inherited.push("approve");
     return [{
-      ...defaultAssignment(current.department), position: current.title,
+      ...defaultAssignment(), department: current.department, position: current.title,
       positionId: current.id, inherited, scope: "team",
     }];
   }

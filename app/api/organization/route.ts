@@ -3,7 +3,7 @@ import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
 import { canReservePF, companyEmail } from "@/lib/staffNumber";
 import { fullAdmin } from "@/lib/access";
-import { command, branchOf, canDecide, type Organization, type Audit } from "@/lib/organization";
+import { command, branchOf, canCreate, canDecide, type Organization, type Audit } from "@/lib/organization";
 import { organizationStore } from "@/lib/organizationStore";
 import { applyCommand, establish, PolicyError } from "@/lib/positionWorkflow";
 import User, { type IUser } from "@/models/User";
@@ -33,6 +33,9 @@ async function list({ user }: Request) {
     r.routes.flat().includes(actor.id) || canDecide(actor, r, state.positions));
   const holders = new Set(positions.map(p => p.holder));
   for (const r of pending) if (r.after) holders.add(r.after.holder);
+  const directReports = positions.filter(p => p.parent === actor.id);
+  const supervisors = state.positions.filter(p => p.id === actor.parent || directReports.some(t => canCreate(p, t.rank)));
+  for (const p of supervisors) holders.add(p.holder);
   const people = await directory();
   const audit = await history.find({ $or: [
     { position: { $in: [...visible] } }, { request: { $in: pending.map(r => r.id) } },
@@ -44,8 +47,7 @@ async function list({ user }: Request) {
       _id: p._id, name: p.name, pfNumber: p.pfNumber,
       ...(actor.rank === 0 ? { email: p.email } : {}),
     })),
-    supervisors: state.positions.filter(p => positions.some(t => t.parent === actor.id && t.rank === p.rank + 1))
-      .map(p => ({ id: p.id, title: p.title, department: p.department, holder: p.holder })),
+    supervisors: supervisors.map(p => ({ id: p.id, rank: p.rank, title: p.title, department: p.department, holder: p.holder })),
     decisions: pending.filter(r => canDecide(actor, r, state.positions)).map(r => r.id),
   });
 }

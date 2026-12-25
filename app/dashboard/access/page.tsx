@@ -28,7 +28,7 @@ function AssignmentForm({ value, onChange, person, directory, remove }: {
   const elevated = directory.superAdmin && !intern && !outside;
   const allowed = permissions(value, person.role);
   const change = (patch: Partial<Assignment>) => onChange({ ...value, ...patch });
-  const positions: string[] = [...departments[value.department]];
+  const positions: string[] = [...(departments[value.department as Department] ?? [])];
   const custom = !positions.includes(value.position);
   const changeRight = (key: Right, enabled: boolean) => {
     const extras = value.extras.filter(r => r !== key);

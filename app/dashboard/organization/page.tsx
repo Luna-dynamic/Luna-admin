@@ -6,7 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 import { ChevronRight, CircleCheck, FolderTree, Plus, UserRound } from "lucide-react";
 import { departments } from "@/lib/access";
 import {
-  appointmentMethods, canPropose, founderCount, majority, nextReviewers, ranks, specialTitles,
+  appointmentMethods, canCreate, canPropose, founderCount, majority, nextReviewers, ranks, requiresFounderReview, specialTitles,
   type Audit, type Command, type Details, type Position, type Proposal,
 } from "@/lib/organization";
 import { Drawer, dates, field, mainButton, panel, plainButton } from "@/components/projects/ProjectForms";
@@ -19,7 +19,7 @@ type Data = {
   actor: Position;
   people: Person[];
   positions: Position[];
-  supervisors: Pick<Position, "id" | "holder" | "department" | "title">[];
+  supervisors: Pick<Position, "id" | "holder" | "department" | "title" | "rank">[];
   pending: Proposal[];
   decisions: string[];
   audit: Audit[];
@@ -111,7 +111,7 @@ export default function OrganizationPage() {
         </li>)}
       </ol>
       <p className="border-t pt-4 text-sm text-slate-700">
-        Supervisors can assign themselves the position directly below theirs and switch between the two roles.
+        Supervisors can create positions at lower levels and assign them to themselves or another person.
       </p>
       <p className="text-sm text-slate-700">
         The CEO can also create sign-in-only positions for stakeholders, shareholders, directors and partners.
@@ -148,7 +148,8 @@ export default function OrganizationPage() {
   };
   const waiting = pending.some(r => r.target === current.id);
   const ceoChosen = positions.some(p => p.rank === 1) || pending.some(r => r.kind === "appoint");
-  const childrenOf = (id: string) => positions.filter(p => p.parent === id && p.rank > 0);
+  const childrenOf = (id: string) => positions.filter(p => p.parent === id && p.rank > 0).sort((a, b) => a.rank - b.rank);
+  const firstLevel = ranks.findIndex((_, rank) => rank >= 2 && rank < 8 && canCreate(actor, rank));
   const tree = (position: Position): React.ReactNode => {
     const children = childrenOf(position.id);
     const item = <button onClick={() => setSelected(position.id)} aria-pressed={current.id === position.id}
@@ -180,8 +181,11 @@ export default function OrganizationPage() {
       </div>
       <div className="flex flex-wrap gap-2">
         {actor.rank === 1 && <button className={plainButton} onClick={() => setEditor({ rank: 8 })}>Add special position</button>}
-        {actor.rank < 7 && !(actor.rank === 0 && ceoChosen) && <button className={mainButton} onClick={() => setEditor({ rank: actor.rank + 1 })}>
-          <Plus size={18}/>{actor.rank === 0 ? "Nominate CEO" : "Create " + ranks[actor.rank + 1]}
+        {actor.rank === 0 && !ceoChosen && <button className={plainButton} onClick={() => setEditor({ rank: 1 })}>
+          <Plus size={18}/>Nominate CEO
+        </button>}
+        {firstLevel !== -1 && <button className={mainButton} onClick={() => setEditor({ rank: firstLevel })}>
+          <Plus size={18}/>Create position
         </button>}
       </div>
     </header>
@@ -225,7 +229,7 @@ export default function OrganizationPage() {
         <p className="text-sm">{positionName(r.initiatedBy)} · {r.reason}</p>
         {r.kind === "appoint" || (r.kind === "change" && r.before?.rank === 1)
           ? <p>{r.approved.length} of {majority} required founder votes</p>
-          : <p className="text-sm text-orange-800">Awaiting {r.kind === "delete" || r.before?.rank === 2 || r.before?.rank === 8
+          : <p className="text-sm text-orange-800">Awaiting {requiresFounderReview(r)
             ? "founder approval" : nextReviewers(r).map(positionName).join(" and ")}</p>}
         {r.approved.length > 0 && <p className="text-sm text-emerald-800 flex items-center gap-2"><CircleCheck size={16}/>Approved by {r.approved.map(positionName).join(", ")}</p>}
         {r.bypassed.length > 0 && <p className="text-sm">Covered by senior approval · {r.bypassed.map(positionName).join(", ")}</p>}
@@ -280,8 +284,10 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
   data: Data; editor: Editor; busy: boolean; save: (action: Command) => Promise<void>; close: () => void;
   feedback: React.ReactNode;
 }) {
-  const { rank, position: p } = editor;
+  const { position: p } = editor;
   const { actor, supervisors } = data;
+  const [rank, setRank] = useState(editor.rank);
+  const departmentNames = [...new Set([...Object.keys(departments), ...data.positions.map(position => position.department)])];
   const [title, setTitle] = useState(p?.title || (rank === 1 ? "CEO" : ""));
   const [holder, setHolder] = useState(p?.holder || "");
   const [search, setSearch] = useState("");
@@ -302,8 +308,19 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
     void save(action);
   }
 
-  return <Drawer title={(p ? "Change " : rank === 1 ? "Nominate " : "Create ") + ranks[rank]} close={close}>
+  const chooseLevel = !p && rank > 1 && rank < 8;
+  return <Drawer title={chooseLevel ? "Create position" : (p ? "Change " : rank === 1 ? "Nominate " : "Create ") + ranks[rank]} close={close}>
     <form onSubmit={submit} className="space-y-4 text-sm">
+      {chooseLevel && <label className={label}>Position level
+        <select className={field} value={rank} onChange={e => {
+          setRank(Number(e.target.value));
+          setTitle("");
+        }}>
+          {ranks.map((name, level) => level > 1 && level < 8 && canCreate(actor, level) &&
+            <option key={name} value={level}>{name}</option>)}
+        </select>
+        <span className="block text-slate-600 font-normal">Reports directly to {actor.title}</span>
+      </label>}
       <label className={label}>Position title
         {rank === 8 ? <select className={field} required value={title} onChange={e => setTitle(e.target.value)}>
           <option value="">Select position</option>{specialTitles.map(t => <option key={t}>{t}</option>)}
@@ -325,11 +342,16 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
         This position reports to your {actor.title} role. Use Switch access level to work in either position.
       </p>}
       {rank === 1 && <p className="text-slate-500">A new candidate can register at /auth and verify their email before nomination. Four founder votes are required.</p>}
-      <label className={label}>Department<select name="department" className={field} defaultValue={p?.department || actor.department}>
-        {Object.keys(departments).map(d => <option key={d}>{d}</option>)}
-      </select></label>
+      <label className={label}>Department
+        <input name="department" list="departmentNames" required minLength={2} maxLength={100} className={field}
+          defaultValue={p?.department || actor.department} placeholder="Choose or enter a department"/>
+        <datalist id="departmentNames">
+          {departmentNames.map(d => <option key={d} value={d}/>)}
+        </datalist>
+        <span className="block text-slate-600 font-normal">Select an existing department or type a new name.</span>
+      </label>
       {p && rank > 1 && <label className={label}>Reports to<select name="parent" className={field} defaultValue={p.parent}>
-        {supervisors.filter(s => s.id === actor.id || rank === actor.rank + 1).map(s =>
+        {supervisors.filter(s => canCreate(s, rank)).map(s =>
           <option key={s.id} value={s.id}>{s.title} · {s.department} · {data.people.find(a => a._id === s.holder)?.name}</option>)}
       </select></label>}
       <div className="grid sm:grid-cols-2 gap-3">
