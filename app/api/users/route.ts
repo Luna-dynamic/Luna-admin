@@ -1,5 +1,6 @@
 // @/app/api/admin/users/route.ts - Complete User Management with Logging
 import { canManageStaff, fullAdmin } from "@/lib/access";
+import { ensurePF } from "@/lib/staffNumber";
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import User from '@/models/User';
@@ -32,6 +33,7 @@ const createUserSchema = z.object({
   password: z.string().min(6, 'Password must be at least 6 characters'),
   role: z.enum(['normal', 'admin', 'super_admin', 'corporate', 'partner', 'moderator']).default('normal'),
   isActive: z.boolean().default(true),
+  isEmailVerified: z.boolean().default(false),
   phone: z.string().optional(),
   reason: z.string().optional(), // Reason for creating the user
 });
@@ -176,6 +178,9 @@ async function createUserHandler(request: NextRequest) {
     if (!canManageStaff(actor) || (!fullAdmin(actor) && userData.role !== "normal")) {
       return returnError({ message: "HR can create User accounts only", status: 403 });
     }
+    if (userData.isEmailVerified && actor.role !== "super_admin") {
+      return returnError({ message: "Only Super Admin can verify an email during account creation.", status: 403 });
+    }
     if (userData.role === "super_admin" || (actor.role !== "super_admin" && userData.role === "admin")) {
       return returnError({ message: "Create a verified account before granting Super Admin access. Only Super Admin can create Admin accounts.", status: 403 });
     }
@@ -188,44 +193,38 @@ async function createUserHandler(request: NextRequest) {
       });
     }
 
-
-
-    
     // Create user
     const newUser = new User({
       ...userData,
       password,
     });
-
-    
-
-    const code = generateVerificationCode();
     await newUser.save();
-    await VerificationCode.create({
-      code, userId: newUser._id, type: VerificationCodeType.EmailVerification,
-      expiresAt: timeFromNow("d", 1),
-    });
-    const delivered = await sendVerificationEmail(newUser.email, code).then(() => true, () => false);
+    let message = "User created with a verified email. No verification email was sent.";
+    if (userData.isEmailVerified) {
+      // Sign-in also assigns a staff number if allocation is temporarily unavailable.
+      await ensurePF(newUser).catch(() => console.error("Staff number allocation deferred until sign-in."));
+    } else {
+      const code = generateVerificationCode();
+      await VerificationCode.create({
+        code, userId: newUser._id, type: VerificationCodeType.EmailVerification,
+        expiresAt: timeFromNow("d", 1),
+      });
+      const delivered = await sendVerificationEmail(newUser.email, code).then(() => true, () => false);
+      message = delivered ? "User created. Check email for the verification code."
+        : "Account created. Request a new code on the verification page.";
+    }
 
     // Log the creation
-    const performedBy = (request as any).user?.id || (request as any).user?._id;
+    const performedBy = String(actor._id);
     const { ip, userAgent } = getClientInfo(request);
-
-    
     await Logger.logUserCreation(
       newUser._id.toString(),
       performedBy,
-      { ...userData, createdBy: performedBy,  },
+      { ...userData, createdBy: performedBy, reason, ...(userData.isEmailVerified && { verifiedBy: performedBy }) },
       ip,
       userAgent
     );
-
- 
-
-    return returnSuccess({
-      message: delivered ? 'User created. Check email for the verification code.' : 'Account created. Request a new code on the verification page.',
-      status: 201,
-    });
+    return returnSuccess({ message, status: 201 });
   } catch (error: any) {
     // Log failed creation attempt
     try {

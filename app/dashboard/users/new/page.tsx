@@ -40,6 +40,7 @@ interface FormErrors {
 const CreateUserPage: React.FC = () => {
   const router = useRouter();
   const { user } = useAuth();
+  const canVerify = user?.fullAdmin && user.role === "super_admin";
   const [formData, setFormData] = useState<CreateUserFormData>({
     name: "",
     email: "",
@@ -174,6 +175,7 @@ const CreateUserPage: React.FC = () => {
       setFormData((prev) => ({
         ...prev,
         [name]: value,
+        ...(name === "email" && { isEmailVerified: false }),
       }));
     }
 
@@ -198,7 +200,9 @@ const CreateUserPage: React.FC = () => {
 
     try {
         
-      const response = await usersApi.createUser(formData)
+      const response = await usersApi.createUser({
+        ...formData, isEmailVerified: !!canVerify && formData.isEmailVerified,
+      });
        
 
       if (!response.success) {
@@ -359,6 +363,24 @@ const CreateUserPage: React.FC = () => {
                   {errors.email && (
                     <p className="mt-1 text-sm text-red-600">{errors.email}</p>
                   )}
+                  {canVerify && (
+                    <label className="mt-3 flex items-start gap-2 cursor-pointer text-sm text-gray-900">
+                      <input
+                        type="checkbox"
+                        name="isEmailVerified"
+                        checked={formData.isEmailVerified}
+                        onChange={handleInputChange}
+                        disabled={isLoading || !validateEmail(formData.email)}
+                        className="mt-1 h-4 w-4 accent-orange-600"
+                      />
+                      <span>
+                        Mark email as verified
+                        <span className="block text-gray-600">
+                          {formData.isEmailVerified ? "No verification email will be sent." : "The user will receive a verification code by email."}
+                        </span>
+                      </span>
+                    </label>
+                  )}
                 </div>
               </div>
 
@@ -518,26 +540,6 @@ const CreateUserPage: React.FC = () => {
               <div className="space-y-4">
                 <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
                   <div>
-                    <h4 className="font-medium text-gray-900">Email Verified</h4>
-                    <p className="text-sm text-gray-600">The user verifies their email with a code.</p>
-                  </div>
-                  <button
-                    type="button"
-                   
-                    className={`relative inline-flex h-6 w-11 items-center cursor-not-allowed rounded-full transition-colors ${
-                      formData.isEmailVerified ? "bg-green-500" : "bg-gray-300"
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                        formData.isEmailVerified ? "translate-x-6" : "translate-x-1"
-                      }`}
-                    />
-                  </button>
-                </div>
-
-                <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
-                  <div>
                     <h4 className="font-medium text-gray-900">Active Status</h4>
                     <p className="text-sm text-gray-600">Allow sign-in after email verification</p>
                   </div>
@@ -612,7 +614,7 @@ const CreateUserPage: React.FC = () => {
                 ) : (
                   <Save className="w-4 h-4" />
                 )}
-                {isLoading ? "Creating..." : "Create User"}
+                {isLoading ? "Creating..." : formData.isEmailVerified ? "Create verified user" : "Create User"}
               </button>
             </div>
           </form>
