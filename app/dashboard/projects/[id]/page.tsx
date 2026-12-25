@@ -37,7 +37,7 @@ function Details() {
   if (!data) return <div className={panel}>{message || "Loading project..."}</div>;
   const { project: p, people, admin, tasks, documents, userId } = data;
   const members = people.filter(person => p.memberPositions && person.positionId ? p.memberPositions.includes(person.positionId) : p.members.includes(person.id));
-  const name = (id: string) => people.find(person => person.id === id)?.name || "Unavailable";
+  const owner = p.ownerName || "Owner needs reassignment";
   const open = !["Archived", "Completed"].includes(p.status);
   const manage = p.managed && open;
   const change = (values: Partial<Project>) => save("", { ...p, ...values });
@@ -71,7 +71,7 @@ function Details() {
         <Progress value={p.progress}/>
         <dl className="text-sm space-y-3">
           {[
-            ["Owner", name(p.owner)], ["Start", dates(p.start)], ["Target", dates(p.end)], ["Last updated", dates(p.updatedAt)],
+            ["Owner", owner], ["Start", dates(p.start)], ["Target", dates(p.end)], ["Last updated", dates(p.updatedAt)],
             ["Milestones", p.milestones.filter(m => m.done).length + " / " + p.milestones.length],
             ["Tasks completed", tasks.filter(t => t.status === "completed").length + " / " + tasks.length],
             ["Members", p.members.length],

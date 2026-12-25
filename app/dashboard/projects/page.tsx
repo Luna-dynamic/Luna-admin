@@ -16,7 +16,7 @@ export default function ProjectsPage() {
   const [message, setMessage] = useState("");
   useEffect(() => { request("").then(setData).catch(error => setMessage(error.message)); }, []);
   const projects = data?.projects ?? [];
-  const owner = (p: Project) => data?.people.find(person => person.id === p.owner)?.name || "Unavailable";
+  const owner = (p: Project) => p.ownerName || "Owner needs reassignment";
   const cards = [
     { label: "Overdue", value: "Overdue", icon: Clock3 },
     { label: "Total projects", value: "", icon: FolderKanban },

@@ -51,26 +51,36 @@ async function list(request: Request) {
     const people = await directory(user.organization ?
       { _id: { $in: projectPeople(user).map(p => p.holder) }, isActive: true, isEmailVerified: true } : admin ? { isActive: true, isEmailVerified: true } :
       { _id: { $in: projects.map(p => p.owner) } });
+    // Project ownership may predate the current reporting structure. Only resolve names
+    // for already visible projects and keep the assignment picker scoped to active staff.
+    const names = new Map(people.map(person => [person.id, person.name]));
+    const missing = projects.map(p => p.owner).filter(id => !names.has(id) && /^[a-f0-9]{24}$/i.test(id));
+    if (missing.length) {
+      const owners = await User.find({ _id: { $in: missing } }).select("name").lean<IUser[]>();
+      for (const owner of owners) names.set(String(owner._id), owner.name);
+    }
     const counts = await Task.aggregate([
       { $match: { pathwayId: { $in: projects.map(p => String(p._id)) }, status: { $in: ["pending", "in_progress"] } } },
       { $group: { _id: "$pathwayId", openTasks: { $sum: 1 },
         overdueTasks: { $sum: { $cond: [{ $and: [{ $ne: ["$dueDate", null] }, { $lt: ["$dueDate", new Date()] }] }, 1, 0] } } } },
     ]);
     return NextResponse.json({ projects: projects.map(p => ({
-      ...serialize(p, user), ...counts.find(c => c._id === String(p._id)),
+      ...serialize(p, user), ownerName: names.get(p.owner), ...counts.find(c => c._id === String(p._id)),
     })), people: options(people), admin });
   }
   const project = await getProject(user, id);
   if (!project) return fail("Project unavailable.", 404);
   const db = (await connectDB()).connection.db!;
+  const related = [...new Set([project.owner, ...project.members])].filter(id => /^[a-f0-9]{24}$/i.test(id));
   const [people, tasks, documents] = await Promise.all([
-    directory(user.organization ? { _id: { $in: [...new Set([...projectPeople(user).map(p => p.holder), ...project.members])] } } : admin ? { $or: [{ isActive: true, isEmailVerified: true }, { _id: { $in: project.members } }] } : { _id: { $in: project.members } }),
+    directory(user.organization ? { _id: { $in: [...new Set([...projectPeople(user).map(p => p.holder), ...related])] } } : admin ? { $or: [{ isActive: true, isEmailVerified: true }, { _id: { $in: related } }] } : { _id: { $in: related } }),
     Task.find({ pathwayId: id }).select("title description status priority positionId assignedTo.name assignedTo.userId dueDate")
       .sort({ createdAt: -1 }).lean(),
     db.collection("project_documents").find({ project: id }).project({ bytes: 0 }).sort({ date: -1 }).toArray(),
   ]);
   const editable = admin && manageProject(user, project);
-  return NextResponse.json({ project: serialize(project, user), people: options(people, project), selected: user.organization?.selected, tasks, documents, admin: editable, userId: String(user._id) });
+  const ownerName = people.find(person => person.id === project.owner)?.name;
+  return NextResponse.json({ project: { ...serialize(project, user), ownerName }, people: options(people, project), selected: user.organization?.selected, tasks, documents, admin: editable, userId: String(user._id) });
 }
 
 async function save(request: Request) {

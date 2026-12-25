@@ -149,6 +149,7 @@ export function ProjectForm({ people, close, saved, project, admin }: Props & { 
       </div>
       <label className="block">Project owner<select required className={field} disabled={!admin} value={owner} onChange={e => membership(e.target.value, members)}>
         <option value="">Select owner</option>
+        {owner && !people.some(p => key(p) === owner) && <option value={owner} disabled>{project?.ownerName || "Former owner"} · choose a new owner</option>}
         {people.map(person => <option key={key(person)} value={key(person)}>{label(person)}</option>)}
       </select></label>
       {admin && <fieldset className="border rounded-lg p-3 space-y-2">

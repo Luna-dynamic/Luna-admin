@@ -6,6 +6,7 @@ export type Project = {
   avatar?: string;
   budget?: number; budgetCurrency?: string; openTasks?: number; overdueTasks?: number;
   ownerPosition?: string; memberPositions?: string[];
+  ownerName?: string;
   id: string; name: string; description: string; category: string; owner: string; members: string[];
   start: string; end: string; objectives: string; milestones: Milestone[]; status: Status;
   progress: number; updatedAt: string; revision: number; managed: boolean;
