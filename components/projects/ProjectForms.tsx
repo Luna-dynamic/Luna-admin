@@ -84,7 +84,19 @@ export function ProjectForm({ people, close, saved, project, admin }: Props & { 
   const [busy, setBusy] = useState(false);
   const change = (patch: Partial<Project>) => set({ ...value, ...patch });
   const milestones = value.milestones ?? [];
-  const members = value.members ?? [];
+  const key = (p: Member) => p.positionId || p.id;
+  const label = (p: Member) => [p.name, p.title, p.pfNumber].filter(Boolean).join(" · ");
+  const owner = value.ownerPosition || people.find(p => p.id === value.owner)?.positionId || value.owner;
+  const members = value.memberPositions ?? (value.members ?? []).map(id => people.find(p => p.id === id)?.positionId || id);
+  function membership(ownerKey: string, memberKeys: string[]) {
+    const lead = people.find(p => key(p) === ownerKey);
+    const selected = people.filter(p => memberKeys.includes(key(p)) || memberKeys.includes(p.id) && !p.positionId);
+    change({
+      owner: lead?.id || "", ownerPosition: lead?.positionId,
+      members: [...new Set(selected.map(p => p.id))],
+      memberPositions: people.some(p => p.positionId) ? selected.map(p => p.positionId!) : undefined,
+    });
+  }
   async function submit(status: Project["status"]) {
     if (busy || processing) return;
     setBusy(true);
@@ -127,19 +139,27 @@ export function ProjectForm({ people, close, saved, project, admin }: Props & { 
         <label>Start date<input className={field} type="date" value={value.start} onChange={e => change({ start: e.target.value })}/></label>
         <label>Target completion<input className={field} type="date" min={value.start} value={value.end} onChange={e => change({ end: e.target.value })}/></label>
       </div>
-      <label className="block">Project owner<select required className={field} disabled={!admin} value={value.owner} onChange={e => change({ owner: e.target.value })}>
+      <div className="grid grid-cols-2 gap-3">
+        <label>Project budget<input className={field} type="number" min="0" max="1000000000000" step="0.01" value={value.budget ?? ""}
+          onChange={e => change({ budget: Number(e.target.value), budgetCurrency: value.budgetCurrency || "KES" })}/></label>
+        <label>Budget currency<select className={field} value={value.budgetCurrency || "KES"}
+          onChange={e => change({ budgetCurrency: e.target.value })}>
+          {["KES", "USD", "EUR", "GBP", "UGX", "TZS", "ZAR", "KRW"].map(c => <option key={c}>{c}</option>)}
+        </select></label>
+      </div>
+      <label className="block">Project owner<select required className={field} disabled={!admin} value={owner} onChange={e => membership(e.target.value, members)}>
         <option value="">Select owner</option>
-        {people.map(person => <option key={person.id} value={person.id}>{person.name} {person.pfNumber}</option>)}
+        {people.map(person => <option key={key(person)} value={key(person)}>{label(person)}</option>)}
       </select></label>
       {admin && <fieldset className="border rounded-lg p-3 space-y-2">
         <legend className="font-semibold px-1">Assigned members</legend>
         <input className={field} type="search" placeholder="Find staff by name or PF number" value={search} onChange={e => setSearch(e.target.value)}/>
         <div className="max-h-40 overflow-auto space-y-2">
-          {people.filter(p => (p.name + " " + (p.pfNumber || "")).toLowerCase().includes(search.toLowerCase())).map(p =>
-            <label key={p.id} className="flex items-center gap-2">
-              <input type="checkbox" disabled={value.owner === p.id} checked={value.owner === p.id || members.includes(p.id)}
-                onChange={e => change({ members: e.target.checked ? [...members, p.id] : members.filter(m => m !== p.id) })}/>
-              {p.name} {p.pfNumber}
+          {people.filter(p => label(p).toLowerCase().includes(search.toLowerCase())).map(p =>
+            <label key={key(p)} className="flex items-center gap-2">
+              <input type="checkbox" disabled={owner === key(p)} checked={owner === key(p) || members.includes(key(p))}
+                onChange={e => membership(owner || "", e.target.checked ? [...members, key(p)] : members.filter(m => m !== key(p)))}/>
+              {label(p)}
             </label>)}
         </div>
       </fieldset>}
@@ -180,7 +200,7 @@ export function TaskForm({ people, close, saved, project }: Props & { project?: 
       <label className="block">Instructions<textarea required className={field} name="description" rows={5} maxLength={2000}/></label>
       <label className="block">Assign to<select className={field} required name="to">
         <option value="">Choose member</option>
-        {people.map(p => <option key={p.id} value={p.id}>{p.name} {p.pfNumber}</option>)}
+        {people.map(p => <option key={p.positionId || p.id} value={p.positionId || p.id}>{p.name} {p.title} {p.pfNumber}</option>)}
       </select></label>
       <div className="grid grid-cols-2 gap-3">
         <label>Due date<input type="date" name="due" className={field}/></label>

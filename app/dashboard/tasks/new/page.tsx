@@ -112,7 +112,7 @@ export default function CreateTaskPage() {
   // Helper function to strip HTML tags for validation
   const stripHtmlTags = (html: string): string => {
     const temp = document.createElement('div');
-    temp.innerHTML = html;
+    temp.textContent = html.replace(/<[^>]+>/g, " ");
     return temp.textContent || temp.innerText || '';
   };
 

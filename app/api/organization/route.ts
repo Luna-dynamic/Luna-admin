@@ -3,11 +3,15 @@ import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
 import { canReservePF, companyEmail } from "@/lib/staffNumber";
 import { fullAdmin } from "@/lib/access";
-import { command, branchOf, canCreate, canDecide, type Organization, type Audit } from "@/lib/organization";
+import { inTerm, command, branchOf, canCreate, canDecide, type Organization, type Audit } from "@/lib/organization";
 import { organizationStore } from "@/lib/organizationStore";
 import { applyCommand, establish, PolicyError } from "@/lib/positionWorkflow";
 import User, { type IUser } from "@/models/User";
 import Notification from "@/models/Notification";
+import Task from "@/models/Task";
+import Project from "@/models/Project";
+import FinancialRecord from "@/models/FinancialRecord";
+import type { ClientSession } from "mongoose";
 
 type Request = NextRequest & { user: IUser };
 const fail = (message: string, status = 403) => NextResponse.json({ message }, { status });
@@ -15,7 +19,39 @@ const input = z.object({ revision: z.number().int().nonnegative(), action: comma
 const directory = () => User.find({ isActive: true, isEmailVerified: true })
   .select("name pfNumber email").sort({ name: 1 }).lean<IUser[]>();
 
-async function list({ user }: Request) {
+async function reconcileWork(state: Organization, event: Audit, person: IUser | undefined, session: ClientSession) {
+  const positionId = event.position;
+  const open = { positionId, status: { $in: ["pending", "in_progress"] } };
+  const projects = { memberPositions: positionId, status: { $nin: ["Completed", "Archived"] } };
+  if (event.action === "Deleted") {
+    if (await Task.exists(open).session(session) || await Project.exists(projects).session(session) ||
+        await FinancialRecord.exists({ positionId, status: { $in: ["draft", "pending", "approved"] } }).session(session)) {
+      throw new PolicyError("Resolve open tasks, projects and financial records before removing this position.");
+    }
+    return;
+  }
+  if (event.action !== "Changed" || !person || !event.after || !event.before) return;
+  if (event.before.department !== event.after.department || event.before.holder !== event.after.holder) {
+    await Task.updateMany(open, { $set: {
+      assignedTo: { userId: person._id, name: person.name, email: person.email, role: person.role },
+      department: event.after.department,
+    } }, { session });
+  }
+  if (event.before.holder === event.after.holder) return;
+  const byPosition = new Map(state.positions.map(p => [p.id, p.holder]));
+  for (const project of await Project.find(projects).session(session)) {
+    const members = project.memberPositions.map((id: string) => byPosition.get(id));
+    if (members.some((id: string | undefined) => !id)) throw new PolicyError("Review project membership before this handover.");
+    await Project.updateOne({ _id: project._id }, {
+      $set: { members: [...new Set(members)], ...(project.ownerPosition === positionId ? { owner: event.after.holder } : {}) },
+      $inc: { revision: 1 },
+      $push: { activity: { at: new Date(), actor: event.actor, description: "Position handover to " + person.name } },
+    }, { session });
+  }
+  await User.updateOne({ _id: event.before.holder, activePosition: positionId }, { $set: { activePosition: "" } }, { session });
+}
+
+async function list({ user, nextUrl }: Request) {
   const { company, history } = await organizationStore();
   const state = await company.findOne({ _id: "company" });
   if (fullAdmin(user) && (state || !canReservePF(user))) {
@@ -34,15 +70,19 @@ async function list({ user }: Request) {
   const holders = new Set(positions.map(p => p.holder));
   for (const r of pending) if (r.after) holders.add(r.after.holder);
   const directReports = positions.filter(p => p.parent === actor.id);
-  const supervisors = state.positions.filter(p => p.id === actor.parent || directReports.some(t => canCreate(p, t.rank)));
+  const reviewers = new Set(pending.flatMap(r => [r.initiatedBy, ...r.routes.flat(), ...r.approved]));
+  const supervisors = state.positions.filter(p => reviewers.has(p.id) || p.id === actor.parent || directReports.some(t => canCreate(p, t.rank)));
   for (const p of supervisors) holders.add(p.holder);
   const people = await directory();
-  const audit = await history.find({ $or: [
+  const page = Math.max(1, Math.min(10000, Number.parseInt(nextUrl.searchParams.get("page") || "1") || 1));
+  const search = (nextUrl.searchParams.get("search") || "").trim().slice(0, 100);
+  const filter = search ? { subject: { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" } } : {};
+  const audit = await history.find({ ...filter, $or: [
     { position: { $in: [...visible] } }, { request: { $in: pending.map(r => r.id) } },
     { actorId: actor.id }, { recipient: actor.id },
-  ] }).sort({ _id: -1 }).limit(100).toArray();
+  ] }).sort({ _id: -1 }).skip((page - 1) * 50).limit(51).toArray();
   return NextResponse.json({
-    revision: state.revision, actor, positions, pending, audit,
+    revision: state.revision, actor, positions, pending, audit: audit.slice(0, 50), more: audit.length > 50,
     people: people.filter(p => actor.rank < 7 || holders.has(String(p._id))).map(p => ({
       _id: p._id, name: p.name, pfNumber: p.pfNumber,
       ...(actor.rank === 0 ? { email: p.email } : {}),
@@ -69,7 +109,7 @@ async function update(request: Request) {
         ({ state, audit } = establish(action.founders, String(user._id)));
       } else {
         const actor = current?.positions.find(p => p.id === user.organization?.selected && p.holder === String(user._id));
-        if (!current || !actor) throw new PolicyError("Select an active position.");
+        if (!current || !actor || !inTerm(actor)) throw new PolicyError("Select an active position.");
         state = { revision: current.revision, positions: current.positions, pending: current.pending };
         audit = applyCommand(state, actor, action);
         state.revision++;
@@ -88,13 +128,18 @@ async function update(request: Request) {
       const ids = new Set(audit.flatMap(event => [event.before?.holder, event.after?.holder]).filter(Boolean));
       const recipients = audit.filter(event => event.action === "Notification");
       for (const event of recipients) ids.add(state.positions.find(p => p.id === event.recipient)?.holder);
-      const users = await User.find({ _id: { $in: [...ids].filter(Boolean) } }).select("name email isActive isEmailVerified")
+      const users = await User.find({ _id: { $in: [...ids].filter(Boolean) } }).select("name email role isActive isEmailVerified")
         .session(session).lean<IUser[]>();
       const people = new Map(users.map(p => [String(p._id), p]));
       for (const event of audit) {
         if (!event.after || event.action === "Rejected") continue;
         const holder = people.get(event.after.holder);
         if (!holder?.isActive || !holder.isEmailVerified) throw new PolicyError("Choose an active, verified account.");
+      }
+      for (const event of audit) {
+        if (event.action === "Changed" || event.action === "Deleted") {
+          await reconcileWork(state, event, people.get(event.after?.holder || ""), session);
+        }
       }
       if (current) {
         const saved = await company.updateOne({ _id: "company", revision }, { $set: state }, { session });
@@ -121,7 +166,7 @@ async function update(request: Request) {
   } catch (error) {
     if (error instanceof PolicyError) return fail(error.message, 409);
     if ((error as { code?: number }).code === 11000) return fail("The structure changed. Reload and try again.", 409);
-    console.error("Organization update failed", error);
+    console.error("Organization update failed");
     return fail("Unable to save the company structure.", 500);
   }
 }

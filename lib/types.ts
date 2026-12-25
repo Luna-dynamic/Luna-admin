@@ -31,6 +31,8 @@ export interface Pagination {
 }
 
 export interface User {
+  pfNumber?: string;
+  profileComplete?: boolean;
   _id: string;
   name: string;
   email: string;

@@ -1,6 +1,6 @@
 import { Expense, Budget, ExpenseCategory, Income, BalanceSummary } from '@/types/expenditure';
 import API from './api';
-import { FinancialRecord } from '@/types/expenditure';
+import { FinancialRecord, FinancialSummary } from '@/types/expenditure';
 import { financialRecordsApi } from '@/lib/api';
 // Mock data -  API calls
 let expenses: Expense[] = [
@@ -615,10 +615,7 @@ export const deleteReceiptFile = async (expenseId: string): Promise<{ success: b
 
 
 // Utility functions (NEW)
-export const getAvailableBudget = async (): Promise<number> => {
-  const summary = await getFinancialSummary();
-  return summary.availableBudget;
-};
+
 
 
 
@@ -645,6 +642,7 @@ export const uploadFiles = async (files: File[]): Promise<any[]> => {
 
 
 export interface GetRecordsOptions {
+  review?: boolean;
   project?: string;
   type?: 'income' | 'expenditure';
   category?: string;
@@ -655,24 +653,10 @@ export interface GetRecordsOptions {
   status?:string;
 }
 
-export interface FinancialSummary {
-  totalIncome: number;
-  totalExpenditure: number;
-  balance: number;
-  availableBudget: number;
-  incomeCount: number;
-  expenditureCount: number;
-}
 
 
-export interface FinancialSummary {
-  totalIncome: number;
-  totalExpenditure: number;
-  balance: number;
-  availableBudget: number;
-  incomeCount: number;
-  expenditureCount: number;
-}
+
+
 
 /**
  * Fetch financial records with optional filters
@@ -786,10 +770,10 @@ export async function deleteFinancialRecord(id: string): Promise<void> {
  */
 export async function getFinancialSummary(
   startDate?: string,
-  endDate?: string
+  endDate?: string, currency = "KES"
 ): Promise<FinancialSummary> {
   try {
-    const response = await financialRecordsApi.getStats(startDate, endDate);
+    const response = await financialRecordsApi.getStats(startDate, endDate, currency);
 
     if (!response.success || !response.data) {
       throw new Error(response.error || 'Failed to fetch statistics');
@@ -801,9 +785,8 @@ export async function getFinancialSummary(
       totalIncome: summary.totalIncome,
       totalExpenditure: summary.totalExpenditure,
       balance: summary.balance,
-      availableBudget: summary.balance, // Balance is available budget
-      incomeCount: summary.incomeCount,
-      expenditureCount: summary.expenditureCount,
+      currency: summary.currency, pendingExpenditure: summary.pendingExpenditure,
+
     };
   } catch (error) {
     console.error('Error fetching financial summary:', error);
@@ -837,10 +820,10 @@ export async function getCategoryBreakdown(
  */
 export async function updateRecordStatus(
   id: string,
-  status: 'draft' | 'pending' | 'approved' | 'rejected' | 'paid'
+  status: 'draft' | 'pending' | 'approved' | 'rejected' | 'paid', paymentReference?: string
 ): Promise<FinancialRecord> {
   try {
-    const updateData: any = { status };
+    const updateData: any = { status, paymentReference };
 
     const response = await financialRecordsApi.update(id, updateData, true);
 

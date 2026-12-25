@@ -11,7 +11,7 @@ const StatusBadge: React.FC<{ status: Partner['status'] }> = ({ status }) => {
     switch (status) {
       case 'approved': return 'bg-green-100 text-green-800';
       case 'rejected': return 'bg-red-100 text-red-800';
-      case 'suspended': return 'bg-yellow-100 text-yellow-800';
+      case 'reviewing': return 'bg-yellow-100 text-yellow-800';
       default: return 'bg-gray-100 text-gray-800';
     }
   };
@@ -83,6 +83,7 @@ const PartnerTable: React.FC<{
               </td>
               <td className="px-6 py-4 whitespace-nowrap">
                 <StatusBadge status={partner.status} />
+                {partner.followUpDate && <p className="text-xs mt-1">Follow up {partner.followUpDate.slice(0, 10)}</p>}
               </td>
               <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                 {new Date(partner.createdAt).toLocaleDateString()}
@@ -117,7 +118,7 @@ const PartnerFiltersComp: React.FC<{
   const [search, setSearch] = useState(filters.search || '');
 
   const handleSearchSubmit = () => {
-    onFiltersChange({ ...filters, search });
+    onFiltersChange({ ...filters, search, page: 1 });
   };
 
   return (
@@ -129,6 +130,7 @@ const PartnerFiltersComp: React.FC<{
               type="text"
               placeholder="Search partners..."
               value={search}
+              onKeyDown={e => { if (e.key === "Enter") handleSearchSubmit(); }}
               onChange={(e) => setSearch(e.target.value)}
               className="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
@@ -143,14 +145,14 @@ const PartnerFiltersComp: React.FC<{
         
         <select
           value={filters.status || ''}
-          onChange={(e) => onFiltersChange({ ...filters, status: e.target.value || undefined })}
+          onChange={(e) => onFiltersChange({ ...filters, page: 1, status: e.target.value || undefined })}
           className="px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
         >
           <option value="">All Statuses</option>
           <option value="pending">Pending</option>
           <option value="approved">Approved</option>
           <option value="rejected">Rejected</option>
-          <option value="suspended">Suspended</option>
+          <option value="reviewing">Reviewing</option><option value="suspended">Suspended</option>
         </select>
       </div>
     </div>
@@ -176,6 +178,7 @@ const EditPartnerModal: React.FC<{
         phone: partner.phone,
         companyName: partner.companyName,
         status: partner.status,
+        followUpDate: partner.followUpDate?.slice(0, 10) || null,
         notes: partner.notes
       });
     }
@@ -284,7 +287,7 @@ const EditPartnerModal: React.FC<{
               <option value="pending">Pending</option>
               <option value="approved">Approved</option>
               <option value="rejected">Rejected</option>
-              <option value="suspended">Suspended</option>
+              <option value="reviewing">Reviewing</option><option value="suspended">Suspended</option>
             </select>
           </div>
           
@@ -300,6 +303,10 @@ const EditPartnerModal: React.FC<{
             />
           </div>
           
+          <label className="block text-sm">Follow-up date
+            <input type="date" className="border rounded p-2 ml-2" value={formData.followUpDate || ""}
+              onChange={e => setFormData({ ...formData, followUpDate: e.target.value || null })}/>
+          </label>
           <div className="flex gap-3 pt-4">
             <button
               type="button"
@@ -328,7 +335,7 @@ const PartnersManagement: React.FC = () => {
   const [selectedPartner, setSelectedPartner] = useState<Partner | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const {showError,  showSuccess} = usePopup()
-  const { partners, loading, error, updatePartner, deletePartner } = usePartners(filters);
+  const { partners, pages, loading, error, updatePartner, deletePartner } = usePartners(filters);
 
   const handleEdit = (partner: Partner) => {
     setSelectedPartner(partner);
@@ -386,6 +393,11 @@ const PartnersManagement: React.FC = () => {
         />
       </div>
 
+      <div className="flex justify-center gap-4 py-4">
+        <button disabled={!filters.page || filters.page === 1} onClick={() => setFilters({ ...filters, page: (filters.page || 1) - 1 })}>Previous</button>
+        <span>Page {filters.page || 1} of {pages}</span>
+        <button disabled={(filters.page || 1) >= pages} onClick={() => setFilters({ ...filters, page: (filters.page || 1) + 1 })}>Next</button>
+      </div>
       <EditPartnerModal
         partner={selectedPartner}
         isOpen={isEditModalOpen}

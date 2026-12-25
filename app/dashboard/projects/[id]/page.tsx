@@ -5,12 +5,12 @@ import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import ProjectFinance from "@/components/projects/ProjectFinance";
 import { ArrowLeft, Plus, Upload, Download, Pencil } from "lucide-react";
-import { type Project, type ProjectDoc, type ProjectTask, type Activity, type Member, statuses } from "@/lib/projects";
+import { businessDate, type Project, type ProjectDoc, type ProjectTask, type Activity, type Member, statuses } from "@/lib/projects";
 import { Badge, Progress, ProjectAvatar, ProjectForm, TaskForm, request, field, panel, dates, mainButton, plainButton } from "@/components/projects/ProjectForms";
 
 const tabs = ["Overview", "Milestones", "Tasks", "Expenditure", "Members", "Documents", "Activity History"];
 type Detail = { project: Project & { activity: Activity[] }; people: Member[]; tasks: ProjectTask[];
-  documents: ProjectDoc[]; admin: boolean; userId: string };
+  documents: ProjectDoc[]; admin: boolean; userId: string; selected?: string };
 
 export default function ProjectPage() {
   return <Suspense fallback={<p>Opening project...</p>}><Details/></Suspense>;
@@ -36,7 +36,7 @@ function Details() {
   }
   if (!data) return <div className={panel}>{message || "Loading project..."}</div>;
   const { project: p, people, admin, tasks, documents, userId } = data;
-  const members = people.filter(person => p.members.includes(person.id));
+  const members = people.filter(person => p.memberPositions && person.positionId ? p.memberPositions.includes(person.positionId) : p.members.includes(person.id));
   const name = (id: string) => people.find(person => person.id === id)?.name || "Unavailable";
   const open = !["Archived", "Completed"].includes(p.status);
   const manage = p.managed && open;
@@ -88,7 +88,7 @@ function Details() {
       {p.milestones.map(m => <label key={m.id} className="flex gap-3 items-center border-t pt-3">
         <input type="checkbox" checked={m.done} disabled={!manage || busy}
           onChange={e => change({ milestones: p.milestones.map(old => old.id === m.id ? { ...old, done: e.target.checked } : old) })}/>
-        <span className="flex-1">{m.title}</span><span className="text-sm text-slate-500">{dates(m.due)}</span>
+        <span className="flex-1">{m.title}</span><span className="text-sm text-slate-500">{!m.done && m.due && m.due < businessDate() && <strong className="text-red-700">Overdue · </strong>}{dates(m.due)}</span>
       </label>)}
     </section>}
     {tab === "Tasks" && <section className={panel + " space-y-4"}>
@@ -99,9 +99,9 @@ function Details() {
       {tasks.map(t => <div key={t._id} className="flex flex-wrap gap-3 items-center border-t pt-4">
         <div className="flex-1 min-w-48">
           <h3 className="font-semibold">{t.title}</h3><p className="whitespace-pre-wrap text-sm">{t.description}</p>
-          <p className="text-sm text-slate-500 mt-2">{t.assignedTo.name} / {t.priority} / Due {dates(t.dueDate || "")}</p>
+          <p className="text-sm text-slate-500 mt-2">{t.assignedTo.name} / {t.priority} / {t.dueDate && new Date(t.dueDate) < new Date() && ["pending", "in_progress"].includes(t.status) && <strong className="text-red-700">Overdue · </strong>}Due {dates(t.dueDate || "")}</p>
         </div>
-        {manage || (open && t.assignedTo.userId === userId && ["pending", "in_progress"].includes(t.status)) ?
+        {manage || (open && t.assignedTo.userId === userId && (!t.positionId || t.positionId === data.selected) && ["pending", "in_progress"].includes(t.status)) ?
           <select aria-label={"Status of " + t.title} className={field + " !w-auto"} disabled={busy} value={t.status}
             onChange={e => save("/tasks", { task: t._id, project: p.id, status: e.target.value }, "PUT")}>
             {["pending", "in_progress", "completed", "cancelled"].filter(s => manage || s === t.status || ["in_progress", "completed"].includes(s))
@@ -114,15 +114,15 @@ function Details() {
       <div className="flex justify-between items-center"><h2 className="font-semibold">{members.length} members</h2>
         {admin && <button className={plainButton} onClick={() => setDrawer("project")}>Manage members</button>}
       </div>
-      {members.map(m => <div key={m.id} className="flex justify-between gap-2 border-t pt-3">
-        <span>{m.name} <span className="text-sm text-slate-500">{m.pfNumber}</span></span>
-        <span className="font-medium">{m.id === p.owner ? "Owner" : "Member"}</span>
+      {members.map(m => <div key={m.positionId || m.id} className="flex justify-between gap-2 border-t pt-3">
+        <span>{m.name} {m.title} <span className="text-sm text-slate-500">{m.pfNumber}</span></span>
+        <span className="font-medium">{(p.ownerPosition ? m.positionId === p.ownerPosition : m.id === p.owner) ? "Owner" : "Member"}</span>
       </div>)}
     </section>}
     {tab === "Documents" && <section className={panel + " space-y-4"}>
       <div className="flex flex-wrap justify-between gap-2"><h2 className="font-semibold">Documents</h2>
         {open && <label className={plainButton + " cursor-pointer"}><Upload size={16}/>Upload file
-          <input type="file" className="sr-only" disabled={busy} onChange={e => {
+          <input type="file" accept=".pdf,.png,.jpg,.jpeg" className="sr-only" disabled={busy} onChange={e => {
             const file = e.target.files?.[0];
             if (file) { const form = new FormData(); form.set("file", file); void save(documentPath, form); }
             e.target.value = "";

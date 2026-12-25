@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import { crossOrigin } from "@/lib/security";
 import { verifyAuthToken } from "@/lib/auth";
 import User from "@/models/User";
 
 export async function POST(request: NextRequest) {
+  if (crossOrigin(request)) return NextResponse.json({ message: "Origin denied" }, { status: 403 });
   const { user } = await verifyAuthToken(request);
   if (!user) return NextResponse.json({ message: "Please sign in again." }, { status: 401 });
   const body = await request.json().catch(() => null);

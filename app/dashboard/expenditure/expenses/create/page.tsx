@@ -7,29 +7,15 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import ExpenseForm from "@/components/expenditure/ExpenseForm";
 import { FinancialRecord } from "@/types/expenditure";
-import { createFinancialRecord, getFinancialSummary } from "@/lib/expenditure";
-import { uploadMultipleToImgbb, validateFiles } from "@/lib/imgbb-upload";
+import { createFinancialRecord } from "@/lib/expenditure";
+import { prepareAttachments, validateFiles } from "@/lib/attachments";
 
 export default function CreateExpensePage() {
   const router = useRouter();
   const { user } = useAuth();
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [availableBudget, setAvailableBudget] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState<string>("");
-
-  useEffect(() => {
-    loadBudget();
-  }, []);
-
-  const loadBudget = async () => {
-    try {
-      const summary = await getFinancialSummary();
-      setAvailableBudget(summary.availableBudget);
-    } catch (error) {
-      console.error("Failed to load budget:", error);
-    }
-  };
 
   const handleSubmit = async (data: Partial<FinancialRecord>, files: File[]) => {
     setIsSubmitting(true);
@@ -44,9 +30,9 @@ export default function CreateExpensePage() {
           throw new Error(validation.errors.join('\n'));
         }
 
-        // Upload files to ImgBB
+        // Upload files to private storage
         setUploadProgress(`Uploading ${files.length} file(s)...`);
-        const uploadedAttachments = await uploadMultipleToImgbb(files);
+        const uploadedAttachments = await prepareAttachments(files);
 
         // Add attachments to data
         data.attachments = uploadedAttachments;
@@ -112,7 +98,6 @@ export default function CreateExpensePage() {
           onSubmit={handleSubmit}
           onCancel={handleCancel}
           isSubmitting={isSubmitting}
-          availableBudget={user?.fullAdmin ? availableBudget : undefined}
         />
       </div>
     </div>

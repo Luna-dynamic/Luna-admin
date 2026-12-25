@@ -40,7 +40,7 @@ async function read(request: Request) {
     const record = await FinancialRecord.findOne({ ...query, generatorId: key }).select("+document");
     if (!record) return fail("Document unavailable.", 404);
     return NextResponse.json({ document: { ...record.document, status: record.status,
-      locked: String(record.submittedBy) !== String(user._id) || (user.organization && record.positionId !== user.organization.selected) || !["draft", "rejected"].includes(record.status) } });
+      locked: String(record.submittedBy?._id) !== String(user._id) || (user.organization && record.positionId !== user.organization.selected) || !["draft", "rejected"].includes(record.status) } });
   }
   const rows = await FinancialRecord.find(query).select("title date amount status generatorId currency documentNumber submittedBy positionId creatorName createdAt reviewerName reviewedAt dateApproved approvedBy project")
     .sort({ updatedAt: -1 }).populate("submittedBy", "name pfNumber").populate("approvedBy", "name pfNumber").lean();
@@ -88,7 +88,7 @@ async function save(request: Request) {
   const project = body.project || current?.project;
   if (current && body.project && body.project !== current.project) return fail("This document belongs to a different project.", 403);
   if (project && !await financialProject(user, project, true)) return fail("Choose an open project you can access.", 403);
-  if (current && ((user.organization && current.positionId !== user.organization.selected) || String(current.submittedBy) !== String(user._id) || current.category !== (invoice ? "Invoice" : "Expense claim") ||
+  if (current && ((user.organization && current.positionId !== user.organization.selected) || String(current.submittedBy?._id) !== String(user._id) || current.category !== (invoice ? "Invoice" : "Expense claim") ||
       !["draft", "rejected"].includes(current.status))) return fail("This document is locked.", 403);
   const status = doc.status === "pending" && (invoice || doc.sigs.claimant) ? "pending" : "draft";
   const documentNumber = current?.documentNumber || await allocateNumber(kind, String(user._id) + ":" + doc.id, doc.date, String(user._id));

@@ -405,7 +405,7 @@ const TaskDetailPage = () => {
               <div className="prose prose-sm max-w-none mb-6">
                 <div 
                   className="text-gray-700 leading-relaxed rich-text-content"
-                  dangerouslySetInnerHTML={{ __html: task.description }}
+                  children={task.description.replace(/<[^>]+>/g, " ")}
                   style={{
                     wordWrap: 'break-word',
                     overflowWrap: 'break-word'

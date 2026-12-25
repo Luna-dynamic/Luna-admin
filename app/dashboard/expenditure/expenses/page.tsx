@@ -7,12 +7,11 @@ import { FinancialRecord } from "@/types/expenditure";
 import ExpenseTable from "@/components/expenditure/ExpenseTable";
 import ExpenseFilterPanel from "@/components/expenditure/ExpenseFilterPanel";
 import ExportDropdown from "@/components/expenditure/ExportDropdown";
-import { getFinancialRecords, getFinancialSummary, deleteFinancialRecord } from "@/lib/expenditure";
+import { getFinancialRecords, deleteFinancialRecord } from "@/lib/expenditure";
 
 export default function ExpensesPage() {
   const [records, setRecords] = useState<FinancialRecord[]>([]);
   const [filteredRecords, setFilteredRecords] = useState<FinancialRecord[]>([]);
-  const [availableBudget, setAvailableBudget] = useState<number>(0);
   const [filters, setFilters] = useState<any>({});
   const [isLoading, setIsLoading] = useState(true);
   const [showFilters, setShowFilters] = useState(false);
@@ -31,13 +30,7 @@ export default function ExpensesPage() {
       setIsLoading(true);
       setError(null);
       
-      const [recordsData, summaryData] = await Promise.all([
-        getFinancialRecords({ type: 'expenditure' }),
-        getFinancialSummary()
-      ]);
-      
-      setRecords(recordsData);
-      setAvailableBudget(summaryData.availableBudget);
+      setRecords(await getFinancialRecords({ type: "expenditure" }));
     } catch (error) {
       console.error("Failed to load data:", error);
       setError("Failed to load expenses. Please try again.");
@@ -79,9 +72,7 @@ export default function ExpensesPage() {
       // Update local state
       setRecords(prev => prev.filter(record => record._id !== id));
       
-      // Reload summary to update available budget
-      const summaryData = await getFinancialSummary();
-      setAvailableBudget(summaryData.availableBudget);
+
       
       // Show success message (optional - you could add a toast notification here)
       alert("Expense deleted successfully");
@@ -140,9 +131,7 @@ export default function ExpensesPage() {
         <div>
           <h1 className="text-3xl font-bold text-gray-900">Expenses Management</h1>
           <p className="text-gray-600 mt-1">Track and manage all expenses</p>
-          <p className="text-sm text-green-600 mt-1">
-            Available Budget: ${availableBudget.toLocaleString()}
-          </p>
+
         </div>
         <div className="flex gap-2">
           <ExportDropdown

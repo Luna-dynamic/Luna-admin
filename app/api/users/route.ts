@@ -12,14 +12,14 @@ import { Logger } from '@/lib/logger';
 import { User as UserType } from '@/lib/types';
 import VerificationCode, { VerificationCodeType } from '@/models/VerificationCode';
 import { timeFromNow } from '@/utils/date';
-import { generateVerificationCode } from "@/lib/utils";
+import { codeHash, generateVerificationCode, newPassword } from "@/lib/security";
 import { sendVerificationEmail } from '@/lib/email';
 
 // Validation schemas
 const getUsersSchema = z.object({
   page: z.string().transform(val => parseInt(val, 10)).refine(val => val > 0).default('1'),
   limit: z.string().transform(val => parseInt(val, 10)).refine(val => val > 0 && val <= 100).default('10'),
-  search: z.string().optional(),
+  search: z.string().trim().max(100).optional(),
   role: z.enum(['normal', 'admin', 'super_admin', 'corporate', 'partner', 'moderator', 'all']).default('all'),
   sortBy: z.enum(['name', 'email', 'createdAt', 'lastLogin']).default('createdAt'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
@@ -30,7 +30,7 @@ const getUsersSchema = z.object({
 const createUserSchema = z.object({
   name: z.string().min(1, 'Name is required').max(100),
   email: z.string().email('Invalid email format'),
-  password: z.string().min(6, 'Password must be at least 6 characters'),
+  password: newPassword,
   role: z.enum(['normal', 'admin', 'super_admin', 'corporate', 'partner', 'moderator']).default('normal'),
   isActive: z.boolean().default(true),
   isEmailVerified: z.boolean().default(false),
@@ -40,7 +40,7 @@ const createUserSchema = z.object({
 
 const bulkActionSchema = z.object({
   action: z.enum(['activate', 'deactivate', 'delete']),
-  userIds: z.array(z.string()).min(1, 'At least one user ID is required'),
+  userIds: z.array(z.string().regex(/^[a-f0-9]{24}$/i)).max(100).min(1, 'At least one user ID is required'),
   reason: z.string().optional(),
 });
 
@@ -79,9 +79,11 @@ async function getUsersHandler(request: NextRequest) {
 
     // Search filter
     if (search) {
+      const literal = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       filter.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } }
+        { name: { $regex: literal, $options: 'i' } },
+        { pfNumber: { $regex: literal, $options: "i" } },
+        { email: { $regex: literal, $options: 'i' } }
       ];
     }
 
@@ -115,7 +117,7 @@ async function getUsersHandler(request: NextRequest) {
 
     // Get users with pagination and filters
     const users = await User.find(filter)
-      .select('-password') // Exclude password field
+      .select("name email role isActive isEmailVerified avatar lastLogin createdAt pfNumber profileComplete phone") // Exclude password field
       .skip(skip)
       .limit(limit)
       .sort(sort)
@@ -206,7 +208,7 @@ async function createUserHandler(request: NextRequest) {
     } else {
       const code = generateVerificationCode();
       await VerificationCode.create({
-        code, userId: newUser._id, type: VerificationCodeType.EmailVerification,
+        code: codeHash(String(newUser._id), code), userId: newUser._id, type: VerificationCodeType.EmailVerification,
         expiresAt: timeFromNow("d", 1),
       });
       const delivered = await sendVerificationEmail(newUser.email, code).then(() => true, () => false);

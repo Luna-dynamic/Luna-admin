@@ -33,7 +33,7 @@ export const exportToCSV = (
 
   const escapeCSVValue = (value: string | number | undefined | null): string => {
     if (value === null || value === undefined) return '';
-    const stringValue = value.toString();
+    const stringValue = value.toString().replace(/^([\s]*[=+@-])/, "'$1");
     // Escape quotes by doubling them and wrap in quotes if contains comma, quote, or newline
     if (stringValue.includes('"') || stringValue.includes(',') || stringValue.includes('\n')) {
       return `"${stringValue.replace(/"/g, '""')}"`;
@@ -84,10 +84,10 @@ export const exportToCSV = (
   // Add summary information as comments if available
   if (summary) {
     csvContent += `# Financial Summary\n`;
-    csvContent += `# Total Income: ${summary.totalIncome}\n`;
+    csvContent += `# Approved and paid income (${summary.currency}): ${summary.totalIncome}\n`;
     csvContent += `# Total Expenses: ${summary.totalExpenditure}\n`;
     csvContent += `# Net Balance: ${summary.balance}\n`;
-    csvContent += `# Available Budget: ${summary.availableBudget}\n`;
+    csvContent += `# Pending expenses: ${summary.pendingExpenditure}\n`;
     csvContent += `# Generated: ${format(new Date(), 'yyyy-MM-dd HH:mm:ss')}\n`;
     csvContent += `# Active Tab: ${activeTab || 'All'}\n`;
     csvContent += `# Total Records: ${records.length}\n\n`;
@@ -154,7 +154,7 @@ export const exportToPDF = async (
     // Helper function to format currency
     const formatCurrency = (amount: number | undefined | null): string => {
       if (amount === null || amount === undefined) return '$0';
-      return `$${amount.toLocaleString()}`;
+      return `${summary?.currency || ""} ${amount.toLocaleString()}`;
     };
 
     // Helper function to extract user name from object or string
@@ -192,7 +192,7 @@ export const exportToPDF = async (
         ['Total Income', formatCurrency(summary.totalIncome), greenColor],
         ['Total Expenses', formatCurrency(summary.totalExpenditure), redColor],
         ['Net Balance', formatCurrency(summary.balance), summary.balance >= 0 ? greenColor : redColor],
-        ['Available Budget', formatCurrency(summary.availableBudget), primaryColor]
+        ['Pending expenses', formatCurrency(summary.pendingExpenditure), primaryColor]
       ];
       
       summaryData.forEach((item, index) => {
@@ -283,7 +283,7 @@ export const exportToPDF = async (
         formatDateForPDF(record.date),
         record.type ? record.type.charAt(0).toUpperCase() + record.type.slice(1) : 'N/A',
         truncateText(record.title, 18),
-        formatCurrency(record.amount),
+        record.currency + " " + record.amount.toLocaleString(),
         truncateText(record.category, 10),
         record.status ? record.status.charAt(0).toUpperCase() + record.status.slice(1) : 'N/A',
         truncateText(getUserName(record.submittedBy), 12)

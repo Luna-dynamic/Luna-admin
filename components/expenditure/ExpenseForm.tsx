@@ -105,9 +105,10 @@ export default function ExpenseForm({
     }));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     
+    const saveDraft = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "draft";
     // Check if it's an expense that exceeds available budget
     if (type === 'expenditure' && availableBudget !== undefined && formData.amount > availableBudget) {
       setShowBudgetWarning(true);
@@ -118,6 +119,7 @@ export default function ExpenseForm({
       ...formData,
       date: new Date(formData.date).toISOString(),
       type: type,
+      status: saveDraft ? "draft" : "pending",
     }, files);
   };
 
@@ -198,12 +200,17 @@ export default function ExpenseForm({
           </div>
 
           <div>
+            <label className="block text-sm font-medium mb-2">Currency
+              <select name="currency" value={formData.currency} onChange={handleChange} className="ml-3 border rounded-lg p-2">
+                {Array.from(new Set([formData.currency, "KES", "USD", "EUR", "GBP", "UGX", "TZS", "ZAR", "KRW"])).map(code => <option key={code}>{code}</option>)}
+              </select>
+            </label>
             <label htmlFor="amount" className="block text-sm font-medium text-gray-700 mb-2">
               Amount *
             </label>
             <div className="relative">
               <span className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400">
-                KES
+                {formData.currency}
               </span>
               <input
                 type="number"
@@ -212,7 +219,7 @@ export default function ExpenseForm({
                 value={formData.amount}
                 onChange={handleChange}
                 required
-                min="0"
+                min="0.01"
                 step="0.01"
                 className="w-full pl-14 pr-4 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-transparent"
                 placeholder="0.00"
@@ -287,6 +294,8 @@ export default function ExpenseForm({
           >
             Cancel
           </button>
+          {record?.status !== "pending" && <button type="submit" value="draft" disabled={isSubmitting}
+            className="px-4 py-2 border rounded-lg text-slate-700">Save draft</button>}
           <button
             type="submit"
             disabled={isSubmitting}
@@ -296,7 +305,7 @@ export default function ExpenseForm({
                 : 'from-orange-400 to-orange-500 hover:from-orange-500 hover:to-orange-600'
             } text-white rounded-lg transition-all disabled:opacity-50`}
           >
-            {isSubmitting ? 'Saving...' : (record ? 'Update' : 'Create')} {type}
+            {isSubmitting ? "Saving..." : record?.status === "pending" ? "Update" : "Submit for review"}
           </button>
         </div>
       </form>

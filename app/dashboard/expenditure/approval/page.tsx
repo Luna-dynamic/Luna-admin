@@ -8,6 +8,8 @@ import { FinancialRecord } from "@/types/expenditure";
 import { getFinancialRecords, updateRecordStatus } from "@/lib/expenditure";
 
 export default function ApprovalPage() {
+  const [payments, setPayments] = useState<FinancialRecord[]>([]);
+  const [message, setMessage] = useState("");
   const [pendingRecords, setPendingRecords] = useState<FinancialRecord[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isLoading, setIsLoading] = useState(true);
@@ -20,11 +22,16 @@ export default function ApprovalPage() {
   const loadPendingRecords = async () => {
     try {
       setIsLoading(true);
-      const records = await getFinancialRecords({status:"pending"});
+      const [records, approved] = await Promise.all([
+        getFinancialRecords({ status: "pending", review: true }),
+        getFinancialRecords({ status: "approved", review: true }),
+      ]);
+      setPayments(approved);
+      setSelectedIds(new Set());
 
       setPendingRecords(records);
     } catch (error) {
-      console.error("Failed to load pending records:", error);
+      setMessage("Unable to load the review queue. Refresh to retry.");
     } finally {
       setIsLoading(false);
     }
@@ -63,51 +70,18 @@ export default function ApprovalPage() {
     setSelectedIds(newSelected);
   };
 
-  const handleApproveSelected = async () => {
-    if (selectedIds.size === 0) return;
+  async function decide(status: "approved" | "rejected", ids: string[]) {
+    if (!ids.length || !confirm((status === "approved" ? "Approve " : "Reject ") + ids.length + " record(s)?")) return;
+    setIsUpdating(true);
+    const results = await Promise.allSettled(ids.map(id => updateRecordStatus(id, status)));
+    const failed = results.filter(r => r.status === "rejected").length;
+    setMessage((ids.length - failed) + " updated. " + failed + " failed.");
+    await loadPendingRecords();
+    setIsUpdating(false);
+  }
 
-    if (!confirm(`Approve ${selectedIds.size} selected record(s)?`)) return;
-
-    try {
-      setIsUpdating(true);
-
-      // Approve each selected record
-      await Promise.all(
-        Array.from(selectedIds).map(id => updateRecordStatus(id, 'approved'))
-      );
-
-      setSelectedIds(new Set());
-      await loadPendingRecords();
-    } catch (error) {
-      console.error("Failed to approve records:", error);
-      alert("Failed to approve records. Please try again.");
-    } finally {
-      setIsUpdating(false);
-    }
-  };
-
-  const handleRejectSelected = async () => {
-    if (selectedIds.size === 0) return;
-
-    if (!confirm(`Reject ${selectedIds.size} selected record(s)?`)) return;
-
-    try {
-      setIsUpdating(true);
-
-      // Reject each selected record
-      await Promise.all(
-        Array.from(selectedIds).map(id => updateRecordStatus(id, 'rejected'))
-      );
-
-      setSelectedIds(new Set());
-      await loadPendingRecords();
-    } catch (error) {
-      console.error("Failed to reject records:", error);
-      alert("Failed to reject records. Please try again.");
-    } finally {
-      setIsUpdating(false);
-    }
-  };
+  const handleApproveSelected = () => decide("approved", Array.from(selectedIds));
+  const handleRejectSelected = () => decide("rejected", Array.from(selectedIds));
 
   const handleApproveOne = async (id: string) => {
     if (!confirm('Approve this record?')) return;
@@ -166,7 +140,29 @@ export default function ApprovalPage() {
         </div>
       </div>
 
-      {/* Pending Records */}
+      {message && <p role="status" className="mb-4 bg-orange-50 p-3 rounded-lg">{message}</p>}
+      {payments.length > 0 && <section className="mb-6 p-5 rounded-xl border bg-white space-y-4">
+        <h2 className="font-semibold text-xl">Approved and awaiting payment</h2>
+        {payments.map(record => <form className="flex flex-wrap items-center gap-3 border-t pt-3" key={record._id} onSubmit={async e => {
+          e.preventDefault();
+          const reference = String(new FormData(e.currentTarget).get("reference")).trim();
+          if (!reference || !confirm("Record this payment as completed?")) return;
+          setIsUpdating(true);
+          try {
+            await updateRecordStatus(record._id, "paid", reference);
+            setMessage("Payment recorded.");
+            await loadPendingRecords();
+          } catch (error) { setMessage((error as Error).message); }
+          finally { setIsUpdating(false); }
+        }}>
+          <div className="flex-1 min-w-52">
+            <Link className="font-semibold text-orange-700" href={"/dashboard/expenditure/" + (record.type === "income" ? "income" : "expenses") + "/" + record._id}>{record.title}</Link>
+            <p>{formatCurrency(record.amount, record.currency)}</p><RecordAudit record={record}/>
+          </div>
+          <input name="reference" className="border rounded-lg p-2" required maxLength={120} placeholder="Payment reference" aria-label="Payment reference"/>
+          <button disabled={isUpdating} className="rounded-lg bg-green-700 text-white p-2">Record payment</button>
+        </form>)}
+      </section>}
       <div className="bg-white rounded-lg shadow-sm border border-gray-200">
         <div className="p-6 border-b border-gray-200">
           <h2 className="text-xl font-semibold text-gray-900">Pending Approval</h2>

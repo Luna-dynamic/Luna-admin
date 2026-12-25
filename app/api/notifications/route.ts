@@ -23,8 +23,8 @@ const getNotifications = async (request: NextRequest) => {
     }
 
     const { searchParams } = new URL(request.url);
-    const page = parseInt(searchParams.get('page') || '1');
-    const limit = Math.min(parseInt(searchParams.get('limit') || '20'), 50); // Max 50 per request
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1") || 1);
+    const limit = Math.max(1, Math.min(parseInt(searchParams.get('limit') || '20') || 20, 50)); // Max 50 per request
     const includeRead = searchParams.get('includeRead') === 'true';
     const includeArchived = searchParams.get('includeArchived') === 'true';
     const type = searchParams.get('type') as any;
@@ -43,7 +43,7 @@ const getNotifications = async (request: NextRequest) => {
       filters.isArchived = false;
     }
 
-    if (type && ['task_assigned', 'task_completed', 'task_status_changed', 'task_comment', 'task_overdue', 'task_due_soon'].includes(type)) {
+    if (type && ['task_assigned', 'task_completed', 'task_status_changed', 'task_comment', 'task_overdue', 'task_due_soon', 'role_changed'].includes(type)) {
       filters.type = type;
     }
 
@@ -128,7 +128,7 @@ const updateNotifications = async (request: NextRequest) => {
       });
     }
 
-    if (!notificationIds || !Array.isArray(notificationIds) || notificationIds.length === 0) {
+    if (!notificationIds || !Array.isArray(notificationIds) || notificationIds.length > 100 || notificationIds.length === 0) {
       return returnError({
         message: "notificationIds array is required",
         status: BAD_REQUEST

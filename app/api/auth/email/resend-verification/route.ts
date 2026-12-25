@@ -6,7 +6,7 @@ import VerificationCode, { VerificationCodeType } from '@/models/VerificationCod
 import { returnSuccess, returnError } from '@/lib/response';
 import { connectDB } from '@/lib/db';
 import { sendVerificationEmail } from '@/lib/email';
-import { generateVerificationCode } from '@/lib/utils';
+import { codeHash, generateVerificationCode, limitAuth } from "@/lib/security";
 
 const resendSchema = z.object({
   email: z.string().email(),
@@ -19,20 +19,12 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { email } = resendSchema.parse(body);
 
+    const blocked = await limitAuth(request, "resend", email, 3);
+    if (blocked) return blocked;
     // Find user
     const user = await User.findOne({ email: email.toLowerCase() });
-    if (!user) {
-      return returnError({
-        message: 'User not found',
-        status: 404,
-      });
-    }
-
-    if (user.isEmailVerified) {
-      return returnError({
-        message: 'Email is already verified',
-        status: 400,
-      });
+    if (!user || user.isEmailVerified || !user.isActive) {
+      return returnSuccess({ message: "If the account needs verification, check your email for a code." });
     }
 
     // Delete existing verification codes
@@ -46,7 +38,7 @@ export async function POST(request: NextRequest) {
     const verificationCode = new VerificationCode({
       userId: user._id,
       type: VerificationCodeType.EmailVerification,
-      code,
+      code: codeHash(String(user._id), code),
       expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000), // 24 hours
     });
 
@@ -56,7 +48,7 @@ export async function POST(request: NextRequest) {
     await sendVerificationEmail(email, code);
 
     return returnSuccess({
-      message: 'Verification code sent successfully',
+      message: "If the account needs verification, check your email for a code.",
     });
   } catch (error: any) {
     if (error.name === 'ZodError') {

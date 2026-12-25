@@ -118,7 +118,7 @@ export default function IncomeDetailPage() {
           <h1 className="text-3xl font-bold text-gray-900">{record.title}</h1>
           <p className="text-gray-600 mt-1">{record.description}</p>
         </div>
-        {!user?.access && user?.role === "super_admin" && <Link
+        {["draft", "rejected"].includes(record.status) && record.submittedBy?._id === user?.id && (!user?.access || record.positionId === user.access.selected) && <Link
           href={`/dashboard/expenditure/income/${record._id}/edit`}
           className="flex items-center gap-2 px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition-colors"
         >
@@ -144,7 +144,7 @@ export default function IncomeDetailPage() {
                   <span className="text-sm">Amount</span>
                 </div>
                 <p className="text-2xl font-bold text-green-600">
-                  {formatCurrency(record.amount, "KES")}
+                  {formatCurrency(record.amount, record.currency)}
                 </p>
               </div>
 
@@ -288,7 +288,7 @@ export default function IncomeDetailPage() {
 
             {/* Status Actions */}
             <div className="space-y-3">
-              {user?.navigation?.approvals && record.status === 'pending' && (
+              {user?.navigation?.approvals && record.submittedBy?._id !== user.id && record.status === 'pending' && (
                 <>
                   <button
                     onClick={() => handleStatusUpdate('approved')}
@@ -307,25 +307,8 @@ export default function IncomeDetailPage() {
                 </>
               )}
 
-              {!user?.access && user?.role === 'super_admin' && record.status === 'approved' && (
-                <button
-                  onClick={() => handleStatusUpdate('paid')}
-                  disabled={isUpdating}
-                  className="w-full py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg transition-colors disabled:opacity-50"
-                >
-                  Mark as Recorded
-                </button>
-              )}
-
-              {(record.status === 'rejected' || record.status === 'paid') && (
-                <button
-                  onClick={() => handleStatusUpdate('pending')}
-                  disabled={isUpdating}
-                  className="w-full py-2 bg-yellow-600 hover:bg-yellow-500 text-white rounded-lg transition-colors disabled:opacity-50"
-                >
-                  Return to Pending
-                </button>
-              )}
+              {user?.navigation?.payments && record.status === "approved" &&
+                <Link className="text-orange-700 font-semibold" href="/dashboard/expenditure/approval">Open payment queue</Link>}
             </div>
           </div>
 

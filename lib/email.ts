@@ -43,10 +43,18 @@ const truncateText = (text: string, maxLength: number = 300): string => {
   return truncated + '...';
 };
 
+export async function sendLoginCode(email: string, code: string) {
+  const { error } = await resend.emails.send({
+    from: process.env.FROM_EMAIL || 'no-reply@lunadynamic.com',
+    to: email, subject: "Luna Admin sign-in code",
+    text: "Your sign-in code is " + code + ". It expires in 10 minutes. Keep it private.",
+  });
+  if (error) throw error;
+}
+
 export async function sendVerificationEmail(email: string, code: string) {
-  console.log(code)
   try {
-    await resend.emails.send({
+    const { error } = await resend.emails.send({
       from: process.env.FROM_EMAIL || 'no-reply@lunadynamic.com',
       to: email,
       subject: 'Verify Your Email Address',
@@ -62,8 +70,8 @@ export async function sendVerificationEmail(email: string, code: string) {
         </div>
       `,
     });
-  } catch (error) {
-    console.error('Failed to send verification email:', error);
+    if (error) throw error;
+  } catch {
     throw new Error('Failed to send verification email');
   }
 }
@@ -87,7 +95,6 @@ export async function sendPasswordResetEmail(email: string, code: string) {
       `,
     });
   } catch (error) {
-    console.error('Failed to send password reset email:', error);
     throw new Error('Failed to send password reset email');
   }
 }
@@ -99,10 +106,6 @@ export async function sendConfirmationStartupEmail({email, token, name}:{email:s
     to: [email],
     subject: "Confirm your Email",
     react: EmailVerificationTemplate({  confirmationUrl, username: name, }),
-    headers: {
-      'List-Unsubscribe': `<${confirmationUrl}>`,
-      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click'
-    }
   });
 
   if (error) throw error;
@@ -128,9 +131,6 @@ export async function NOtifyAdminuser({
   const truncatedDescription = truncateText(plainDescription, 250);
   
   // Log for debugging
-  console.log('Original description:', description);
-  console.log('Plain description:', plainDescription);
-  console.log('Truncated description:', truncatedDescription);
 
   try {
     const { data, error } = await resend.emails.send({
@@ -149,13 +149,11 @@ export async function NOtifyAdminuser({
     });
 
     if (error) {
-      console.error('Email sending error:', error);
       throw error;
     }
 
     return data;
   } catch (error) {
-    console.error('Failed to send task notification email:', error);
     throw error;
   }
 }
@@ -190,9 +188,7 @@ export async function notifyMultipleUsers(notifications: Array<{
       });
       
       successful++;
-      console.log(`Email sent successfully to ${notification.email}`);
     } catch (error) {
-      console.error(`Failed to send email to ${notification.email}:`, error);
       failed++;
     }
     

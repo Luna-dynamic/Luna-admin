@@ -241,7 +241,7 @@ const {showError, showSuccess} = usePopup()
                 <option value="pending">Pending</option>
                 <option value="approved">Approved</option>
                 <option value="rejected">Rejected</option>
-                <option value="suspended">Suspended</option>
+                <option value="reviewing">Reviewing</option><option value="suspended">Suspended</option>
               </select>
             ) : (
               <span className={`px-2 py-1 rounded-full text-xs font-medium ${getStatusColor(partner.status)}`}>

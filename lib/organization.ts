@@ -26,6 +26,8 @@ const details = z.object({
   payment: text,
   appointment: z.enum(appointmentMethods).optional(),
   financialApproval: z.boolean(),
+  paymentOfficer: z.boolean().optional(),
+  externalRelations: z.boolean().optional(),
 }).strict().refine(p => !p.ends || p.ends >= p.starts, "End date must follow the start date.");
 
 export const command = z.discriminatedUnion("action", [
@@ -46,6 +48,7 @@ export type Proposal = {
   before?: Position;
   after?: Position;
   initiatedBy: string;
+  initiatedByHolder?: string;
   reason: string;
   routes: string[][];
   founderReview?: boolean;
@@ -86,8 +89,12 @@ export function branchOf(positions: Position[], current: Position) {
   return positions.filter(p => p.id === current.id || ancestors(positions, p).some(a => a.id === current.id));
 }
 
+export function inTerm(p: Position, today = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10)) {
+  return p.rank === 0 || (p.starts <= today && (!p.ends || p.ends >= today));
+}
+
 export function accessFor(positions: Position[], userId: string, role: string, selected: string) {
-  const mine = positions.filter(p => p.holder === userId);
+  const mine = positions.filter(p => p.holder === userId && inTerm(p));
   const choices = mine.map(p => {
     const parent = positions.find(other => other.id === p.parent);
     return { id: p.id, label: [p.title, p.department, parent?.title].filter(Boolean).join(" · ") };
@@ -106,7 +113,7 @@ export function accessFor(positions: Position[], userId: string, role: string, s
   return {
     choices, selected: mode === "choose" || mode === "waiting" ? "" : selected, mode, current, branch,
     legacyHolders: branch.filter(p => counts.get(p.holder) === 1).map(p => p.holder),
-    approvals: branch.some(p => p.financialApproval),
+    approvals: branch.some(p => inTerm(p) && (p.financialApproval || p.paymentOfficer)),
   } satisfies Access;
 }
 
@@ -128,7 +135,9 @@ export function canPropose(actor: Position, target: Position) {
 export function canDecide(actor: Position, request: Proposal, positions: Position[]) {
   if (request.approved.includes(actor.id) || request.bypassed.includes(actor.id)) return false;
   if (request.kind === "appoint" || (request.before?.rank === 1 && request.kind === "change")) return actor.rank === 0;
-  if (actor.id === request.initiatedBy) return false;
+  const proposer = positions.find(p => p.id === request.initiatedBy);
+  if (!proposer || actor.holder === (request.initiatedByHolder || proposer.holder) || !inTerm(actor)) return false;
+  if (request.approved.some(id => positions.find(p => p.id === id)?.holder === actor.holder)) return false;
   if (request.kind === "delete") return actor.rank === 0;
   if (actor.rank === 0) return true;
   return request.routes.some(route => route.some(id => {

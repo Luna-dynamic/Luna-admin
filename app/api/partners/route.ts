@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import Partner from '@/models/Partner';
 import { CreatePartnerRequest, PartnerFilters, ApiResponse } from '@/types/partners';
 import { connectDB } from '@/lib/db';
+import { z } from "zod";
 import { withAuth } from '@/lib/api-middleware';
 import { Logger } from '@/lib/logger';
 
@@ -21,13 +22,18 @@ async function getPartnersHandler(request:NextRequest){
     if (searchParams.get('industry')) filters.industry = searchParams.get('industry')!;
     if (searchParams.get('interest')) filters.interest = searchParams.get('interest')!;
 
+    const search = searchParams.get("search")?.trim().slice(0, 100);
+    if (search) {
+      const term = { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
+      Object.assign(filters, { $or: ["companyName", "firstName", "lastName", "email"].map(field => ({ [field]: term })) });
+    }
     // Pagination
-    const page = parseInt(searchParams.get('page') || '1');
-    const limit = parseInt(searchParams.get('limit') || '10');
+    const page = Math.max(1, Number.parseInt(searchParams.get('page') || '1') || 1);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(searchParams.get('limit') || '10') || 10));
     const skip = (page - 1) * limit;
 
     // Sort
-    const sortBy = searchParams.get('sortBy') || 'createdAt';
+    const sortBy = ['companyName', 'createdAt', 'status', 'industry'].find(key => key === searchParams.get('sortBy')) || 'createdAt';
     const sortOrder = searchParams.get('sortOrder') === 'asc' ? 1 : -1;
 
     const partners = await Partner.find(filters)
@@ -69,7 +75,15 @@ async function createPartnersHandler(request:NextRequest) {
    try {
     await connectDB();
 
-    const body: CreatePartnerRequest = await request.json();
+    const parsed = z.object({
+      firstName: z.string().trim().min(1).max(50), lastName: z.string().trim().min(1).max(50),
+      email: z.string().trim().toLowerCase().email().max(254), jobTitle: z.string().trim().min(1).max(120),
+      companyName: z.string().trim().min(1).max(200), industry: z.string().max(50).optional(),
+      region: z.string().max(50), interest: z.string().max(120), deliveryNeeds: z.string().max(2000).optional(),
+      phone: z.string().max(40).optional(),
+    }).safeParse(await request.json());
+    if (!parsed.success) return NextResponse.json({ error: "Check application details." }, { status: 400 });
+    const body = parsed.data;
 
     // Validate required fields
     const requiredFields = ['firstName', 'lastName', 'email', 'jobTitle', 'companyName', 'region', 'interest'];
@@ -147,6 +161,6 @@ async function createPartnersHandler(request:NextRequest) {
 
 
 
-export const GET = withAuth(getPartnersHandler, {roles:['admin', 'super_admin']})
+export const GET = withAuth(getPartnersHandler, {roles:['admin', 'super_admin'], relations: true})
 export const POST = withAuth(createPartnersHandler, {roles:['admin', 'super_admin']})
 

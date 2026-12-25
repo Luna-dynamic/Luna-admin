@@ -328,7 +328,7 @@ const UsersTable: React.FC<UsersTableProps> = ({
             </div>
             <div className="min-w-0 flex-1">
               <h3 className="font-semibold text-gray-900 truncate">{user.name}</h3>
-              <p className="text-sm text-gray-500 truncate">{user.email}</p>
+              <p className="text-sm text-gray-500 truncate">{user.email} {user.pfNumber}</p>
               {!user.isActive && (
                 <span className="text-xs text-red-600 font-medium">Inactive</span>
               )}
@@ -490,7 +490,7 @@ const UsersTable: React.FC<UsersTableProps> = ({
             <div className="flex-1 !border-none relative">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
               <Input
-                placeholder="Search users by name or email..."
+                placeholder="Find name, email or staff number"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="pl-10 border-gray-200 focus:border-gray-200"
@@ -582,7 +582,7 @@ const UsersTable: React.FC<UsersTableProps> = ({
                         </div>
                         <div className="min-w-0">
                           <p className="font-medium text-gray-900 truncate">
-                            {user.name}
+                            {user.name} {user.pfNumber && <span className="text-xs text-slate-500">· {user.pfNumber}</span>}
                           </p>
                           <p className="text-sm text-gray-500 truncate">
                             {user.email}

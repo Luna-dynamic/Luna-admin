@@ -12,6 +12,8 @@ async function getStats(request: NextRequest) {
     await connectDB();
 
     const { searchParams } = new URL(request.url);
+    const currency = searchParams.get("currency") || "KES";
+    if (!/^[A-Z]{3}$/.test(currency)) return NextResponse.json({ error: "Invalid currency" }, { status: 400 });
     const startDate = searchParams.get('startDate');
     const endDate = searchParams.get('endDate');
 
@@ -23,10 +25,11 @@ async function getStats(request: NextRequest) {
     }
 
     const user = (request as any).user;
-    const query = { ...financialScope(user), status: { $ne: "draft" }, ...(dateFilter.$gte || dateFilter.$lte ? { date: dateFilter } : {}) };
+    const query = { ...financialScope(user), currency, status: { $in: ["approved", "paid"] }, ...(dateFilter.$gte || dateFilter.$lte ? { date: dateFilter } : {}) };
 
     // Aggregate statistics
-    const [incomeStats, expenditureStats, categoryBreakdown] = await Promise.all([
+    const [incomeStats, expenditureStats, pending, categoryBreakdown] = await Promise.all([
+
       // Total income
       FinancialRecord.aggregate([
         { $match: { type: 'income', ...query } },
@@ -53,6 +56,10 @@ async function getStats(request: NextRequest) {
         },
       ]),
 
+      FinancialRecord.aggregate([
+        { $match: { ...query, type: "expenditure", status: "pending" } },
+        { $group: { _id: null, total: { $sum: "$amount" } } },
+      ]),
       // Category breakdown
       FinancialRecord.aggregate([
         { $match: { type: 'expenditure', ...query } },
@@ -91,6 +98,7 @@ async function getStats(request: NextRequest) {
       success: true,
       data: {
         summary: {
+          currency, pendingExpenditure: pending[0]?.total || 0,
           totalIncome: income.total,
           totalExpenditure: expenditure.total,
           balance,
@@ -115,7 +123,7 @@ async function getStats(request: NextRequest) {
   } catch (error: any) {
     console.error('Error fetching financial statistics:', error);
     return NextResponse.json(
-      { success: false, error: error.message },
+      { success: false, error: "Unable to load statistics" },
       { status: 500 }
     );
   }

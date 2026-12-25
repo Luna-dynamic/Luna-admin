@@ -11,7 +11,7 @@ import {
   updateFinancialRecord, 
   getFinancialSummary 
 } from "@/lib/expenditure";
-import { uploadMultipleToImgbb, validateFiles } from "@/lib/imgbb-upload";
+import { prepareAttachments, validateFiles } from "@/lib/attachments";
 
 export default function EditExpensePage() {
   const router = useRouter();
@@ -21,7 +21,6 @@ export default function EditExpensePage() {
   const [record, setRecord] = useState<FinancialRecord | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [availableBudget, setAvailableBudget] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState<string>("");
 
@@ -34,10 +33,7 @@ export default function EditExpensePage() {
       setIsLoading(true);
       setError(null);
 
-      const [recordData, summary] = await Promise.all([
-        getFinancialRecord(id),
-        getFinancialSummary()
-      ]);
+      const recordData = await getFinancialRecord(id);
 
       if (!recordData) {
         setError("Expense not found");
@@ -45,7 +41,7 @@ export default function EditExpensePage() {
       }
 
       setRecord(recordData);
-      setAvailableBudget(summary.availableBudget);
+
     } catch (error: any) {
       console.error("Failed to load expense:", error);
       setError(error.message || "Failed to load expense");
@@ -67,9 +63,9 @@ export default function EditExpensePage() {
           throw new Error(validation.errors.join('\n'));
         }
 
-        // Upload new files to ImgBB
+        // Upload new files to private storage
         setUploadProgress(`Uploading ${files.length} file(s)...`);
-        const uploadedAttachments = await uploadMultipleToImgbb(files);
+        const uploadedAttachments = await prepareAttachments(files);
         
         // Merge with existing attachments - properly serialize dates
         const existingAttachments = (record?.attachments || []).map(att => ({
@@ -188,7 +184,7 @@ export default function EditExpensePage() {
           onSubmit={handleSubmit}
           onCancel={handleCancel}
           isSubmitting={isSubmitting}
-          availableBudget={availableBudget}
+
         />
       </div>
     </div>

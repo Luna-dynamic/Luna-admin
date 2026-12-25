@@ -108,6 +108,8 @@ export interface PaginatedResponse<T> {
 
 export interface FinancialStats {
   summary: {
+    currency: string;
+    pendingExpenditure: number;
     totalIncome: number;
     totalExpenditure: number;
     balance: number;
@@ -130,6 +132,7 @@ export interface FinancialStats {
 }
 
 export interface FinancialRecordFilters {
+  review?: boolean;
   project?: string;
   type?: 'income' | 'expenditure';
   category?: string;

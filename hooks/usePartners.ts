@@ -4,6 +4,7 @@ import { Partner, PartnerFilters, UpdatePartnerRequest } from '@/types/partners'
 import { PartnerAPI } from '@/lib/api/partners';
 
 export const usePartners = (filters?: PartnerFilters) => {
+  const [pages, setPages] = useState(1);
   const [partners, setPartners] = useState<Partner[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -16,6 +17,7 @@ export const usePartners = (filters?: PartnerFilters) => {
     
     if (response.success) {
       setPartners((response.data as any).partners || []);
+      setPages((response.data as any).pagination?.pages || 1);
     } else {
       setError(response.error || 'Failed to fetch partners');
     }
@@ -52,7 +54,7 @@ export const usePartners = (filters?: PartnerFilters) => {
   };
 
   return {
-    partners,
+    partners, pages,
     loading,
     error,
     refetch: fetchPartners,

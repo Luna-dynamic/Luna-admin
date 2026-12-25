@@ -20,7 +20,7 @@ import Link from 'next/link';
 // Types
 interface Notification {
   _id: string;
-  type: 'task_assigned' | 'task_completed' | 'task_status_changed' | 'task_comment' | 'task_overdue' | 'task_due_soon';
+  type: 'role_changed' | 'task_assigned' | 'task_completed' | 'task_status_changed' | 'task_comment' | 'task_overdue' | 'task_due_soon';
   title: string;
   message: string;
   recipient: {
@@ -227,6 +227,7 @@ const FilterBar = ({
             <option value="task_completed">Completed Tasks</option>
             <option value="task_overdue">Overdue Tasks</option>
             <option value="task_due_soon">Due Soon</option>
+            <option value="role_changed">Company structure</option>
           </select>
         </div>
         
@@ -282,6 +283,7 @@ const NotificationsPage = () => {
   const fetchNotifications = async (page: number = 1) => {
     try {
       setLoading(true);
+      setError(null);
       const params = new URLSearchParams({
         page: page.toString(),
         limit: '10',

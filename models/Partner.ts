@@ -11,7 +11,7 @@ export interface IPartner extends Document {
   region: string;
   interest: string;
   deliveryNeeds?: string;
-  status: "pending" | "reviewing" | "approved" | "rejected";
+  status: "pending" | "reviewing" | "approved" | "rejected" | "suspended";
   priority: 'low' | 'medium' | 'high';
   notes?: string;
   contactedAt?: Date;
@@ -90,7 +90,7 @@ const PartnerSchema: Schema = new Schema(
     },
     status: {
       type: String,
-      enum: ["pending", "reviewing", "approved", "rejected"],
+      enum: ["pending", "reviewing", "approved", "rejected", "suspended"],
       default: 'pending',
     },
     priority: {

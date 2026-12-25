@@ -3,10 +3,12 @@
 import { NextRequest } from 'next/server';
 import { returnSuccess, returnError } from '@/lib/response';
 import { connectDB } from '@/lib/db';
+import { crossOrigin } from "@/lib/security";
 import { verifyAuthToken } from '@/lib/auth';
 
 export async function POST(request: NextRequest) {
   try {
+    if (crossOrigin(request)) return returnError({ status: 403, message: "Origin denied" });
     await connectDB();
     
     const authResult = await verifyAuthToken(request);

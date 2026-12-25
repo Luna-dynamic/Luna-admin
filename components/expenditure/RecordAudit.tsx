@@ -19,6 +19,7 @@ export default function RecordAudit({ record }: { record: FinancialRecord }) {
     {record.dateSubmitted && record.createdAt && new Date(record.dateSubmitted).getTime() !== new Date(record.createdAt).getTime() &&
       <p>Submitted {stamp(record.dateSubmitted)}</p>}
     {(reviewer || reviewTime) && <p><span className="font-medium">{record.status === "rejected" ? "Rejected" : "Approved"} by {reviewer || "Unknown"}</span> ? {stamp(reviewTime)}</p>}
+    {record.paymentReference && <p>Payment reference {record.paymentReference}</p>}
     {record.datePaid && <p>Paid{record.paidByName && " by " + record.paidByName} ? {stamp(record.datePaid)}</p>}
   </div>;
 }

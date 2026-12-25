@@ -10,7 +10,7 @@ import {
   getFinancialRecord, 
   updateFinancialRecord
 } from "@/lib/expenditure";
-import { uploadMultipleToImgbb, validateFiles } from "@/lib/imgbb-upload";
+import { prepareAttachments, validateFiles } from "@/lib/attachments";
 
 export default function EditIncomePage() {
   const router = useRouter();
@@ -61,9 +61,9 @@ export default function EditIncomePage() {
           throw new Error(validation.errors.join('\n'));
         }
 
-        // Upload new files to ImgBB
+        // Upload new files to private storage
         setUploadProgress(`Uploading ${files.length} file(s)...`);
-        const uploadedAttachments = await uploadMultipleToImgbb(files);
+        const uploadedAttachments = await prepareAttachments(files);
         
         // Merge with existing attachments - properly serialize dates
         const existingAttachments = (record?.attachments || []).map(att => ({

@@ -37,7 +37,7 @@ export async function DELETE(
 
 ) {
   try {
-    const { sessionId: requestSessionId } = await getUserFromToken(request);
+    const { sessionId: requestSessionId, userId } = await getUserFromToken(request);
     const paramsSessionId = request.url.split('/').pop();
 
     AppAssert(
@@ -46,7 +46,7 @@ export async function DELETE(
       HTTP_MESSAGES[UNAUTHORIZED]
     );
 
-    const deleted:any = await Session.findByIdAndDelete(paramsSessionId);
+    const deleted:any = await Session.findOneAndDelete({ _id: paramsSessionId, userId });
     AppAssert(deleted, NOT_FOUND, "Session not found");
     
     return NextResponse.json(deleted, { status: OK });

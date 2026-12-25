@@ -3,11 +3,12 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { returnSuccess, returnError } from '@/lib/response';
 import { connectDB } from '@/lib/db';
+import { limitAuth, newPassword } from "@/lib/security";
 import { verifyAuthToken } from '@/lib/auth';
 
 const changePasswordSchema = z.object({
   currentPassword: z.string(),
-  newPassword: z.string().min(6),
+  newPassword,
 });
 
 export async function POST(request: NextRequest) {
@@ -22,6 +23,8 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    const blocked = await limitAuth(request, "change", String(authResult.user?._id));
+    if (blocked) return blocked;
     const body = await request.json();
     const { currentPassword, newPassword } = changePasswordSchema.parse(body);
 

@@ -65,7 +65,7 @@ async function getStats(request:NextRequest) {
   }
 }
 
-export const GET = withAuth(getStats, {roles:["admin", "super_admin"]})
+export const GET = withAuth(getStats, {roles:["admin", "super_admin"], relations: true})
 
 
 

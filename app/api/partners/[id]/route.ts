@@ -5,6 +5,7 @@ import { UpdatePartnerRequest, ApiResponse } from "@/types/partners";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
 import { returnError } from "@/lib/response";
+import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
 import { Logger } from "@/lib/logger";
 
@@ -86,7 +87,15 @@ async function updatePartner(request: NextRequest) {
       );
     }
 
-    const body: UpdatePartnerRequest = await request.json();
+    const parsed = z.object({
+      firstName: z.string().trim().min(1).max(50), lastName: z.string().trim().min(1).max(50),
+      email: z.string().trim().email().max(254), phone: z.string().max(40), companyName: z.string().trim().min(1).max(200),
+      status: z.enum(["pending", "reviewing", "approved", "rejected", "suspended"]), notes: z.string().max(4000),
+      priority: z.enum(["low", "medium", "high"]), followUpDate: z.string().date().nullable(),
+    }).partial().strict().safeParse(await request.json());
+    if (!parsed.success) return NextResponse.json({ error: "Check partner details." }, { status: 400 });
+    const body = { ...parsed.data, ...(parsed.data.status === "approved" && originalPartner.status !== "approved"
+      ? { approvedDate: new Date().toISOString() } : {}) };
 
     const partner = await Partner.findByIdAndUpdate(params.id, body, {
       new: true,
@@ -256,6 +265,6 @@ async function deletePartner(request: NextRequest) {
   }
 }
 
-export const GET = withAuth(getPartner, {roles:["admin", "super_admin"]})
-export const PUT = withAuth(updatePartner, {roles:["admin", "super_admin"]})
-export const DELETE = withAuth(deletePartner, {roles:["admin", "super_admin"]})
+export const GET = withAuth(getPartner, {relations: true, roles:["admin", "super_admin"]})
+export const PUT = withAuth(updatePartner, {relations: true, roles:["admin", "super_admin"]})
+export const DELETE = withAuth(deletePartner, {roles:["super_admin"]})

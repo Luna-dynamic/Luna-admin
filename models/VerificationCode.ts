@@ -1,6 +1,7 @@
 // Updated VerificationCode Model (@/models/VerificationCode.ts)
 export  enum VerificationCodeType {
   EmailVerification = "email_verification",
+  Login = "login",
   PasswordReset = "password_reset",
 }
 

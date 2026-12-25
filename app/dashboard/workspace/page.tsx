@@ -8,12 +8,12 @@ import { rights, type Assignment, type Right } from "@/lib/access";
 import { useAuth } from "@/context/AuthContext";
 
 type Team = Assignment & { rights: Right[] };
-type Task = { _id: string; title: string; description: string; status: string; department?: string;
+type Task = { _id: string; positionId?: string; title: string; description: string; status: string; department?: string;
   project?: string; assignedTo: { name: string; userId: string }; assignedBy: { name: string }; reviewedBy?: string;
   dueDate?: string; priority: string; comments: { userName: string; message: string; createdAt: string }[] };
 type RecordRow = { _id: string; title: string; description: string; type: string; amount: number;
   hasReceipt?: boolean; status: string; submittedBy: string; project: string; documentNumber: string; assignedTo?: string; currency: string };
-type Work = { projects: { _id: string; name: string; status: string }[]; personal: boolean; id: string; name: string; full: boolean; teams: Team[]; tasks: Task[]; records: RecordRow[];
+type Work = { rank?: string; unread: number; decisions: number; openTasks: number; overdue: number; projects: { _id: string; name: string; status: string }[]; personal: boolean; id: string; name: string; full: boolean; teams: Team[]; tasks: Task[]; records: RecordRow[];
   people: { id: string; name: string; teams: number[] }[] };
 const input = "border border-gray-300 rounded-lg px-3 py-2 w-full bg-white text-sm";
 const button = "text-orange-700 font-semibold text-sm hover:underline disabled:opacity-50";
@@ -49,6 +49,8 @@ function WorkspaceContent() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const [taskSearch, setTaskSearch] = useState("");
+  const [taskFilter, setTaskFilter] = useState("open");
   const [assigning, setAssigning] = useState(false);
   const [logging, setLogging] = useState(false);
 
@@ -85,14 +87,21 @@ function WorkspaceContent() {
 
   const permitted = area === "overview" || !!user?.navigation?.[area as keyof typeof user.navigation];
   const can = (key: Right) => !!team?.rights.includes(key);
+  const isMine = (t: Task) => t.assignedTo.userId === work?.id && (!t.positionId || t.positionId === user?.access?.selected);
+  const late = (t: Task) => !!t.dueDate && new Date(t.dueDate) < new Date() && ["pending", "in_progress"].includes(t.status);
   const tasks = work?.tasks.filter(t => {
     if (item) return t._id === item;
+    if (!t.title.toLowerCase().includes(taskSearch.trim().toLowerCase())) return false;
+    if (area !== "review" && taskFilter === "open" && !["pending", "in_progress"].includes(t.status)) return false;
+    if (area !== "review" && taskFilter === "overdue" && !late(t)) return false;
+    if (area !== "review" && taskFilter === "completed" && t.status !== "completed") return false;
     if (area === "review" && (t.status !== "completed" || t.reviewedBy || t.assignedTo.userId === work.id)) return false;
-    if (area === "tasks" && choice === undefined) return t.assignedTo.userId === work.id;
+    if (area === "tasks" && choice === undefined) return isMine(t);
     return !!user?.access || (t.department === team?.department && t.project === team?.project);
   }) ?? [];
   const records = work?.records ?? [];
   const titles: Record<string, string> = {
+    payments: "Record payments", relations: "Partners and subscribers",
     overview: "My workspace", tasks: "My tasks", assign: "Assign tasks", review: "Task reviews",
     claims: "Expense claims", invoices: "Invoices", approvals: "Expense approvals", export: "Financial exports",
   };
@@ -133,7 +142,7 @@ function WorkspaceContent() {
   }
   const taskRights = (task: Task) => user?.access ? work?.teams[0]?.rights : work?.teams.find(a => a.department === task.department && a.project === task.project)?.rights;
   if (loading || (!work && !message)) return <p>Opening workspace...</p>;
-  if (["invoices", "claims", "approvals"].includes(area) && permitted) {
+  if (["invoices", "claims", "approvals", "payments"].includes(area) && permitted) {
     const path = area === "claims" ? "claims" : area === "invoices" ? "invoices" : "approval";
     return <Link href={"/dashboard/expenditure/" + path} className={button}>Open {titles[area]}</Link>;
   }
@@ -148,19 +157,25 @@ function WorkspaceContent() {
       {work && !permitted && <p className={panel}>This area is outside your current access.</p>}
       {work && permitted && <>
         {area === "overview" && <section className={panel}>
-          <h2 className="text-lg font-semibold">Welcome, {work.name}</h2>
+          <div className="flex flex-wrap justify-between gap-3">
+            <div><h2 className="text-lg font-semibold">Welcome, {work.name}</h2>
+              {team && <p className="text-sm text-gray-500">{team.position} · {team.department}</p>}
+            </div>
+            <Link href="/dashboard/notifications" className="text-orange-700">{work.unread} unread notifications</Link>
+          </div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {Object.entries(user?.navigation ?? {}).filter(([, enabled]) => enabled).map(([key]) =>
-              <Link key={key} href={key === "invoices" || key === "claims" ? "/dashboard/expenditure/" + key : key === "approvals" ? "/dashboard/expenditure/approval" : "/dashboard/workspace?area=" + key} className="rounded-lg border border-gray-200 p-4 hover:bg-orange-50">
+              <Link key={key} href={key === "invoices" || key === "claims" ? "/dashboard/expenditure/" + key : key === "approvals" || key === "payments" ? "/dashboard/expenditure/approval" : key === "relations" ? "/dashboard/partners" : "/dashboard/workspace?area=" + key} className="rounded-lg border border-gray-200 p-4 hover:bg-orange-50">
                 <span className="font-semibold text-orange-700">{titles[key]}</span>
-                {key === "tasks" && <p className="text-sm text-gray-500">{work.tasks.filter(t => t.assignedTo.userId === work.id && t.status !== "completed").length} open tasks</p>}
+                {key === "tasks" && <p className="text-sm text-gray-500">{work.openTasks} open tasks {work.overdue > 0 && <strong className="text-red-700">· {work.overdue} overdue</strong>}</p>}
                 {key === "claims" && <p className="text-sm text-gray-500">Create and track claims</p>}
-                {key === "approvals" && <p className="text-sm text-gray-500">Review eligible expenses</p>}
+                {key === "approvals" && <p className="text-sm text-gray-500">Review eligible transactions</p>}
+                {key === "relations" && <p className="text-sm text-gray-500">Applications and follow-ups</p>}
               </Link>)}
-            {user?.access && <Link className="rounded-lg border p-4 hover:bg-orange-50" href="/dashboard/organization">Company structure</Link>}
-            <Link className="rounded-lg border p-4 hover:bg-orange-50" href="/dashboard/projects">Pathways / Projects</Link>
+            {user?.access && <Link className="rounded-lg border p-4 hover:bg-orange-50" href="/dashboard/organization">Company structure {work.decisions > 0 && <span className="text-orange-700">· {work.decisions} to review</span>}</Link>}
+            <Link className="rounded-lg border p-4 hover:bg-orange-50" href="/dashboard/projects">Pathways / Projects · {work.projects.length}</Link>
             <Link className="rounded-lg border p-4 hover:bg-orange-50" href="/dashboard/expenditure">Expenditure</Link>
-            <Link className="rounded-lg border p-4 hover:bg-orange-50" href="/dashboard/notifications">Notifications</Link>
+            <Link className="rounded-lg border p-4 hover:bg-orange-50" href="/dashboard/notifications">Notifications · {work.unread}</Link>
             <Link className="rounded-lg border p-4 hover:bg-orange-50" href="/profile">My profile</Link>
           </div>
         </section>}
@@ -173,7 +188,7 @@ function WorkspaceContent() {
           {area === "tasks" && work.tasks.some(t => !t.department) && <button className="bg-white border rounded-lg px-4 py-2" onClick={() => select(-1)}>Other assigned tasks</button>}
         </nav>}
         {team && <div className={panel}>
-          <h2 className="font-semibold text-lg">{team.position} · {team.level}{team.lead && " · Project Lead"}</h2>
+          <h2 className="font-semibold text-lg">{team.position} · {work.rank || team.level}{team.lead && " · Project Lead"}</h2>
           <p className="text-sm text-gray-600">{team.scope === "assigned" ? "Own and assigned records" : "Team records"}{team.expires && " · Until " + team.expires}</p>
           <p className="text-sm text-gray-600">{team.rights.map(key => rights[key]).join(" · ") || "View only"}</p>
         </div>}
@@ -203,15 +218,29 @@ function WorkspaceContent() {
               {!logging && <select className={input} required name="to"><option value="">Assign to</option>
                 {people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>}
+              <div className="grid sm:grid-cols-2 gap-3">
+                <label>Due date<input className={input} name="due" type="date"/></label>
+                <label>Priority<select className={input} name="priority" defaultValue="medium">
+                  <option value="low">Low</option><option value="medium">Normal</option>
+                  <option value="high">High</option><option value="urgent">Urgent</option>
+                </select></label>
+              </div>
               <button className={button}>Save task</button>
             </form>}
+            {!item && <div className="flex flex-wrap gap-2">
+              <input className={input} type="search" aria-label="Search tasks" placeholder="Find a task" value={taskSearch} onChange={e => setTaskSearch(e.target.value)}/>
+              {area !== "review" && <select className={input} aria-label="Task status" value={taskFilter} onChange={e => setTaskFilter(e.target.value)}>
+                <option value="open">Open</option><option value="overdue">Overdue</option>
+                <option value="completed">Completed</option><option value="all">All statuses</option>
+              </select>}
+            </div>}
             {!tasks.length && <p className="text-gray-500">{item ? "This task is unavailable in your current assignments." : area === "review" ? "No completed tasks awaiting review." : "No tasks in this view."}</p>}
             {tasks.map(t => <div key={t._id} className="border-t pt-3 space-y-1">
               <h3 className="font-semibold"><Link href={"/dashboard/workspace?area=tasks&item=" + t._id} className="hover:underline">{t.title}</Link></h3>
-              <p className="text-sm text-gray-500">{t.department} {t.project} {t.dueDate && "Due " + new Date(t.dueDate).toLocaleDateString()}</p>
+              <p className="text-sm text-gray-500">{t.department} {t.project} · {t.priority} {late(t) && <strong className="text-red-700"> · Overdue</strong>} {t.dueDate && " · Due " + new Date(t.dueDate).toLocaleDateString("en-GB", { timeZone: "Africa/Nairobi" })}</p>
               <p className="text-sm whitespace-pre-wrap">{t.description}</p>
               <p className="text-sm text-gray-500">{t.assignedTo.name} · {t.status.replace("_", " ")}{t.reviewedBy && " · Reviewed"}</p>
-              {(!t.department || taskRights(t)?.includes("update")) && t.assignedTo.userId === work.id && ["pending", "in_progress"].includes(t.status) &&
+              {(!t.department || taskRights(t)?.includes("update")) && isMine(t) && ["pending", "in_progress"].includes(t.status) &&
                 <div className="flex gap-4">
                   {t.status === "pending" && <button className={button} onClick={() => save("update", { ...taskContext(t), status: "in_progress" })}>Start</button>}
                   <button className={button} onClick={() => save("update", { ...taskContext(t), status: "completed" })}>Complete</button>

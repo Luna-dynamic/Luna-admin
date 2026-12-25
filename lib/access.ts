@@ -1,3 +1,5 @@
+import { inTerm } from "./organization";
+
 export const departments = {
   "HR & People": ["HR Assistant", "Recruiter", "HR Officer", "HR Manager"],
   "Finance & Accounts": ["Accounts Assistant", "Accountant", "Finance Officer", "Finance Manager"],
@@ -124,6 +126,9 @@ export function navigation(user: Account) {
   const can = (right: Right) => teams.some(a => a.rights.includes(right));
 
   return {
+    relations: !!user.organization?.current && (user.organization.current.rank <= 1 ||
+      user.organization.branch.some(p => inTerm(p) && p.externalRelations)),
+    payments: !!user.organization?.branch.some(p => inTerm(p) && p.paymentOfficer),
     tasks: true, review: can("review"), assign: can("assign"),
     invoices: true, claims: true, approvals: user.organization ? can("approve") : user.role === "admin" || user.role === "super_admin", export: can("export"),
   };

@@ -14,7 +14,7 @@ import NotificationService from "@/lib/notificationService";
 const updateUserSchema = z.object({
   name: z.string().min(1).max(100).optional(),
   email: z.string().email().optional(),
-  password: z.string().min(6).optional(),
+  password: z.string().min(12).refine(value => Buffer.byteLength(value) <= 72).optional(),
   role: z
     .enum(["normal", "admin", "super_admin", "corporate", "partner", "moderator"])
     .optional(),
@@ -78,6 +78,13 @@ async function updateUserHandler(request: NextRequest) {
 
 
     const performingUser = (request as any).user as IUser;
+    if (password && performingUser.role !== "super_admin") {
+      return returnError({ message: "Only a Super Admin may reset another account.", status: 403 });
+    }
+    if (currentUser.role === "super_admin" && (userData.isActive === false || userData.isEmailVerified === false ||
+        (userData.role && userData.role !== "super_admin"))) {
+      return returnError({ message: "Super Admin accounts require a separate system transfer.", status: 403 });
+    }
 
     // Security checks
     // 1. Prevent self-modification
@@ -306,17 +313,7 @@ async function deleteUserHandler(request: NextRequest) {
       });
     }
 
-    // 2. Only super_admin can delete super_admin accounts
-    if (
-      userToDelete.role === "super_admin" &&
-      performingUser.role !== "super_admin"
-    ) {
-      return returnError({
-        message: "Only super admins can delete super admin accounts",
-        status: 403,
-      });
-    }
-
+    if (userToDelete.role === "super_admin") return returnError({ message: "Cannot delete a Super Admin.", status: 403 });
     // 3. Regular admins cannot delete other admin accounts
     if (userToDelete.role === "admin" && performingUser.role === "admin") {
       return returnError({
@@ -331,19 +328,6 @@ async function deleteUserHandler(request: NextRequest) {
       if (adminCount <= 1) {
         return returnError({
           message: "Cannot delete the last admin user",
-          status: 400,
-        });
-      }
-    }
-
-    // 5. Don't allow deleting the last super_admin
-    if (userToDelete.role === "super_admin") {
-      const superAdminCount = await User.countDocuments({
-        role: "super_admin",
-      });
-      if (superAdminCount <= 1) {
-        return returnError({
-          message: "Cannot delete the last super admin user",
           status: 400,
         });
       }

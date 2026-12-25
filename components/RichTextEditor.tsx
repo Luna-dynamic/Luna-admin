@@ -54,7 +54,7 @@ const RichTextEditor = ({
 
   useEffect(() => {
     if (editorRef.current && value !== editorRef.current.innerHTML) {
-      editorRef.current.innerHTML = value;
+      editorRef.current.textContent = value.replace(/<[^>]+>/g, " ");
     }
   }, [value]);
 
@@ -127,7 +127,7 @@ const RichTextEditor = ({
       const range = selection.getRangeAt(0);
       range.deleteContents();
       const element = document.createElement('div');
-      element.innerHTML = html;
+      element.textContent = html.replace(/<[^>]+>/g, " ");
       const fragment = document.createDocumentFragment();
       while (element.firstChild) {
         fragment.appendChild(element.firstChild);

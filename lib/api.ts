@@ -365,8 +365,8 @@ interface Preferences {
 }
 
 export const subsApi = {
-  getSubs: async (): Promise<ISubResponse> => {
-    const response = await API.get("/subscribers");
+  getSubs: async (params = {}): Promise<ISubResponse> => {
+    const response = await API.get("/subscribers", { params });
     if (response?.data?.success) {
       return response.data;
     } else {
@@ -618,9 +618,9 @@ export const financialRecordsApi = {
   // Get financial statistics
   async getStats(
     startDate?: string,
-    endDate?: string
+    endDate?: string, currency = "KES"
   ): Promise<ApiResponse<FinancialStats>> {
-    const params = new URLSearchParams();
+    const params = new URLSearchParams({ currency });
     
     if (startDate) params.append('startDate', startDate);
     if (endDate) params.append('endDate', endDate);

@@ -165,6 +165,7 @@ function checkRouteAccess(pathname: string, user?: AuthResult["user"]) {
 
   // Restricted accounts use the scoped workspace and delegated staff tools.
   if (pathname.startsWith("/dashboard")) {
+    if (/^\/dashboard\/(partners|subscribers)(\/|$)/.test(pathname) && user.navigation?.relations) return { allowed: true };
     if (pathname === "/dashboard/organization" && user.access?.mode === "position") return { allowed: true };
     if (pathname === "/dashboard/position" && user.access) return { allowed: true };
     if (pathname === "/dashboard/expenditure/approval" && !user.navigation?.approvals) {

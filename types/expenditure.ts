@@ -6,6 +6,8 @@ export interface FinancialRecord {
   reviewerName?: string;
   reviewedAt?: Date;
   paidByName?: string;
+  paymentReference?: string;
+  positionId?: string;
   documentNumber?: string;
   title: string;
   description: string;
@@ -84,7 +86,8 @@ export interface FinancialSummary {
   totalExpenditure: number;
   balance: number;
 
-  availableBudget: number;
+  currency: string;
+  pendingExpenditure: number;
 }
 
 export interface Expense {

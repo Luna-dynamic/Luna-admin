@@ -256,13 +256,11 @@ export const getClientIp = (forwardedFor: string | null): string => {
   return rawIp;
 };
 
-export function generateVerificationCode(): string {
-  return Math.floor(100000 + Math.random() * 900000).toString();
-}
+
 
 export const getPlainTextPreview = (html: string, maxLength: number = 80): string => {
   const temp = document.createElement('div');
-  temp.innerHTML = html;
+  temp.textContent = html.replace(/<[^>]+>/g, " ");
   const plainText = temp.textContent || temp.innerText || '';
   return plainText.length > maxLength 
     ? plainText.substring(0, maxLength) + '...'

@@ -8,7 +8,7 @@ const event = new Schema({
   at: Date, actor: String, description: String,
 }, { _id: false });
 const schema = new Schema({
-  avatar: String,
+  avatar: String, budget: Number, budgetCurrency: String,
   ownerPosition: String, memberPositions: { type: [String], default: undefined },
   name: { type: String, required: true }, description: String, category: String,
   owner: { type: String, required: true }, members: { type: [String], index: true },

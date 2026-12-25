@@ -39,7 +39,7 @@ export const returnError = ({
   const finalStatus = status || 500;
   return NextResponse.json(
     {
-      message: error?.message || message,
+      message: finalStatus >= 500 ? "Unable to complete the request. Please try again." : message,
       success: false,
       status: finalStatus,
     },

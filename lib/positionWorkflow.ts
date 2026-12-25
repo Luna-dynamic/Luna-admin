@@ -1,5 +1,5 @@
 import {
-  ancestors, branchOf, canCreate, canDecide, canPropose, founderCount, majority, nextReviewers, requiresFounderReview,
+  inTerm, ancestors, branchOf, canCreate, canDecide, canPropose, founderCount, majority, nextReviewers, requiresFounderReview,
   type Audit, type Command, type Organization, type Position, type Proposal,
 } from "./organization";
 
@@ -31,6 +31,7 @@ function validatePosition(positions: Position[], p: Position) {
     const parent = positions.find(a => a.id === p.parent);
     requireRule(parent && canCreate(parent, p.rank), "Choose an eligible supervisor at a higher level.");
   }
+  requireRule(!(p.paymentOfficer || p.externalRelations) || p.rank < 7, "Choose a senior position for delegated access.");
   requireRule(!p.financialApproval || p.rank < 7, "Financial approval requires a senior position.");
   requireRule(!positions.some(a => a.id !== p.id && a.parent === p.parent &&
     a.title.toLowerCase() === p.title.toLowerCase() && a.holder === p.holder), "This person already holds that position.");
@@ -38,9 +39,10 @@ function validatePosition(positions: Position[], p: Position) {
 
 function reviewPath(positions: Position[], supervisor: Position, initiator: Position) {
   const chain = [supervisor, ...ancestors(positions, supervisor)];
-  const path = chain.filter(p => p.id !== initiator.id && p.rank >= 2);
+  const eligible = chain.filter(p => p.holder !== initiator.holder && inTerm(p));
+  const path = eligible.filter(p => p.rank >= 2);
   if (path.length) return path.map(p => p.id);
-  const ceo = chain.find(p => p.rank === 1 && p.id !== initiator.id);
+  const ceo = eligible.find(p => p.rank === 1);
   if (ceo) return [ceo.id];
   return positions.filter(p => p.rank === 0).map(p => p.id);
 }
@@ -82,7 +84,7 @@ export function applyCommand(state: Organization, actor: Position, input: Exclud
   const notifyNext = () => {
     const reviewers = requiresFounderReview(request!) ? founders.filter(id => !request!.approved.includes(id))
       : nextReviewers(request!);
-    for (const id of reviewers) if (id !== request!.initiatedBy) notify(id, "Review requested for " + (after ?? before!).title + ".");
+    for (const id of reviewers) if (id !== request!.initiatedBy && canDecide(find(id), request!, positions)) notify(id, "Review requested for " + (after ?? before!).title + ".");
   };
 
   requireRule(find(actor.id)?.holder === actor.holder && actor.rank !== 8, "Select an authorized position.");
@@ -132,6 +134,14 @@ export function applyCommand(state: Organization, actor: Position, input: Exclud
       return audit;
     }
     request.approved.push(actor.id);
+    // The same person may occupy more than one level on a reporting line.
+    for (const id of request.routes.flat()) {
+      if (id !== actor.id && find(id)?.holder === actor.holder && !request.bypassed.includes(id)) {
+        request.bypassed.push(id);
+        record("Approval inherited", undefined, id);
+        notify(id, "Your decision as " + actor.title + " also covered this position.");
+      }
+    }
     record("Approved");
     const vote = request.kind === "appoint" || before?.rank === 1 && request.kind === "change";
     if (vote && request.approved.length < majority) return audit;
@@ -168,7 +178,7 @@ export function applyCommand(state: Organization, actor: Position, input: Exclud
         positions.push(after!);
       }
       record(before ? "Changed" : "Created");
-      notify(after!.id, "Your position as " + after!.title + " is now active.");
+      notify(after!.id, "Your position as " + after!.title + (inTerm(after!) ? " is now active." : " has a scheduled term."));
     }
     notify(request.initiatedBy, "Your request for " + (after ?? before!).title + " has been approved.");
     return audit;
@@ -177,7 +187,7 @@ export function applyCommand(state: Organization, actor: Position, input: Exclud
   const kind = input.action === "create" ? "appoint" : input.action;
   const routes = kind === "change" && before!.rank !== 1 ? approvalsFor(positions, actor, before!, after!) : [founders];
   request = {
-    id: crypto.randomUUID(), target: (after ?? before!).id, kind, before, after, initiatedBy: actor.id,
+    initiatedByHolder: actor.holder, id: crypto.randomUUID(), target: (after ?? before!).id, kind, before, after, initiatedBy: actor.id,
     reason: input.action === "create" ? "CEO nomination" : input.reason,
     routes, founderReview: routes[0].some(id => founders.includes(id)), approved: [], bypassed: [], requestedAt: at,
   };

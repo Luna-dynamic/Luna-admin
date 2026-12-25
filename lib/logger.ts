@@ -29,6 +29,7 @@ export class Logger {
       await connectDB();
       const logEntry = new Log({
         ...entry,
+        metadata: { changes: entry.metadata?.changes, reason: entry.metadata?.reason?.slice(0, 500) },
         entityId: entry.entityId || "unknown",
         performedBy: new mongoose.Types.ObjectId(entry.performedBy),
         severity: entry.severity || 'low',
@@ -37,7 +38,7 @@ export class Logger {
 
       await logEntry.save();
     } catch (error) {
-      console.error('Failed to create log entry:', error);
+      console.error("Failed to create log entry");
       // Don't throw error to avoid breaking the main operation
     }
   }

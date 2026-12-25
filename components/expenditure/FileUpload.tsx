@@ -13,8 +13,8 @@ interface FileUploadProps {
 export default function FileUpload({ 
   onFilesChange, 
   maxFiles = 5, 
-  maxSize = 10, 
-  acceptedTypes = ['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.jpg', '.jpeg', '.png'] 
+  maxSize = 3,
+  acceptedTypes = ['.pdf', '.jpg', '.jpeg', '.png']
 }: FileUploadProps) {
   const [files, setFiles] = useState<File[]>([]);
   const [isDragging, setIsDragging] = useState(false);
@@ -51,7 +51,11 @@ export default function FileUpload({
       newFiles.push(file);
     }
 
-    const updatedFiles = [...files, ...newFiles].slice(0, maxFiles);
+    const updatedFiles = [...files, ...newFiles];
+    if (updatedFiles.length > maxFiles || updatedFiles.reduce((sum, file) => sum + file.size, 0) > maxSize * 1024 * 1024) {
+      alert("Choose up to " + maxFiles + " files with a combined size of " + maxSize + " MB.");
+      return;
+    }
     setFiles(updatedFiles);
     onFilesChange(updatedFiles);
   };
@@ -95,7 +99,7 @@ export default function FileUpload({
           Drag & drop files here, or click to select
         </p>
         <p className="text-xs text-gray-500 mb-4">
-          Supported formats: PDF, Word, Excel, Images (Max {maxSize}MB each)
+          PDF, JPEG or PNG · {maxFiles} files, {maxSize} MB total
         </p>
         <button
           type="button"

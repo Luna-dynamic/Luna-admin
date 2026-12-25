@@ -1,6 +1,7 @@
-import { financialScope, financialProject, actorName } from "@/lib/financialAudit";
+import { decisionScope, financialScope, financialProject, actorName } from "@/lib/financialAudit";
 // app/api/financial-records/route.ts
 import { NextRequest, NextResponse } from 'next/server';
+import { privateAttachments } from "@/lib/privateFiles";
 import FinancialRecord from '@/models/FinancialRecord';
 import { connectDB } from '@/lib/db';
 import { IUser } from '@/models/User';
@@ -23,6 +24,7 @@ async function getFinancialRecordsHandler(request: NextRequest) {
     // Build query
     const actor = (request as any).user as IUser;
     const query: any = financialScope(actor);
+    if (searchParams.get("review") === "true") query.$and = [decisionScope(actor, status === "approved")];
     const project = searchParams.get("project");
     if (project) {
       if (!await financialProject(actor, project)) return NextResponse.json({ error: "Project unavailable." }, { status: 403 });
@@ -61,7 +63,7 @@ async function getFinancialRecordsHandler(request: NextRequest) {
   } catch (error: any) {
     console.error('Error fetching financial records:', error);
     return NextResponse.json(
-      { success: false, error: error.message },
+      { success: false, error: "Unable to load records." },
       { status: 500 }
     );
   }
@@ -76,27 +78,35 @@ async function createFinancialRecordHandler(request: NextRequest) {
     const user = (request as any).user as IUser;
     const userId = user._id;
 
-    if (body.project && !await financialProject(user, body.project, true)) {
+    if (body.project && (typeof body.project !== "string" || !await financialProject(user, body.project, true))) {
       return NextResponse.json({ error: "Choose an open project you can access." }, { status: 403 });
+    }
+    const files = privateAttachments(body.attachments);
+    if (!files || typeof body.title !== "string" || !body.title.trim() || body.title.length > 200 ||
+        !["income", "expenditure"].includes(body.type) || !Number.isFinite(Number(body.amount)) ||
+        Number(body.amount) <= 0 || Number(body.amount) > 1e12 || !/^[A-Z]{3}$/.test(body.currency || "USD") ||
+        !Number.isFinite(new Date(body.date).getTime()) || typeof body.category !== "string" ||
+        typeof body.description !== "string" || body.description.length > 4000) {
+      return NextResponse.json({ error: "Check the amount, date, category and attachments." }, { status: 400 });
     }
     // Extract record data
     const recordData = {
       title: body.title,
       description: body.description,
-      amount: parseFloat(body.amount),
+      amount: Number(body.amount),
       currency: body.currency || 'USD',
       category: body.category,
       date: new Date(body.date),
       notes: body.notes || '',
       type: body.type,
       status: body.status === 'draft' ? 'draft' : 'pending',
-      attachments: body.attachments || [],
+      ...files,
       // Track creation
       submittedBy: userId,
       positionId: user.organization?.selected,
       creatorName: actorName(user),
       project: body.project || undefined,
-      dateSubmitted: new Date(),
+      ...(body.status === "draft" ? {} : { dateSubmitted: new Date() }),
     };
 
     // Create the record
@@ -105,7 +115,7 @@ async function createFinancialRecordHandler(request: NextRequest) {
     return NextResponse.json(
       {
         success: true,
-        data: record,
+        data: { ...record.toObject(), privateFiles: undefined },
         message: 'Financial record created successfully',
       },
       { status: 201 }
@@ -115,7 +125,7 @@ async function createFinancialRecordHandler(request: NextRequest) {
     return NextResponse.json(
       {
         success: false,
-        error: error.message || 'Failed to create financial record'
+        error: "Failed to create financial record"
       },
       { status: 500 }
     );

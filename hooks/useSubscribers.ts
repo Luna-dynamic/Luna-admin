@@ -1,7 +1,7 @@
 import { subsApi, SubUser } from "@/lib/api";
 import { useEffect, useState } from "react";
 
-export const useSubscribers = ()=>{
+export const useSubscribers = (page = 1, search = "", status = "")=>{
 
     
 
@@ -16,7 +16,7 @@ const [error, setError] = useState('');
 const getSubs = async ()=>{
     setLoading(true)
     try {
-        const response = await subsApi.getSubs()
+        const response = await subsApi.getSubs({ page, search, status })
         if(response.success){
             setSubscribers(response.subscribers)
             setTotal(response.pagination.total)
@@ -29,7 +29,7 @@ const getSubs = async ()=>{
 }
 useEffect(()=>{
     getSubs()
-},[])
+},[page, search, status])
     return {
         loading,
         subscribers,

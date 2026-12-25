@@ -10,76 +10,28 @@ import jwt from 'jsonwebtoken';
 import User from '@/models/User';
 import { returnSuccess, returnError } from '@/lib/response';
 import { connectDB } from '@/lib/db';
-import { checkUpstashLoginRateLimit, recordUpstashFailedLogin } from '@/lib/rateLimiting/upstashLoginRateLimit';
+import { randomBytes } from "node:crypto";
+import { codeHash, generateVerificationCode, limitAuth } from "@/lib/security";
+import VerificationCode, { VerificationCodeType } from "@/models/VerificationCode";
+import { sendLoginCode } from "@/lib/email";
 
 const loginSchema = z.object({
   email: z.string().email(),
-  password: z.string(),
+  password: z.string().max(1024).optional(),
+  code: z.string().regex(/^\d{6}$/).optional(),
 });
 
 export async function POST(request: NextRequest) {
   try {
     await connectDB();
 
-    const body = await request.json();
-    const { email, password } = loginSchema.parse(body);
-
-    // Check rate limits BEFORE attempting login
-    const rateLimitResult = await checkUpstashLoginRateLimit(request, email.toLowerCase());
-
-    if (!rateLimitResult.allowed) {
-      let message = 'Too many login attempts. Please try again later.';
-      let retryAfter = 15 * 60; // 15 minutes default
-
-      if (rateLimitResult.isStrictBlocked) {
-        message = 'Account temporarily suspended due to suspicious activity. Please try again in 24 hours.';
-        retryAfter = 24 * 60 * 60; // 24 hours
-      } else if (!rateLimitResult.ipLimit.allowed) {
-        const resetTime = rateLimitResult.ipLimit.resetTime;
-        retryAfter = Math.ceil((resetTime - Date.now()) / 1000);
-        message = `Too many login attempts from this IP. Please try again in ${Math.ceil(retryAfter / 60)} minutes.`;
-      } else if (rateLimitResult.emailLimit && !rateLimitResult.emailLimit.allowed) {
-        const resetTime = rateLimitResult.emailLimit.resetTime;
-        retryAfter = Math.ceil((resetTime - Date.now()) / 1000);
-        message = `Too many login attempts for this email. Please try again in ${Math.ceil(retryAfter / 60)} minutes.`;
-      }
-
-      const response = returnError({
-        message,
-        status: 429,
-      });
-
-      response.headers.set('Retry-After', retryAfter.toString());
-      response.headers.set('X-RateLimit-Limit', '10');
-      response.headers.set('X-RateLimit-Remaining', '0');
-      response.headers.set('X-RateLimit-Reset', rateLimitResult.ipLimit.resetTime.toString());
-
-      return response;
-    }
-
-    // Find user with password field
-    const user = await User.findOne({ email: email.toLowerCase() }).select('+password');
-    if (!user) {
-      // Record failed login attempt
-      await recordUpstashFailedLogin(request, email);
-
-      return returnError({
-        message: 'Invalid credentials',
-        status: 401,
-      });
-    }
-
-    // Check password
-    const isPasswordValid = await user.comparePassword(password);
-    if (!isPasswordValid) {
-      // Record failed login attempt
-      await recordUpstashFailedLogin(request, email);
-
-      return returnError({
-        message: 'Invalid credentials',
-        status: 401,
-      });
-    }
+    const body = await request.json().catch(() => null);
+    const { email, password, code } = loginSchema.parse(body);
+    const blocked = await limitAuth(request, code ? "login-code" : "login", email, code ? 5 : 10);
+    if (blocked) return blocked;
+    const user = await User.findOne({ email: email.toLowerCase() }).select("+password");
+    const invalid = () => returnError({ message: "Invalid credentials or expired sign-in code.", status: 401 });
+    if (!user || (!code && (!password || !await user.comparePassword(password)))) return invalid();
 
     // Check if email is verified
     if (!user.isEmailVerified) {
@@ -96,15 +48,53 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    if (code || user.multifactorAuthentication) {
+      const challenge = request.cookies.get("login-challenge")?.value;
+      const scope = String(user._id) + ":" + user.sessionVersion;
+      if (code) {
+        if (!user.multifactorAuthentication || !challenge) return invalid();
+        const matched = await VerificationCode.findOneAndDelete({
+          userId: user._id, type: VerificationCodeType.Login,
+          code: codeHash(scope + ":" + challenge, code), expiresAt: { $gt: new Date() },
+        });
+        if (!matched) return invalid();
+      } else {
+        const limited = await limitAuth(request, "login-email", email, 3);
+        if (limited) return limited;
+        const nonce = randomBytes(32).toString("hex");
+        const pin = generateVerificationCode();
+        const record = await VerificationCode.create({
+          userId: user._id, type: VerificationCodeType.Login,
+          code: codeHash(scope + ":" + nonce, pin), expiresAt: new Date(Date.now() + 600000),
+        });
+        try {
+          await sendLoginCode(user.email, pin);
+        } catch {
+          await VerificationCode.deleteOne({ _id: record._id });
+          return returnError({ status: 503, message: "Could not deliver the sign-in code. Please retry." });
+        }
+        const response = returnSuccess({ data: { requiresCode: true } });
+        response.cookies.set("login-challenge", nonce, {
+          httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict",
+          maxAge: 600, path: "/api/auth/login",
+        });
+        return response;
+      }
+    }
+
     const pfNumber = await ensurePF(user);
     if (!process.env.CRON_SECRET) after(() => sendBirthdays().catch(() => console.error("Birthday check failed")));
     // A role change or suspension during login must invalidate the new session too.
+    const updated = await User.findOneAndUpdate(
+      { _id: user._id, sessionVersion: user.sessionVersion, isActive: true, isEmailVerified: true },
+      { $inc: { sessionVersion: 1 }, $set: { activePosition: "", lastLogin: new Date() } },
+      { new: true }
+    );
+    if (!updated) return invalid();
+    user.sessionVersion = updated.sessionVersion;
     user.activePosition = "";
-    user.markModified("activePosition");
-    await user.incrementSessionVersion();
+    user.lastLogin = updated.lastLogin;
     await loadAccess(user);
-    user.lastLogin = new Date();
-    await user.save();
 
     // Generate JWT token
     const token = jwt.sign(
@@ -148,11 +138,7 @@ export async function POST(request: NextRequest) {
       path: '/',
     });
 
-    // Add rate limit headers for successful requests
-    response.headers.set('X-RateLimit-Limit', '10');
-    response.headers.set('X-RateLimit-Remaining', rateLimitResult.ipLimit.remainingAttempts.toString());
-    response.headers.set('X-RateLimit-Reset', rateLimitResult.ipLimit.resetTime.toString());
-
+    if (code) response.cookies.set("login-challenge", "", { path: "/api/auth/login", maxAge: 0 });
     return response;
   } catch (error: any) {
     if (error.name === 'ZodError') {

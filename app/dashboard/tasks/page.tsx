@@ -83,7 +83,7 @@ const RecentTasks = ({ tasks }: { tasks: ITask[] }) => {
   // Helper function to strip HTML and get plain text preview
   const getPlainTextPreview = (html: string, maxLength: number = 80): string => {
     const temp = document.createElement('div');
-    temp.innerHTML = html;
+    temp.textContent = html.replace(/<[^>]+>/g, " ");
     const plainText = temp.textContent || temp.innerText || '';
     return plainText.length > maxLength 
       ? plainText.substring(0, maxLength) + '...'

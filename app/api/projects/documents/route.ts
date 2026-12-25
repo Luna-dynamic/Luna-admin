@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withAuth } from "@/lib/api-middleware";
 import { connectDB } from "@/lib/db";
+import { allowedFile } from "@/lib/privateFiles";
 import { event, getProject } from "@/lib/projectAccess";
 import Project from "@/models/Project";
 import type { IUser } from "@/models/User";
@@ -26,10 +27,12 @@ async function documents(request: Request) {
   const form = await request.formData().catch(() => null);
   const file = form?.get("file");
   if (!(file instanceof File) || !file.size || file.size > 3 * 1024 * 1024) return fail("Select a file up to 3 MB.", 400);
+  const bytes = Buffer.from(await file.arrayBuffer());
+  if (!allowedFile(file.type, bytes)) return fail("Choose a PDF, JPEG or PNG file.", 400);
   const name = file.name.slice(0, 180);
   const id = randomUUID();
   await files.insertOne({ project, id, name, size: file.size, date: new Date(), uploadedBy: request.user.name,
-    bytes: Buffer.from(await file.arrayBuffer()) });
+    bytes });
   await Project.updateOne({ _id: project }, { $push: { activity: event(request.user, "Uploaded " + name) }, $inc: { revision: 1 } });
   return NextResponse.json({ id }, { status: 201 });
 }

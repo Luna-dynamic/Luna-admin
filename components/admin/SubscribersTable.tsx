@@ -19,7 +19,10 @@ interface SubscribersTableProps {
 }
 
 const SubscribersTable: React.FC<SubscribersTableProps> = ({  isCompact = false }) => {
-  const {subscribers, loading} = useSubscribers()
+  const [page, setPage] = React.useState(1);
+  const [search, setSearch] = React.useState("");
+  const [status, setStatus] = React.useState("");
+  const {subscribers, loading, error, totalSubs} = useSubscribers(page, search, status)
   if (isCompact) {
 
     return (
@@ -36,7 +39,7 @@ const SubscribersTable: React.FC<SubscribersTableProps> = ({  isCompact = false 
               subscriber.confirmed ? 'text-green-600 bg-green-100' : 'text-yellow-600 bg-yellow-100'
             }`}>
               {subscriber.confirmed ? <CheckCircle className="w-3 h-3 mr-1" /> : <Clock className="w-3 h-3 mr-1" />}
-              {subscriber.confirmed ? 'Confirmed' : 'Pending'}
+              {!subscriber.isActive ? 'Unsubscribed' : subscriber.confirmed ? 'Confirmed' : 'Pending'}
             </div>
           </div>
         ))}
@@ -49,7 +52,18 @@ const SubscribersTable: React.FC<SubscribersTableProps> = ({  isCompact = false 
   return (
    <>
    {
-    loading ? <Loading></Loading> :  <div className="overflow-x-auto">
+    loading ? <Loading></Loading> :      <div className="overflow-x-auto">
+      <div className="flex flex-wrap gap-3 p-4">
+        <form onSubmit={e => { e.preventDefault(); setSearch(String(new FormData(e.currentTarget).get("search"))); setPage(1); }}>
+          <input name="search" type="search" className="rounded-lg border p-2" placeholder="Find email" aria-label="Search subscribers"/>
+          <button className="px-3 text-orange-700">Search</button>
+        </form>
+        <select className="border p-2 rounded-lg" aria-label="Subscription status" value={status} onChange={e => { setPage(1); setStatus(e.target.value); }}>
+          <option value="">All subscribers</option><option value="confirmed">Confirmed</option>
+          <option value="pending">Pending</option><option value="inactive">Unsubscribed</option>
+        </select>
+      </div>
+      {error && <p role="alert" className="p-4">{error}</p>}
       <table className="w-full">
         <thead className="bg-gray-50">
           <tr>
@@ -69,7 +83,7 @@ const SubscribersTable: React.FC<SubscribersTableProps> = ({  isCompact = false 
                   subscriber.confirmed ? 'text-green-600 bg-green-100' : 'text-yellow-600 bg-yellow-100'
                 }`}>
                   {subscriber.confirmed ? <CheckCircle className="w-3 h-3 mr-1" /> : <Clock className="w-3 h-3 mr-1" />}
-                  {subscriber.confirmed ? 'Confirmed' : 'Pending'}
+                  {!subscriber.isActive ? 'Unsubscribed' : subscriber.confirmed ? 'Confirmed' : 'Pending'}
                 </div>
               </td>
               <td className="px-4 lg:px-6 py-4 whitespace-nowrap text-sm text-gray-500">
@@ -79,6 +93,10 @@ const SubscribersTable: React.FC<SubscribersTableProps> = ({  isCompact = false 
           ))}
         </tbody>
       </table>
+      <div className="flex flex-wrap items-center gap-4 p-4">
+        <span>{totalSubs} subscribers</span><button disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
+        <span>Page {page}</span><button disabled={page * 25 >= totalSubs} onClick={() => setPage(page + 1)}>Next</button>
+      </div>
     </div> 
    }
    </>

@@ -11,6 +11,7 @@ export default function BalanceChart({ records }: BalanceChartProps) {
   // Calculate total income and expenses
   const totals = records.reduce(
     (acc, record) => {
+      if (!["approved", "paid"].includes(record.status)) return acc;
       if (record.type === 'income') {
         acc.income += record.amount;
       } else {
@@ -66,7 +67,7 @@ export default function BalanceChart({ records }: BalanceChartProps) {
             <div className="w-24 h-24 bg-white rounded-full flex items-center justify-center">
               <div className="text-center">
                 <div className="text-2xl font-bold text-gray-800">
-                  <span className=" text-xs">KES </span> 
+                  <span className=" text-xs">{records[0]?.currency} </span>
                   {total}
                 </div>
                 <div className="text-xs text-gray-500">Total</div>

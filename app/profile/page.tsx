@@ -9,6 +9,7 @@ import Link from "next/link";
 type Profile = {
   name: string; phone: string; email: string; dateOfBirth: string; country: string; city: string;
   postalCode: string; idKind: string; avatar: string; profileComplete: boolean; pfNumber: string;
+  multifactorAuthentication: boolean;
   role: keyof typeof roleLabels;
 };
 const field = "mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm w-full focus:outline-2 focus:outline-orange-500";
@@ -44,7 +45,7 @@ export default function ProfilePage() {
         <div className="flex justify-between items-center">
           {profile?.profileComplete ? <Link href="/dashboard" className="flex gap-2 items-center"><ArrowLeft size={18}/> Dashboard</Link> :
             <span className="font-bold text-orange-700">LUNA ADMIN</span>}
-          <button className="text-sm flex items-center gap-2" onClick={logout}><LogOut size={16}/> Sign out</button>
+          <button className="text-sm flex items-center gap-2" onClick={logout}><LogOut size={16}/> Sign out on all devices</button>
         </div>
         {message && <p role="status" className="bg-orange-50 rounded-lg p-3">{message}</p>}
         {profile && <form onSubmit={e => { e.preventDefault(); void save(e.currentTarget); }} className="bg-white border border-slate-200 rounded-2xl shadow-sm p-5 sm:p-8 space-y-6">
@@ -78,6 +79,27 @@ export default function ProfilePage() {
           <button className={primary} disabled={busy}>{busy ? "Saving..." : "Save and continue"}</button>
         </form>}
         {profile?.profileComplete && <details className="bg-white rounded-xl border p-5">
+          <summary className="font-semibold cursor-pointer">Two-step sign-in · {profile.multifactorAuthentication ? "On" : "Off"}</summary>
+          <form className="space-y-3 mt-3" onSubmit={async e => {
+            e.preventDefault();
+            const password = new FormData(e.currentTarget).get("password");
+            setBusy(true);
+            try {
+              const response = await fetch("/api/user/security", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ password, enabled: !profile.multifactorAuthentication }),
+              });
+              if (response.ok) window.location.replace("/auth?auth=login");
+              else setMessage((await response.json()).message);
+            } catch { setMessage("Could not update your security settings. Please retry."); }
+            finally { setBusy(false); }
+          }}>
+            <p className="text-sm text-slate-600">Receive a one-time code at {profile.email} when you sign in. Changing this setting signs you out on all devices.</p>
+            <label>Current password<input name="password" type="password" autoComplete="current-password" className={field} required/></label>
+            <button className={primary} disabled={busy}>{profile.multifactorAuthentication ? "Turn off" : "Turn on"} two-step sign-in</button>
+          </form>
+        </details>}
+        {profile?.profileComplete && <details className="bg-white rounded-xl border p-5">
           <summary className="font-semibold cursor-pointer"><ShieldCheck className="inline mr-2" size={18}/>Change password</summary>
           <form className="space-y-3 mt-3" onSubmit={async e => {
             e.preventDefault();
@@ -87,7 +109,7 @@ export default function ProfilePage() {
             else setMessage((await response.json()).message);
           }}>
             <label>Current password<input name="currentPassword" type="password" className={field} required/></label>
-            <label>New password<input name="newPassword" type="password" className={field} required minLength={6}/></label>
+            <label>New password<input name="newPassword" type="password" className={field} required minLength={12} placeholder="At least 12 characters"/></label>
             <button className={primary}>Change password</button>
           </form>
         </details>}

@@ -28,13 +28,11 @@ if (!global.mongoose) {
 export async function connectDB(): Promise<typeof mongoose> {
   // Return existing connection if available
   if (cached.conn) {
-    console.log('Using existing MongoDB connection');
     return cached.conn;
   }
 
   // Return existing promise if connection is in progress
   if (cached.promise) {
-    console.log('MongoDB connection in progress, waiting...');
     return cached.promise;
   }
 
@@ -47,17 +45,15 @@ export async function connectDB(): Promise<typeof mongoose> {
     family: 4, // Use IPv4, skip trying IPv6
   };
 
-  console.log('Connecting to MongoDB...');
 
   try {
     cached.promise = mongoose.connect(MONGODB_URI, opts);
     cached.conn = await cached.promise;
 
-    console.log('✅ Connected to MongoDB successfully');
 
     // Set up event listeners
     mongoose.connection.on('error', (err) => {
-      console.error('❌ MongoDB connection error:', err);
+      console.error("Database connection error");
       cached.conn = null;
       cached.promise = null;
     });
@@ -69,20 +65,18 @@ export async function connectDB(): Promise<typeof mongoose> {
     });
 
     mongoose.connection.on('reconnected', () => {
-      console.log('🔄 MongoDB reconnected');
     });
 
     return cached.conn;
   } catch (error:any) {
     cached.promise = null;
-    console.error('❌ Failed to connect to MongoDB:', error.message);
+    console.error("Database connection failed");
     throw error;
   }
 }
 
 export async function disconnectDB(): Promise<void> {
   if (mongoose.connection.readyState === 0) {
-    console.log('MongoDB already disconnected');
     return;
   }
 
@@ -90,7 +84,6 @@ export async function disconnectDB(): Promise<void> {
     await mongoose.disconnect();
     cached.conn = null;
     cached.promise = null;
-    console.log('✅ Disconnected from MongoDB');
   } catch (error) {
     console.error('❌ Error disconnecting from MongoDB:', error);
     throw error;

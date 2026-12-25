@@ -1,3 +1,4 @@
+import { codeHash, limitAuth } from "@/lib/security";
 import { ensurePF } from "@/lib/staffNumber";
 
 // @/app/api/auth/verify-email/route.ts
@@ -19,12 +20,14 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json();
     const { email, code } = verifySchema.parse(body);
+    const blocked = await limitAuth(request, "verify", email);
+    if (blocked) return blocked;
     // Find user
     const user = await User.findOne({ email: email.toLowerCase() });
-    if (!user) {
+    if (!user || !user.isActive || user.isEmailVerified) {
       return returnError({
-        message: 'User not found',
-        status: 404,
+        message: 'Invalid or expired verification code',
+        status: 400,
       });
     }
 
@@ -32,7 +35,7 @@ export async function POST(request: NextRequest) {
     const verificationCode = await VerificationCode.findOneAndDelete({
       userId: user._id,
       type: VerificationCodeType.EmailVerification,
-      code,
+      code: { $in: [codeHash(String(user._id), code), code] },
       expiresAt: { $gt: new Date() },
     });
 

@@ -1,12 +1,16 @@
 // @/lib/api-middleware.ts
-import { fullAdmin } from "@/lib/access";
+import { crossOrigin } from "@/lib/security";
+import { fullAdmin, navigation } from "@/lib/access";
 import { NextRequest } from 'next/server';
 import { returnError } from '@/lib/response';
 import { verifyAuthToken } from '@/lib/auth';
 
-export function withAuth(handler: Function, options?: { roles?: string[]; setup?: boolean }) {
+export function withAuth(handler: Function, options?: { roles?: string[]; setup?: boolean; relations?: boolean }) {
   return async (request: NextRequest, context?: any) => {
     try {
+      if (!["GET", "HEAD"].includes(request.method) && crossOrigin(request)) {
+        return returnError({ status: 403, message: "Origin denied" });
+      }
       const authResult = await verifyAuthToken(request);
 
       if (!authResult.success) {
@@ -33,7 +37,8 @@ export function withAuth(handler: Function, options?: { roles?: string[]; setup?
       }
 
       // Check role if specified
-      if (options?.roles && (!options.roles.includes(authResult.user!.role) || !fullAdmin(authResult.user!))) {
+      const delegated = options?.relations && navigation(authResult.user!).relations;
+      if (!delegated && options?.roles && (!options.roles.includes(authResult.user!.role) || !fullAdmin(authResult.user!))) {
         return returnError({
           message: 'Insufficient permissions',
           status: 403,

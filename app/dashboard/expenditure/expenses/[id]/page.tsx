@@ -133,7 +133,7 @@ export default function ExpenseDetailPage() {
           <span className="text-sm font-medium">Back to Expenses</span>
         </Link>
 
-        {!user?.access && user?.role === "super_admin" && <div className="flex gap-2">
+        {["draft", "rejected"].includes(record.status) && record.submittedBy?._id === user?.id && (!user?.access || record.positionId === user.access.selected) && <div className="flex gap-2">
           <Link
             href={`/dashboard/expenditure/expenses/${id}/edit`}
             className="flex items-center gap-2 px-4 py-2 bg-orange-500 text-white rounded-lg hover:bg-orange-600 transition-colors"

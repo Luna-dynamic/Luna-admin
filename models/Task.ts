@@ -22,6 +22,8 @@ export interface ITask extends Document {
   department?: string;
   pathwayId?: string;
   positionId?: string;
+  lastOverdueNotification?: Date;
+  lastDueSoonNotification?: Date;
   project?: string;
   reviewedBy?: string;
   title: string;
@@ -93,6 +95,7 @@ const TaskSchema = new Schema<ITask>({
   department: { type: String, index: true },
   pathwayId: { type: String, index: true },
   positionId: { type: String, index: true },
+  lastOverdueNotification: Date, lastDueSoonNotification: Date,
   project: { type: String },
   reviewedBy: { type: String },
   title: {
@@ -297,16 +300,6 @@ TaskSchema.statics.getTaskStats = function(userId: string, userRole: string) {
     }
   ]);
 };
-
-// Pre-save middleware
-TaskSchema.pre('save', function(this: ITask, next) {
-  // Ensure assignedBy and assignedTo are different users
-  if (this.assignedBy.userId.toString() === this.assignedTo.userId.toString()) {
-    const error = new Error('Cannot assign task to yourself');
-    return next(error);
-  }
-  next();
-});
 
 // Create and export the model
 const Task: Model<ITask> = mongoose.models.Task || mongoose.model<ITask>('Task', TaskSchema);

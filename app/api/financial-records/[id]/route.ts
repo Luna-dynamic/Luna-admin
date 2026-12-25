@@ -1,7 +1,8 @@
-import { financialScope, actorName } from "@/lib/financialAudit";
+import { decisionScope, financialScope, financialProject, actorName } from "@/lib/financialAudit";
 import { isAdministrator } from "@/lib/projects";
 // app/api/financial-records/[id]/route.ts
 import { NextRequest, NextResponse } from 'next/server';
+import { privateAttachments } from "@/lib/privateFiles";
 import FinancialRecord, { IFinancialRecord } from '@/models/FinancialRecord';
 import { connectDB } from '@/lib/db';
 import { IUser } from '@/models/User';
@@ -38,7 +39,7 @@ async function getFinancialRecordHandler(
   } catch (error: any) {
     console.error('Error fetching financial record:', error);
     return NextResponse.json(
-      { success: false, error: error.message },
+      { success: false, error: "Unable to process this record." },
       { status: 500 }
     );
   }
@@ -56,8 +57,7 @@ async function updateFinancialRecordHandler(
     const user = (request as any).user as IUser;
     const userId = user._id;
 
-    // Check authorization
-    if (user.organization ? !user.organization.approvals : !isAdministrator(user.role)) {
+    if (["approved", "rejected", "paid"].includes(body.status) && (user.organization ? !user.organization.approvals : !isAdministrator(user.role))) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized - Insufficient permissions' },
         { status: 403 }
@@ -65,7 +65,11 @@ async function updateFinancialRecordHandler(
     }
 
     // Fetch existing record
-    const existingRecord: IFinancialRecord | null = await FinancialRecord.findOne({ _id: id, ...financialScope(user) });
+    const decision = ["approved", "rejected", "paid"].includes(body.status) &&
+      Object.keys(body).every(k => ["status", "keepExistingAttachments", "paymentReference"].includes(k));
+    const existingRecord: IFinancialRecord | null = await FinancialRecord.findOne({
+      _id: id, ...(decision ? decisionScope(user, body.status === "paid") : financialScope(user)),
+    });
     if (!existingRecord) {
       return NextResponse.json(
         { success: false, error: 'Financial record not found' },
@@ -73,34 +77,45 @@ async function updateFinancialRecordHandler(
       );
     }
 
-    if ((user.organization || user.role !== "super_admin") && (!["approved", "rejected"].includes(body.status) || Object.keys(body).some(k => k !== "status" && k !== "keepExistingAttachments"))) {
-      return NextResponse.json({ error: "Only Super Admin can edit financial records." }, { status: 403 });
+    const owner = String(existingRecord.submittedBy?._id) === String(userId) &&
+      (!user.organization || existingRecord.positionId === user.organization.selected);
+    if (!decision) {
+      const draft = owner && ["draft", "rejected"].includes(existingRecord.status || "");
+      const systemEdit = !user.organization && user.role === "super_admin" && existingRecord.status === "pending";
+      if ((!draft && !systemEdit) || (body.status && !["draft", "pending"].includes(body.status)) ||
+          (systemEdit && body.status && body.status !== "pending") || (body.type && body.type !== existingRecord.type)) {
+        return NextResponse.json({ error: "Only the submitter can edit a draft or return a rejected record for review." }, { status: 403 });
+      }
+      if (existingRecord.project && !await financialProject(user, existingRecord.project, true)) {
+        return NextResponse.json({ error: "This project is closed or unavailable." }, { status: 403 });
+      }
     }
     // Track status changes
     const originalStatus = existingRecord.status?.toLowerCase();
     const newStatus = body.status?.toLowerCase();
     const statusChanged = newStatus && originalStatus !== newStatus;
 
-    if (user.organization && (originalStatus !== "pending" || String(existingRecord.submittedBy) === String(userId))) {
-      return NextResponse.json({ error: "A different reviewer must review a pending record." }, { status: 403 });
+    if (decision && (originalStatus !== (newStatus === "paid" ? "approved" : "pending") ||
+        (newStatus === "paid" && (typeof body.paymentReference !== "string" || !body.paymentReference.trim() || body.paymentReference.length > 120)))) {
+      return NextResponse.json({ error: "Check the current status and payment reference." }, { status: 409 });
     }
     if (statusChanged && ["approved", "paid"].includes(newStatus) &&
-        (String(existingRecord.submittedBy) === String(userId) ||
+        (String(existingRecord.submittedBy?._id) === String(userId) ||
          (newStatus === "paid" && originalStatus !== "approved") ||
          (newStatus === "approved" && originalStatus !== "pending"))) {
       return NextResponse.json({ error: "A different reviewer must approve a pending expense before payment." }, { status: 403 });
     }
-    if (existingRecord.generatorId && Object.keys(body).some(k => k !== "status" && k !== "keepExistingAttachments")) {
+    if (existingRecord.generatorId && !decision) {
       return NextResponse.json({ error: "Edit this document in its generator." }, { status: 403 });
     }
-    if (["approved", "paid"].includes(originalStatus || "") && statusChanged && newStatus !== "paid") {
+    if (["approved", "paid"].includes(originalStatus || "") && (!decision || newStatus !== "paid")) {
       return NextResponse.json({ error: "Approved or paid records cannot be reopened." }, { status: 403 });
     }
     // Build update data
     const updateData: any = {
       title: body.title ?? existingRecord.title,
       description: body.description ?? existingRecord.description,
-      amount: body.amount !== undefined ? parseFloat(body.amount) : existingRecord.amount,
+      amount: body.amount !== undefined ? Number(body.amount) : existingRecord.amount,
       currency: body.currency ?? existingRecord.currency,
       category: body.category ?? existingRecord.category,
       date: body.date ? new Date(body.date) : existingRecord.date,
@@ -109,6 +124,15 @@ async function updateFinancialRecordHandler(
       status: body.status ?? existingRecord.status,
     };
 
+    if (!decision && (!Number.isFinite(updateData.amount) || updateData.amount <= 0 || updateData.amount > 1e12 ||
+        !/^[A-Z]{3}$/.test(updateData.currency) || typeof updateData.title !== "string" || !updateData.title.trim() ||
+        updateData.title.length > 200 || typeof updateData.description !== "string" || updateData.description.length > 4000)) {
+      return NextResponse.json({ error: "Check the record details." }, { status: 400 });
+    }
+    if (statusChanged && (newStatus === "pending" || newStatus === "draft")) {
+      if (newStatus === "pending") updateData.dateSubmitted = new Date();
+      updateData.$unset = { reviewerName: 1, reviewedAt: 1 };
+    }
     if (["approved", "paid"].includes(newStatus || originalStatus || "") &&
         (updateData.amount !== existingRecord.amount || updateData.type !== existingRecord.type ||
          updateData.currency !== existingRecord.currency)) {
@@ -128,6 +152,8 @@ async function updateFinancialRecordHandler(
     // Track payment
     if (statusChanged && newStatus === 'paid') {
       updateData.datePaid = new Date();
+      updateData.paidBy = userId;
+      updateData.paymentReference = body.paymentReference?.trim();
       updateData.paidByName = actorName(user);
       // If not already approved, set approval info
       if (originalStatus !== 'approved' && !existingRecord.approvedBy) {
@@ -136,16 +162,16 @@ async function updateFinancialRecordHandler(
       }
     }
 
-    // Handle attachments
-    const keepExisting = body.keepExistingAttachments !== false;
-    let attachments = keepExisting ? [...(existingRecord.attachments ?? [])] : [];
-
-    // Add new attachments if provided
-    if (body.attachments && Array.isArray(body.attachments)) {
-      attachments = [...attachments, ...body.attachments];
+    if (!decision && body.attachments) {
+      if (!Array.isArray(body.attachments)) return NextResponse.json({ error: "Check attachments." }, { status: 400 });
+      const previous = existingRecord.attachments || [];
+      const files = privateAttachments(body.attachments.filter((file: { url: string }) => !previous.some(p => p.url === file?.url)));
+      if (!files || previous.length + files.attachments.length > 5) {
+        return NextResponse.json({ error: "Check the files and attachment limit." }, { status: 400 });
+      }
+      updateData.attachments = [...previous, ...files.attachments];
+      if (files.privateFiles.length) updateData.$push = { privateFiles: { $each: files.privateFiles } };
     }
-
-    updateData.attachments = attachments;
 
     // Update the record
     const record = await FinancialRecord.findOneAndUpdate(
@@ -163,7 +189,7 @@ async function updateFinancialRecordHandler(
   } catch (error: any) {
     console.error('Error updating financial record:', error);
     return NextResponse.json(
-      { success: false, error: error.message },
+      { success: false, error: "Unable to process this record." },
       { status: 500 }
     );
   }
@@ -180,14 +206,14 @@ async function deleteFinancialRecordHandler(
     const user = (request as any).user as IUser;
 
     // Check authorization - only super_admin can delete
-    if (user.organization || user.role !== 'super_admin') {
+    if (!user.organization && user.role !== "super_admin") {
       return NextResponse.json(
         { success: false, error: 'Unauthorized - Only super admins can delete records' },
         { status: 403 }
       );
     }
 
-    const record = await FinancialRecord.findOne({ _id: id, ...financialScope(user) });
+    const record = await FinancialRecord.findOne({ _id: id, ...financialScope(user, !!user.organization) });
 
     if (!record) {
       return NextResponse.json(
@@ -196,7 +222,9 @@ async function deleteFinancialRecordHandler(
       );
     }
 
-    await FinancialRecord.findByIdAndDelete(id);
+    if (record.status !== "draft" || record.generatorId) return NextResponse.json({ error: "Only drafts can be deleted." }, { status: 409 });
+    const removed = await FinancialRecord.deleteOne({ _id: id, status: "draft", updatedAt: record.updatedAt });
+    if (!removed.deletedCount) return NextResponse.json({ error: "Record changed. Reload first." }, { status: 409 });
 
     return NextResponse.json({
       success: true,
@@ -205,7 +233,7 @@ async function deleteFinancialRecordHandler(
   } catch (error: any) {
     console.error('Error deleting financial record:', error);
     return NextResponse.json(
-      { success: false, error: error.message },
+      { success: false, error: "Unable to process this record." },
       { status: 500 }
     );
   }

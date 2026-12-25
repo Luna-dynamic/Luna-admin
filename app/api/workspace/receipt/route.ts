@@ -1,3 +1,4 @@
+import { allowedFile } from "@/lib/privateFiles";
 import { financialScope } from "@/lib/financialAudit";
 import { NextRequest, NextResponse } from "next/server";
 import { withAuth } from "@/lib/api-middleware";
@@ -19,7 +20,7 @@ async function receipt(request: Request) {
     project: string; submittedBy: string; assignedTo?: string; status: string; type: string;
   }>();
   if (!record) return denied();
-  const owner = String(record.submittedBy) === String(user._id);
+  const owner = String(record.submittedBy) === String(user._id) || String((record.submittedBy as unknown as { _id: string })?._id) === String(user._id);
 
   if (request.method === "GET") {
     const file = await FinancialRecord.findOne({ _id: id, ...scope }).select("+receipt");
@@ -36,9 +37,11 @@ async function receipt(request: Request) {
       !["application/pdf", "image/png", "image/jpeg"].includes(file.type)) {
     return NextResponse.json({ message: "Choose a PDF, PNG or JPEG up to 3 MB." }, { status: 400 });
   }
+  const bytes = Buffer.from(await file.arrayBuffer());
+  if (!allowedFile(file.type, bytes)) return denied();
   const result = await FinancialRecord.updateOne(
     { _id: id, status: "draft", ...financialScope(user, true) },
-    { $set: { receipt: { data: Buffer.from(await file.arrayBuffer()), type: file.type }, hasReceipt: true } },
+    { $set: { receipt: { data: bytes, type: file.type }, hasReceipt: true } },
   );
   return result.matchedCount ? NextResponse.json({ message: "Receipt saved." }) : denied();
 }

@@ -56,7 +56,6 @@ export async function verifyAuthToken(request: NextRequest): Promise<AuthResult>
 
     return { success: true, user: await loadAccess(user) };
   } catch (error) {
-    console.log(error)
     return { success: false, error: 'Invalid token' };
   }
 }

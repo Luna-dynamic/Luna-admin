@@ -24,6 +24,7 @@ async function profile(request: Request) {
     name: user.name, email: user.email, phone: user.phone, dateOfBirth: user.dateOfBirth,
     country: user.country, city: user.city, postalCode: user.postalCode, idKind: user.idKind,
     avatar: user.avatar, profileComplete: user.profileComplete, pfNumber: await ensurePF(user),
+    multifactorAuthentication: !!user.multifactorAuthentication,
     role: user.role, canReservePF: canReservePF(user),
   } });
 }

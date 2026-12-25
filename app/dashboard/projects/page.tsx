@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { Plus, Search, Users, CalendarDays, FolderKanban, CircleCheck, Clock3, Activity, ArrowUpRight } from "lucide-react";
-import { statuses, type Project, type Member } from "@/lib/projects";
+import { isLate, statuses, type Project, type Member } from "@/lib/projects";
 import { Badge, Progress, ProjectAvatar, ProjectForm, TaskForm, request, field, panel, dates, mainButton, plainButton } from "@/components/projects/ProjectForms";
 
 export default function ProjectsPage() {
@@ -18,12 +18,13 @@ export default function ProjectsPage() {
   const projects = data?.projects ?? [];
   const owner = (p: Project) => data?.people.find(person => person.id === p.owner)?.name || "Unavailable";
   const cards = [
+    { label: "Overdue", value: "Overdue", icon: Clock3 },
     { label: "Total projects", value: "", icon: FolderKanban },
     { label: "Active projects", value: "Active", icon: Activity },
-    { label: "In planning", value: "Planning", icon: Clock3 },
+
     { label: "Completed", value: "Completed", icon: CircleCheck },
   ];
-  const filtered = projects.filter(p => (!status || p.status === status) && (!category || p.category === category) &&
+  const filtered = projects.filter(p => (!status || (status === "Overdue" ? isLate(p) : p.status === status)) && (!category || p.category === category) &&
     [p.name, p.description, p.category, owner(p)].join(" ").toLowerCase().includes(search.trim().toLowerCase()))
     .sort((a, b) => sort === "name" ? a.name.localeCompare(b.name) : sort === "progress" ? b.progress - a.progress :
       sort === "end" ? (a.end || "9999").localeCompare(b.end || "9999") : b.updatedAt.localeCompare(a.updatedAt));
@@ -42,7 +43,7 @@ export default function ProjectsPage() {
         {cards.map(({ label, value, icon: Icon }) => <button key={label} aria-pressed={status === value} onClick={() => setStatus(status === value ? "" : value)}
           className={panel + " text-left hover:border-orange-400 transition-colors " + (status === value ? "ring-1 ring-orange-400" : "")}>
           <div className="flex justify-between gap-2 text-slate-600 text-sm"><span>{label}</span><Icon size={18}/></div>
-          <div className="text-3xl font-bold mt-3">{projects.filter(p => !value || p.status === value).length}</div>
+          <div className="text-3xl font-bold mt-3">{projects.filter(p => !value || (value === "Overdue" ? isLate(p) : p.status === value)).length}</div>
         </button>)}
       </section>
       <section className="grid sm:grid-cols-2 xl:grid-cols-5 gap-3">
@@ -50,7 +51,7 @@ export default function ProjectsPage() {
           <input type="search" aria-label="Search projects" className={field + " pl-10"} placeholder="Search projects or owners" value={search} onChange={e => setSearch(e.target.value)}/>
         </label>
         <select className={field} aria-label="Status" value={status} onChange={e => setStatus(e.target.value)}>
-          <option value="">All statuses</option>{statuses.map(s => <option key={s}>{s}</option>)}
+          <option value="">All statuses</option><option>Overdue</option>{statuses.map(s => <option key={s}>{s}</option>)}
         </select>
         <select className={field} aria-label="Category" value={category} onChange={e => setCategory(e.target.value)}>
           <option value="">All categories</option>{[...new Set(projects.map(p => p.category).filter(Boolean))].sort().map(c => <option key={c}>{c}</option>)}
@@ -74,6 +75,7 @@ export default function ProjectsPage() {
           </div>
           <div className="flex flex-wrap gap-3 justify-between text-sm"><span>{owner(p)}</span><span className="flex gap-1 items-center"><Users size={16}/>{p.members.length} members</span></div>
           <Progress value={p.progress}/>
+          <p className="text-sm">{p.openTasks || 0} open tasks {isLate(p) && <strong className="text-red-700">· Overdue</strong>}</p>
           <div className="border-t border-slate-100 pt-3 text-sm text-slate-600 space-y-2">
             <p className="flex gap-2 items-center"><CalendarDays size={15}/>{dates(p.start)} to {dates(p.end)}</p>
             <p className="text-xs text-slate-500">Updated {dates(p.updatedAt)}</p>

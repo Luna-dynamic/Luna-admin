@@ -6,13 +6,13 @@ import VerificationCode, { VerificationCodeType } from '@/models/VerificationCod
 import { returnSuccess, returnError } from '@/lib/response';
 import { connectDB } from '@/lib/db';
 import { sendVerificationEmail } from '@/lib/email';
-import { generateVerificationCode } from '@/lib/utils';
+import { codeHash, generateVerificationCode, limitAuth, newPassword } from "@/lib/security";
 import { checkUpstashRegistrationRateLimit, recordUpstashFailedRegistration } from '@/lib/rateLimiting/upstashRegistrationRateLimit';
 
 const registerSchema = z.object({
   name: z.string().min(2).max(50),
   email: z.string().email(),
-  password: z.string().min(6),
+  password: newPassword,
   role: z.literal('normal').optional(),
 });
 
@@ -23,6 +23,8 @@ export async function POST(request: NextRequest) {
     
     const { name, email, password } = registerSchema.parse(body);
 
+    const blocked = await limitAuth(request, "register", email, 3);
+    if (blocked) return blocked;
     // Check rate limits BEFORE processing registration
     const rateLimitResult = await checkUpstashRegistrationRateLimit(request, email);
     
@@ -84,7 +86,7 @@ export async function POST(request: NextRequest) {
     const verificationCode = new VerificationCode({
       userId: user._id,
       type: VerificationCodeType.EmailVerification,
-      code,
+      code: codeHash(String(user._id), code),
       expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000), // 24 hours
     });
 
@@ -96,7 +98,7 @@ export async function POST(request: NextRequest) {
     } catch (emailError) {
       // If email sending fails, we should still consider the registration successful
       // but log the error for monitoring
-      console.error('Failed to send verification email:', emailError);
+      console.error("Verification delivery failed");
     }
 
     // Return success response with rate limit headers

@@ -15,6 +15,7 @@ interface FormData {
 }
 
 interface ApiResponse {
+  requiresCode?: boolean;
   success: boolean;
   message?: string;
   data?: any;
@@ -33,6 +34,7 @@ export default function AuthPage() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [signInCode, setSignInCode] = useState(false);
   const [showVerification, setShowVerification] = useState(false);
   const [verificationCode, setVerificationCode] = useState('');
   const [verificationEmail, setVerificationEmail] = useState('');
@@ -106,8 +108,8 @@ export default function AuthPage() {
 
     if (!formData.password.trim()) {
       newErrors.password = 'Password is required';
-    } else if (formData.password.length < 6) {
-      newErrors.password = 'Password must be at least 6 characters';
+    } else if (!isLogin && (formData.password.length < 12 || new TextEncoder().encode(formData.password).length > 72)) {
+      newErrors.password = 'Use at least 12 characters and at most 72 bytes';
     }
 
     if (!isLogin && !formData.confirmPassword.trim()) {
@@ -157,6 +159,14 @@ export default function AuthPage() {
       const data: ApiResponse = await response.json();
 
       if (data.success) {
+        if (data.requiresCode) {
+          setSignInCode(true);
+          setVerificationEmail(formData.email);
+          setVerificationCode("");
+          setFormData(prev => ({ ...prev, password: "" }));
+          setShowVerification(true);
+          return;
+        }
         if (isLogin) {
           setMessage({ type: 'success', text: data.message || 'Login successful!' });
           // Redirect to dashboard or reload page
@@ -188,7 +198,7 @@ export default function AuthPage() {
     setMessage(null);
 
     try {
-      const response = await fetch('/api/auth/email/verify', {
+      const response = await fetch(signInCode ? '/api/auth/login' : '/api/auth/email/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -200,6 +210,7 @@ export default function AuthPage() {
       const data: ApiResponse = await response.json();
 
       if (data.success) {
+        if (signInCode) return window.location.assign("/dashboard");
         setMessage({ type: 'success', text: 'Email verified. Sign in to open your workspace.' });
         setTimeout(() => {
           setShowVerification(false);
@@ -269,7 +280,7 @@ export default function AuthPage() {
   if(userloading) return <Loading dark full></Loading>
 
   if (showVerification) {
-    return VerificationComponent(verificationEmail, message, verificationCode, setVerificationCode, handleVerification, loading, resendVerification);
+    return VerificationComponent(verificationEmail, message, verificationCode, setVerificationCode, handleVerification, loading, resendVerification, signInCode);
   }
 
   return (
@@ -498,14 +509,14 @@ export default function AuthPage() {
   );
 }
 
-function VerificationComponent(verificationEmail: string, message: { type: "success" | "error"; text: string; } | null, verificationCode: string, setVerificationCode: React.Dispatch<React.SetStateAction<string>>, handleVerification: () => Promise<void>, loading: boolean, resendVerification: () => Promise<void>) {
+function VerificationComponent(verificationEmail: string, message: { type: "success" | "error"; text: string; } | null, verificationCode: string, setVerificationCode: React.Dispatch<React.SetStateAction<string>>, handleVerification: () => Promise<void>, loading: boolean, resendVerification: () => Promise<void>, signInCode: boolean) {
     return <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 flex items-center justify-center p-4">
         <div className="bg-slate-800 border border-slate-700/50 rounded-2xl shadow-2xl p-8 w-full max-w-md transform transition-all duration-500 scale-100 backdrop-blur-sm">
             <div className="text-center mb-8">
                 <div className="w-16 h-16 bg-gradient-to-r from-yellow-400 via-orange-500 to-red-500 rounded-xl flex items-center justify-center mx-auto mb-4 shadow-lg">
                     <Mail className="w-8 h-8 text-white" />
                 </div>
-                <h2 className="text-2xl font-bold text-white mb-2">Verify Your Email</h2>
+                <h2 className="text-2xl font-bold text-white mb-2">{signInCode ? "Confirm sign-in" : "Verify Your Email"}</h2>
                 <p className="text-slate-300">
                     We sent a verification code to
                     <br />
@@ -526,7 +537,7 @@ function VerificationComponent(verificationEmail: string, message: { type: "succ
                 </div>
             )}
 
-            <form className="space-y-6">
+            <form className="space-y-6" onSubmit={e => { e.preventDefault(); if (!loading) void handleVerification(); }}>
                 <div>
                     <label className="block text-sm font-medium text-slate-300 mb-2">
                         Verification Code
@@ -534,6 +545,7 @@ function VerificationComponent(verificationEmail: string, message: { type: "succ
                     <input
                         type="text"
                         value={verificationCode}
+                        autoComplete="one-time-code" inputMode="numeric" autoFocus
                         onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                         placeholder="Enter 6-digit code"
                         className="w-full px-4 py-3 bg-slate-700/50 border border-slate-600 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-transparent transition-all text-center text-2xl tracking-widest text-white placeholder-slate-400"
@@ -541,26 +553,25 @@ function VerificationComponent(verificationEmail: string, message: { type: "succ
                 </div>
 
                 <button
-                    type="button"
-                    onClick={handleVerification}
+                    type="submit"
                     disabled={loading || verificationCode.length !== 6}
                     className="w-full bg-gradient-to-r from-yellow-400 via-orange-500 to-red-500 hover:from-yellow-500 hover:via-orange-600 hover:to-red-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold py-3 px-4 rounded-lg transition-all flex items-center justify-center gap-2 shadow-lg"
                 >
                     {loading ? (
                         <Loader2 className="w-5 h-5 animate-spin" />
                     ) : (
-                        'Verify Email'
+                        signInCode ? 'Sign in' : 'Verify Email'
                     )}
                 </button>
 
                 <div className="text-center">
                     <button
                         type="button"
-                        onClick={resendVerification}
+                        onClick={signInCode ? () => window.location.assign("/auth?auth=login") : resendVerification}
                         disabled={loading}
                         className="text-orange-400 hover:text-orange-300 text-sm font-medium transition-colors"
                     >
-                        Didn't receive the code? Resend
+                        {signInCode ? "Return to sign-in for a new code" : "Resend code"}
                     </button>
                 </div>
             </form>

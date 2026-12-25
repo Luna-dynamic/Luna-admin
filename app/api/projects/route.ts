@@ -15,6 +15,8 @@ const schema = z.object({
   avatar: z.union([z.literal(""), z.string().max(100000).regex(/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/=]+$/)]).optional(),
   name: z.string().trim().min(1).max(150), description: z.string().trim().max(4000),
   category: z.string().trim().max(100), owner: id, members: z.array(id).max(1000),
+  ownerPosition: z.string().uuid().optional(), memberPositions: z.array(z.string().uuid()).max(1000).optional(),
+  budget: z.number().min(0).max(1e12).optional(), budgetCurrency: z.string().regex(/^[A-Z]{3}$/).optional(),
   start: date, end: date, objectives: z.string().trim().max(5000),
   milestones: z.array(z.object({ id: z.string().uuid(), title: z.string().trim().min(1).max(200),
     due: date, done: z.boolean() })).max(250),
@@ -34,31 +36,48 @@ async function list(request: Request) {
   const select = "name pfNumber";
   const directory = (filter: object) => User.find(filter).select(select).sort({ name: 1 })
     .lean<IUser[]>().then(users => users.map(p => ({ id: String(p._id), name: p.name, pfNumber: p.pfNumber })));
+  const options = (people: Awaited<ReturnType<typeof directory>>, project?: StoredProject) => {
+    if (!user.organization) return people;
+    const positions = projectPeople(user);
+    const choices = positions.flatMap(p => {
+      const member = people.find(person => person.id === p.holder);
+      return member ? [{ ...member, positionId: p.id, title: p.title + " · " + p.department }] : [];
+    });
+    return [...choices, ...people.filter(person => project?.members.includes(person.id) &&
+      !choices.some(choice => choice.id === person.id))];
+  };
   if (!id) {
     const projects = await Project.find(projectFilter(user)).select("-activity").sort({ updatedAt: -1 }).lean<StoredProject[]>();
     const people = await directory(user.organization ?
       { _id: { $in: projectPeople(user).map(p => p.holder) }, isActive: true, isEmailVerified: true } : admin ? { isActive: true, isEmailVerified: true } :
       { _id: { $in: projects.map(p => p.owner) } });
-    return NextResponse.json({ projects: projects.map(p => serialize(p, user)), people, admin });
+    const counts = await Task.aggregate([
+      { $match: { pathwayId: { $in: projects.map(p => String(p._id)) }, status: { $in: ["pending", "in_progress"] } } },
+      { $group: { _id: "$pathwayId", openTasks: { $sum: 1 },
+        overdueTasks: { $sum: { $cond: [{ $and: [{ $ne: ["$dueDate", null] }, { $lt: ["$dueDate", new Date()] }] }, 1, 0] } } } },
+    ]);
+    return NextResponse.json({ projects: projects.map(p => ({
+      ...serialize(p, user), ...counts.find(c => c._id === String(p._id)),
+    })), people: options(people), admin });
   }
   const project = await getProject(user, id);
   if (!project) return fail("Project unavailable.", 404);
   const db = (await connectDB()).connection.db!;
   const [people, tasks, documents] = await Promise.all([
     directory(user.organization ? { _id: { $in: [...new Set([...projectPeople(user).map(p => p.holder), ...project.members])] } } : admin ? { $or: [{ isActive: true, isEmailVerified: true }, { _id: { $in: project.members } }] } : { _id: { $in: project.members } }),
-    Task.find({ pathwayId: id }).select("title description status priority assignedTo.name assignedTo.userId dueDate")
+    Task.find({ pathwayId: id }).select("title description status priority positionId assignedTo.name assignedTo.userId dueDate")
       .sort({ createdAt: -1 }).lean(),
     db.collection("project_documents").find({ project: id }).project({ bytes: 0 }).sort({ date: -1 }).toArray(),
   ]);
   const editable = admin && manageProject(user, project);
-  return NextResponse.json({ project: serialize(project, user), people, tasks, documents, admin: editable, userId: String(user._id) });
+  return NextResponse.json({ project: serialize(project, user), people: options(people, project), selected: user.organization?.selected, tasks, documents, admin: editable, userId: String(user._id) });
 }
 
 async function save(request: Request) {
   const user = request.user;
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return fail("Check the project name, owner, dates and milestones.");
-  const { id, revision, ...fields } = parsed.data;
+  const { id, revision, ownerPosition, memberPositions, ...fields } = parsed.data;
   await connectDB();
   const admin = canManageProjects(user);
   const existing = id ? await getProject(user, id) : null;
@@ -74,10 +93,11 @@ async function save(request: Request) {
   }
   if (fields.start && fields.end && fields.start > fields.end) return fail("Completion must follow the start date.");
   if (fields.status === "Completed" && fields.milestones.some(m => !m.done)) return fail("Finish the milestones first.");
-  if (id && fields.status === "Completed" && await Task.exists({ pathwayId: id, status: { $in: ["pending", "in_progress"] } })) {
+  if (id && ["Completed", "Archived"].includes(fields.status) && await Task.exists({ pathwayId: id, status: { $in: ["pending", "in_progress"] } })) {
     return fail("Complete the project tasks before closing the project.");
   }
   if (new Set(fields.milestones.map(m => m.id)).size !== fields.milestones.length) return fail("Duplicate milestone.");
+  if (fields.budget && !fields.budgetCurrency) return fail("Choose a budget currency.");
   const added = fields.members.filter(m => !existing?.members.includes(m));
   let membership = {};
   if (user.organization) {
@@ -85,9 +105,19 @@ async function save(request: Request) {
     const select = (holder: string) => branch.find(p => p.holder === holder && existing?.memberPositions?.includes(p.id)) ??
       branch.find(p => p.holder === holder && p.id === user.organization!.selected) ??
       (branch.filter(p => p.holder === holder).length === 1 ? branch.find(p => p.holder === holder) : undefined);
-    const chosen = fields.members.map(select);
-    if (chosen.some(p => !p)) return fail("Choose members with a single position in your reporting line.", 403);
-    membership = { ownerPosition: select(fields.owner)!.id, memberPositions: chosen.map(p => p!.id) };
+    const owner = ownerPosition ? branch.find(p => p.id === ownerPosition && p.holder === fields.owner) : select(fields.owner);
+    const chosen = memberPositions ? [...new Set([owner?.id, ...memberPositions])].map(id => branch.find(p => p.id === id))
+      : fields.members.map(select);
+    if (!owner || chosen.some(p => !p) || fields.members.some(id => !chosen.some(p => p?.holder === id)) ||
+        chosen.some(p => !fields.members.includes(p!.holder))) {
+      return fail("Choose an active position for each project member in your reporting line.", 403);
+    }
+    const positionIds = chosen.map(p => p!.id);
+    const removed = existing?.memberPositions?.filter(id => !positionIds.includes(id)) || [];
+    if (removed.length && await Task.exists({ pathwayId: id, positionId: { $in: removed }, status: { $in: ["pending", "in_progress"] } })) {
+      return fail("Reassign or complete open tasks before removing positions.");
+    }
+    membership = { ownerPosition: owner.id, memberPositions: positionIds };
   }
   const count = await User.countDocuments({ _id: { $in: added }, isEmailVerified: true, isActive: true });
   if (count !== added.length) return fail("Choose active, verified members.");
@@ -101,6 +131,7 @@ async function save(request: Request) {
     status: { $in: ["pending", "in_progress"] } })) return fail("Reassign or complete open tasks before removing members.");
   const changes = [];
   if (fields.avatar !== undefined && fields.avatar !== existing.avatar) changes.push(fields.avatar ? "Updated project image" : "Removed project image");
+  if (fields.budget !== existing.budget || fields.budgetCurrency !== existing.budgetCurrency) changes.push("Updated project budget");
   if (fields.status !== existing.status) changes.push("Status changed to " + fields.status);
   if (fields.progress !== existing.progress) changes.push("Progress updated to " + fields.progress + "%");
   if (added.length || removed.length) changes.push("Updated members");

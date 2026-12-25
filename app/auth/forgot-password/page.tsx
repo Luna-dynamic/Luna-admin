@@ -197,7 +197,7 @@ export default function ForgotPasswordPage() {
                   Check Your Email
                 </h2>
                 <p className="text-gray-600 text-sm mb-6">
-                  We&apos;ve sent a password reset link to <strong>{formData.email}</strong>
+                  If an eligible account exists, a reset link will arrive at <strong>{formData.email}</strong>. The link expires in 30 minutes.
                 </p>
 
                 {success && (

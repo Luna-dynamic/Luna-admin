@@ -36,11 +36,12 @@ export interface Partner {
   email: string;
   phone?: string;
   companyName?: string;
-  status: 'pending' | 'approved' | 'rejected' | 'suspended';
+  status: 'pending' | 'approved' | 'rejected' | 'reviewing' | 'suspended';
 
   approvedDate?: string;
   documents?: string[];
   notes?: string;
+  followUpDate?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -51,8 +52,9 @@ export interface UpdatePartnerRequest {
   email?: string;
   phone?: string;
   companyName?: string;
-  status?: 'pending' | 'approved' | 'rejected' | 'suspended';
+  status?: 'pending' | 'approved' | 'rejected' | 'reviewing' | 'suspended';
   notes?: string;
+  followUpDate?: string | null;
   approvedDate?: string;
 }
 

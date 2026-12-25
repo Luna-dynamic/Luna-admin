@@ -7,7 +7,7 @@ export const partnerActions = {
   approvePartner: async (id: string) => {
     return await PartnerAPI.updatePartner(id, { 
       status: 'approved',
-      approvedDate: new Date().toISOString()
+
     });
   },
 
@@ -36,8 +36,8 @@ export const partnerActions = {
     );
     
     return {
-      successful: results.filter(r => r.status === 'fulfilled').length,
-      failed: results.filter(r => r.status === 'rejected').length,
+      successful: results.filter(r => r.status === "fulfilled" && r.value.success).length,
+      failed: results.filter(r => r.status === "rejected" || !r.value.success).length,
       results
     };
   },

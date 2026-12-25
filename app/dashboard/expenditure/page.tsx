@@ -20,6 +20,7 @@ export default function ExpenditureDashboard() {
   const [activeTab, setActiveTab] = useState<'overview' | 'income' | 'expenses' | 'approval'>('overview');
   const [records, setRecords] = useState<FinancialRecord[]>([]);
   const [filteredRecords, setFilteredRecords] = useState<FinancialRecord[]>([]);
+  const [currency, setCurrency] = useState("KES");
   const [summary, setSummary] = useState<FinancialSummary | null>(null);
   const [filters, setFilters] = useState<any>({});
   const [isLoading, setIsLoading] = useState(true);
@@ -29,18 +30,18 @@ export default function ExpenditureDashboard() {
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [currency]);
 
   useEffect(() => {
     applyFilters();
-  }, [filters, records, activeTab]);
+  }, [filters, records, activeTab, currency]);
 
   const loadData = async () => {
     try {
       setIsLoading(true);
       const [recordsData, summaryData] = await Promise.all([
         getFinancialRecords(),
-        getFinancialSummary()
+        getFinancialSummary(undefined, undefined, currency)
       ]);
       setRecords(recordsData);
       setSummary(summaryData);
@@ -69,7 +70,7 @@ export default function ExpenditureDashboard() {
       setExpenses(expenseRecords as any);
 
       // Count pending records for approval badge
-      const pending = recordsData.filter(record => record.status === 'pending');
+      const pending = recordsData.filter(record => record.status === "pending" && record.currency === currency);
       setPendingCount(pending.length);
     } catch (error) {
       console.error("Failed to load data:", error);
@@ -79,7 +80,7 @@ export default function ExpenditureDashboard() {
   };
 
   const applyFilters = () => {
-    let filtered = [...records];
+    let filtered = records.filter(r => r.currency === currency);
 
     if (filters.status) {
       filtered = filtered.filter(record => record.status === filters.status);
@@ -172,9 +173,9 @@ export default function ExpenditureDashboard() {
         </div>
         <div className="flex flex-wrap gap-2">
           <ExportDropdown
-            records={records}
+            records={records.filter(r => r.currency === currency)}
             filteredRecords={filteredRecords}
-            summary={summary || undefined}
+            summary={activeTab === "overview" ? summary || undefined : undefined}
             activeTab={activeTab}
             filters={filters}
           />
@@ -218,7 +219,12 @@ export default function ExpenditureDashboard() {
       {/* Tab Navigation */}
       <TabsNavigation activeTab={activeTab} onTabChange={setActiveTab} pendingCount={pendingCount} showApproval={!!user?.navigation?.approvals} />
 
-      {/* Overview Stats */}
+      <div className="flex items-center gap-3">
+        <label className="font-medium">Currency <select className="p-2 rounded-lg border ml-2" value={currency} onChange={e => setCurrency(e.target.value)}>
+          {Array.from(new Set(["KES", ...records.map(r => r.currency)])).map(c => <option key={c}>{c}</option>)}
+        </select></label>
+        {user?.navigation?.payments && <Link className="text-orange-700 font-medium" href="/dashboard/expenditure/approval">Record payments</Link>}
+      </div>
       {activeTab === 'overview' && summary && (
         <FinancialStatis summary={summary} />
       )}
@@ -253,7 +259,7 @@ export default function ExpenditureDashboard() {
             <BarChart3 className="text-orange-500" size={20} />
             <h2 className="text-xl font-semibold text-gray-900">Financial Overview</h2>
           </div>
-          <BalanceChart records={records} />
+          <BalanceChart records={records.filter(r => r.currency === currency)} />
         </div>
       )}
 

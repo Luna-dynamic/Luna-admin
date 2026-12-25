@@ -15,6 +15,8 @@ export interface IFinancialRecord extends Document<string> {
   reviewerName?: string;
   reviewedAt?: Date;
   paidByName?: string;
+  paymentReference?: string;
+  paidBy?: Types.ObjectId;
   assignedTo?: Types.ObjectId;
   title: string;
   description: string;
@@ -38,6 +40,7 @@ export interface IFinancialRecord extends Document<string> {
   dateSubmitted?: Date;
   dateApproved?: Date;
   datePaid?: Date;
+  privateFiles?: { id: string; data: Buffer; type: string }[];
   attachments?: {
     filename: string;
     url: string;
@@ -60,6 +63,9 @@ const FinancialRecordSchema = new Schema<IFinancialRecord>(
   reviewerName: String,
   reviewedAt: Date,
   paidByName: String,
+  paidBy: { type: Schema.Types.ObjectId, ref: "User" },
+  paymentReference: String,
+  privateFiles: { type: [new Schema({ id: String, data: Buffer, type: String }, { _id: false })], select: false, default: undefined },
   assignedTo: { type: Schema.Types.ObjectId, ref: "User", index: true },
   title: {
       type: String,
@@ -146,10 +152,10 @@ FinancialRecordSchema.index({ status: 1 });
 FinancialRecordSchema.pre(/^find/, function (this: Query<any, any>, next) {
   this.populate({
     path: 'submittedBy',
-    select: 'name email _id',
+    select: 'name pfNumber _id',
   }).populate({
     path: 'approvedBy',
-    select: 'name email _id',
+    select: 'name pfNumber _id',
   });
   next();
 });
@@ -159,11 +165,11 @@ FinancialRecordSchema.post('save', async function (doc, next) {
   await doc.populate([
     {
       path: 'submittedBy',
-      select: 'name email _id',
+      select: 'name pfNumber _id',
     },
     {
       path: 'approvedBy',
-      select: 'name email _id',
+      select: 'name pfNumber _id',
     },
   ]);
   next();

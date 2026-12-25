@@ -32,6 +32,7 @@ const Sidebar: React.FC<SidebarProps> = ({
   setActiveTab,
   activeTab,
 }) => {
+  const [filter, setFilter] = useState("");
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
   const profileMenuRef = useRef<HTMLDivElement>(null);
@@ -150,11 +151,15 @@ const Sidebar: React.FC<SidebarProps> = ({
   const projects = { id: "projects", label: "Pathways / Projects", icon: LucideWorkflow, description: "Projects and milestones", href: "/projects" };
   const finance = { id: "expenditure", label: "Expenditure", icon: CreditCard, description: "Income, expenses and documents", href: "/expenditure" };
   const structure = { id: "organization", label: "Company structure", icon: Network, description: "Positions and approvals", href: "/organization" };
+  const relations = [
+    { id: "partners", label: "Partners", icon: Building2, description: "Partner applications", href: "/partners" },
+    { id: "subscribers", label: "Subscribers", icon: Mail, description: "Email subscriptions", href: "/subscribers" },
+  ];
   const visibleItems = user?.access?.mode === "system"
     ? [structure, ...sidebarItems.filter(item => ["users", "logs"].includes(item.id))]
     : user?.fullAdmin
-    ? [structure, ...sidebarItems, projects, ...(user.role === "admin" ? [{ id: "tasks", label: "Tasks", icon: LucideWorkflow, description: "Task management", href: "/tasks" }] : []), staff, work]
-    : [work, ...(user?.access ? [structure] : []), projects, finance, ...actions.filter(item => item.show), ...(user?.canManageStaff ? [staff] : [])];
+    ? [structure, ...sidebarItems, relations[1], projects, ...(user.role === "admin" ? [{ id: "tasks", label: "Tasks", icon: LucideWorkflow, description: "Task management", href: "/tasks" }] : []), staff, work]
+    : [work, ...(user?.access ? [structure] : []), projects, finance, ...(nav?.relations ? relations : []), ...actions.filter(item => item.show), ...(user?.canManageStaff ? [staff] : [])];
 
   const profileMenuItems = [
     {
@@ -184,6 +189,7 @@ const Sidebar: React.FC<SidebarProps> = ({
 
   useEffect(() => {
     const section = pathname.split("/")[2] || "dashboard";
+    setFilter("");
     setActiveTab(section === "workspace" ? query.get("area") || "workspace" : section);
     onCloseSidebar();
   }, [pathname, query, setActiveTab]);
@@ -250,10 +256,12 @@ const Sidebar: React.FC<SidebarProps> = ({
           <div className="flex-1 px-4 py-6 space-y-2 custom-scrollbar overflow-y-auto">
             <div className="mb-6">
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3 px-2">
-                Main Navigation
+                Navigation
               </p>
               <div className="space-y-3">
-                {visibleItems.map((item) => {
+                <input type="search" aria-label="Find a section" placeholder="Find a section" value={filter}
+                  onChange={e => setFilter(e.target.value)} className="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-white"/>
+                {visibleItems.filter(item => (item.label + " " + item.description).toLowerCase().includes(filter.trim().toLowerCase())).map((item) => {
                   const Icon = item.icon;
                   const isActive = activeTab === item.id;
 
@@ -261,6 +269,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                     <Link
                       href={`/dashboard${item.href}`}
                       key={item.id}
+                      aria-current={isActive ? "page" : undefined}
                       onClick={() => handleNavClick(item.id)}
                       className={`
                         group w-full flex items-center px-4 py-3 text-sm font-medium rounded-xl

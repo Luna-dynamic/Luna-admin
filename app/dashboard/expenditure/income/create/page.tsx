@@ -7,7 +7,7 @@ import { ArrowLeft } from "lucide-react";
 import ExpenseForm from "@/components/expenditure/ExpenseForm";
 import { FinancialRecord } from "@/types/expenditure";
 import { createFinancialRecord } from "@/lib/expenditure";
-import { uploadMultipleToImgbb, validateFiles } from "@/lib/imgbb-upload";
+import { prepareAttachments, validateFiles } from "@/lib/attachments";
 
 export default function CreateIncomePage() {
   const router = useRouter();
@@ -28,9 +28,9 @@ export default function CreateIncomePage() {
           throw new Error(validation.errors.join('\n'));
         }
 
-        // Upload files to ImgBB
+        // Upload files to private storage
         setUploadProgress(`Uploading ${files.length} file(s)...`);
-        const uploadedAttachments = await uploadMultipleToImgbb(files);
+        const uploadedAttachments = await prepareAttachments(files);
         
         // Add attachments to data
         data.attachments = uploadedAttachments;

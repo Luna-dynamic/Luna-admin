@@ -61,29 +61,8 @@ const CreateUserPage: React.FC = () => {
 
    // Password generator function
   const generatePassword = (): string => {
-    const lowercase = 'abcdefghijklmnopqrstuvwxyz';
-    const uppercase = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-    const numbers = '0123456789';
-    const symbols = '!@#$%^&*()_+-=[]{}|;:,.<>?';
-    
-    // Ensure at least one character from each required category
-    const requiredChars = [
-      lowercase[Math.floor(Math.random() * lowercase.length)],
-      uppercase[Math.floor(Math.random() * uppercase.length)],
-      numbers[Math.floor(Math.random() * numbers.length)],
-      symbols[Math.floor(Math.random() * symbols.length)]
-    ];
-    
-    // Fill the rest with random characters from all categories
-    const allChars = lowercase + uppercase + numbers + symbols;
-    const additionalLength = 12 - requiredChars.length; // Total length of 12
-    
-    for (let i = 0; i < additionalLength; i++) {
-      requiredChars.push(allChars[Math.floor(Math.random() * allChars.length)]);
-    }
-    
-    // Shuffle the array to avoid predictable patterns
-    return requiredChars.sort(() => Math.random() - 0.5).join('');
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    return Array.from(crypto.getRandomValues(new Uint8Array(24)), value => alphabet[value % alphabet.length]).join("");
   };
 
    const handleGeneratePassword = () => {
@@ -109,7 +88,7 @@ const CreateUserPage: React.FC = () => {
   };
 
   const validatePassword = (password: string): boolean => {
-    return password.length >= 6;
+    return password.length >= 12 && new TextEncoder().encode(password).length <= 72;
   };
 
   const validateForm = (): boolean => {
@@ -135,7 +114,7 @@ const CreateUserPage: React.FC = () => {
     if (!formData.password) {
       newErrors.password = "Password is required";
     } else if (!validatePassword(formData.password)) {
-      newErrors.password = "Password must be at least 6 characters";
+      newErrors.password = "Use at least 12 characters and at most 72 bytes";
     }
 
     // Confirm password validation

@@ -1,3 +1,4 @@
+import { inTerm } from "@/lib/organization";
 import ProjectModel from "@/models/Project";
 import { activeAssignments } from "@/lib/access";
 import { isAdministrator, type Project } from "@/lib/projects";
@@ -21,7 +22,7 @@ export function canManageProjects(user: IUser) {
 export function projectPeople(user: IUser, project?: StoredProject) {
   const access = user.organization;
   if (!access) return [];
-  return access.branch.filter(p => p.rank !== 8 && (!project ||
+  return access.branch.filter(p => p.rank !== 8 && inTerm(p) && (!project ||
     (project.memberPositions ? project.memberPositions.includes(p.id) :
       project.members.includes(p.holder) && access.legacyHolders.includes(p.holder))));
 }

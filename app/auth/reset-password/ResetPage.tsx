@@ -84,8 +84,8 @@ const PasswordResetPage = () => {
       return false;
     }
 
-    if (formData.password.length < 8) {
-      setMessage('Password must be at least 8 characters long.');
+    if (formData.password.length < 12 || new TextEncoder().encode(formData.password).length > 72) {
+      setMessage('Password must be at least 12 characters and at most 72 bytes long.');
       setMessageType('error');
       return false;
     }
@@ -96,11 +96,7 @@ const PasswordResetPage = () => {
       return false;
     }
 
-    if (passwordStrength < 60) {
-      setMessage('Password is too weak. Please use a stronger password.');
-      setMessageType('error');
-      return false;
-    }
+
 
     return true;
   };

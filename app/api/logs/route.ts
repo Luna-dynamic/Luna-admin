@@ -69,34 +69,14 @@ async function getLogsHandler(request: NextRequest) {
     
     // Get logs with populated data
     const logs = await Log.find(filter)
+      .select("-metadata.old -metadata.new -metadata.error")
       .populate("performedBy", "name email role _id")
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)
       .lean();
 
-    // Populate entity details
-    const populatedLogs = await Promise.all(
-      logs.map(async (log) => {
-        const Model = entityModels[log.entity];
-        if (!Model) return log;
-
-        try {
-          const entityDoc = await Model.findById(log.entityId).lean();
-          return {
-            ...log,
-            entityDetails: entityDoc,
-          };
-        } catch (error) {
-          // Entity might have been deleted
-          return {
-            ...log,
-            entityDetails: null,
-          };
-        }
-      })
-    );
-
+    const populatedLogs = logs.map(log => ({ ...log, metadata: { changes: log.metadata?.changes, reason: log.metadata?.reason } }));
     return returnSuccess({
       data: {
         logs: populatedLogs,
@@ -128,49 +108,4 @@ async function getLogsHandler(request: NextRequest) {
   }
 }
 
-const deleteLogSchema = z.object({
-  id: z.string().min(1, 'Log ID is required'),
-});
-
-async function deleteLogsHandler(request: NextRequest) {
-  try {
-    await connectDB();
-    
-    const body = await request.json();
-    const { id } = deleteLogSchema.parse(body);
-    
-    const deleted = await Log.findByIdAndDelete(id);
-    
-    if (!deleted) {
-      return returnError({
-        message: 'Log not found',
-        status: 404,
-      });
-    }
-
-    return returnSuccess({
-      data: {
-        deleted: deleted._id
-      },
-      status: 200,
-      message: 'Log deleted successfully',
-    });
-  } catch (error: any) {
-    if (error.name === 'ZodError') {
-      return returnError({
-        message: 'Invalid input data',
-        error: error.errors,
-        status: 400,
-      });
-    }
-
-    return returnError({
-      message: 'Failed to delete log',
-      error: error.message,
-      status: 500,
-    });
-  }
-}
-
 export const GET = withAuth(getLogsHandler, { roles: ["admin", "super_admin"] });
-export const DELETE = withAuth(deleteLogsHandler, { roles: ['admin', 'super_admin'] });

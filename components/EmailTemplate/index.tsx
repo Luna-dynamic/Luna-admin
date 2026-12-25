@@ -489,7 +489,7 @@ export  function ResetPasswordEmailTemplate({
                 margin: '0 auto 30px',
                 lineHeight: '1.5'
               }}>
-                We received a request to reset your password for your Luna account. Click the button below to create a new password. This link will expire in 24 hours for security reasons.
+                We received a request to reset your password for your Luna account. Click the button below to create a new password. This link will expire in 30 minutes for security reasons.
               </p>
               
               <a 

@@ -22,7 +22,7 @@ type Data = {
   supervisors: Pick<Position, "id" | "holder" | "department" | "title" | "rank">[];
   pending: Proposal[];
   decisions: string[];
-  audit: Audit[];
+  audit: Audit[]; more?: boolean;
 };
 type Editor = { rank: number; position?: Position };
 const label = "block font-medium space-y-1";
@@ -38,17 +38,23 @@ const descriptions = [
 export default function OrganizationPage() {
   const { user, checkAuth } = useAuth();
   const [data, setData] = useState<Data>();
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historySearch, setHistorySearch] = useState("");
   const [tab, setTab] = useState("Positions");
+  const [positionSearch, setPositionSearch] = useState("");
   const [selected, setSelected] = useState("");
   const [editor, setEditor] = useState<Editor>();
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function load() {
-    const response = await fetch("/api/organization", { cache: "no-store" });
+  async function load(page = 1, search = "") {
+    const query = new URLSearchParams({ page: String(page), search });
+    const response = await fetch("/api/organization?" + query, { cache: "no-store" });
     const result = await response.json();
     if (!response.ok) throw new Error(result.message);
     setData(result);
+    setHistoryPage(page);
+    setHistorySearch(search);
   }
   useEffect(() => { load().catch(error => setMessage(error.message)); }, []);
 
@@ -139,6 +145,7 @@ export default function OrganizationPage() {
   const { actor, positions, pending, decisions } = data;
   const current = positions.find(p => p.id === selected) ?? actor;
   const person = (id: string) => data.people.find(p => p._id === id)?.name || "Unavailable";
+  const matches = positions.filter(p => [p.title, p.department, person(p.holder)].join(" ").toLowerCase().includes(positionSearch.trim().toLowerCase()));
   const positionName = (id: string) => {
     const p = positions.find(p => p.id === id) || data.supervisors.find(p => p.id === id);
     return p ? p.title + " · " + person(p.holder) : "Reporting officer";
@@ -153,7 +160,7 @@ export default function OrganizationPage() {
       className={"text-left flex-1 min-w-0 py-2 px-3 rounded-lg " + (current.id === position.id
         ? "bg-orange-50 text-orange-900" : "hover:bg-slate-50")}>
       <span className="font-medium block break-words">{position.title}</span>
-      <span className="text-xs text-slate-500">{person(position.holder)}</span>
+      <span className="text-xs text-slate-500">{person(position.holder)} {position.ends && " · Ends " + position.ends}</span>
     </button>;
     return <div key={position.id}>
       {children.length ? <details open>
@@ -195,7 +202,12 @@ export default function OrganizationPage() {
     {tab === "Positions" && <div className="grid lg:grid-cols-[minmax(290px,1fr)_minmax(0,1.6fr)] gap-5 items-start">
       <section className={panel + " text-sm"}>
         <h2 className="font-semibold flex gap-2 items-center mb-3"><FolderTree size={18}/>Reporting lines</h2>
-        {actor.rank === 0 ? <>
+        <input className={field + " mb-3"} type="search" placeholder="Search title, person or department" aria-label="Search positions"
+          value={positionSearch} onChange={e => setPositionSearch(e.target.value)}/>
+        {positionSearch.trim() ? <div className="space-y-2">
+          {matches.length ? matches.map(p => <button key={p.id} onClick={() => setSelected(p.id)}
+            className="text-left w-full rounded-lg hover:bg-orange-50 p-2">{p.title} · {person(p.holder)}<span className="block text-slate-500">{p.department}</span></button>) : <p>No matching positions.</p>}
+        </div> : actor.rank === 0 ? <>
           <details open><summary className="cursor-pointer font-medium">Founders and owners</summary>
             <div className="pl-2">{positions.filter(p => p.rank === 0).map(tree)}</div>
           </details>
@@ -249,6 +261,16 @@ export default function OrganizationPage() {
     </section>}
     {tab === "Audit history" && <section className={panel}>
       <h2 className="font-semibold mb-4">Recent activity · Nairobi time</h2>
+      <form className="flex flex-wrap gap-2 mb-4" onSubmit={e => {
+        e.preventDefault();
+        void load(1, String(new FormData(e.currentTarget).get("search"))).catch(error => setMessage(error.message));
+      }}>
+        <input name="search" type="search" maxLength={100} className={field + " !w-auto"} placeholder="Find a position" aria-label="Search history by position"/>
+        <button className={mainButton}>Search</button>
+        <button type="button" disabled={historyPage === 1} onClick={() => load(historyPage - 1, historySearch)}>Previous</button>
+        <span className="self-center">Page {historyPage}</span>
+        <button type="button" disabled={!data.more} onClick={() => load(historyPage + 1, historySearch)}>Next</button>
+      </form>
       {data.audit.map((event, index) => <details key={index} className="py-3 border-t text-sm">
         <summary className="cursor-pointer"><strong>{event.action}</strong> · {event.subject} · {event.actor} · {formatTime(event.at)}</summary>
         <p className="pt-2">{person(event.by)} {event.reason} {event.message}</p>
@@ -274,6 +296,8 @@ function PositionDetails({ position: p, person, parent }: {
     <div><dt className="text-slate-500">Term</dt><dd>{dates(p.starts)} to {p.ends ? dates(p.ends) : "ongoing"}</dd></div>
     {descriptions.map(([key, name]) => <div key={key}><dt className="text-slate-500">{name}</dt>
       <dd className="whitespace-pre-wrap break-words">{p[key]}</dd></div>)}
+    {p.paymentOfficer && <div>May record payments</div>}
+    {p.externalRelations && <div>Partners and subscribers</div>}
     {p.financialApproval && <div>May approve financial records in this reporting line</div>}
   </dl>;
 }
@@ -298,6 +322,7 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
     form.delete("reason");
     const details = {
       ...Object.fromEntries(form), holder, financialApproval: form.has("financialApproval"),
+      paymentOfficer: form.has("paymentOfficer"), externalRelations: form.has("externalRelations"),
       parent: rank === 1 ? "" : form.get("parent") || actor.id,
     } as Details;
     const action: Command = p ? { action: "change", target: p.id, details, reason }
@@ -355,6 +380,10 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
       </label>)}
       {rank < 7 && <label className="flex gap-2 items-center"><input type="checkbox" name="financialApproval" defaultChecked={p?.financialApproval}/>
         Allow financial approvals in this reporting line</label>}
+      {rank < 7 && <label className="flex gap-2 items-center"><input type="checkbox" name="paymentOfficer" defaultChecked={p?.paymentOfficer}/>
+        Record payments after independent approval</label>}
+      {rank < 7 && <label className="flex gap-2 items-center"><input type="checkbox" name="externalRelations" defaultChecked={p?.externalRelations}/>
+        Manage partners and view subscribers</label>}
       {rank === 8 && <p>Sign-in access only</p>}
       {p && <label className={label}>Reason for change<textarea name="reason" className={field} required minLength={3} maxLength={500}/></label>}
       {feedback}

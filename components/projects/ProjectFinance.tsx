@@ -8,7 +8,7 @@ import ExpenseTable from "@/components/expenditure/ExpenseTable";
 import ExpenseForm from "@/components/expenditure/ExpenseForm";
 import DocumentGenerator from "@/app/dashboard/expenditure/DocumentGenerator";
 import { createFinancialRecord, getFinancialRecords } from "@/lib/expenditure";
-import { uploadMultipleToImgbb, validateFiles } from "@/lib/imgbb-upload";
+import { prepareAttachments, validateFiles } from "@/lib/attachments";
 import { panel, plainButton } from "./ProjectForms";
 
 const actions = [
@@ -39,7 +39,7 @@ export default function ProjectFinance({ project }: { project: Project }) {
     try {
       const validation = validateFiles(files);
       if (files.length && !validation.valid) throw new Error(validation.errors.join(" "));
-      const attachments = files.length ? await uploadMultipleToImgbb(files) : [];
+      const attachments = files.length ? await prepareAttachments(files) : [];
       await createFinancialRecord({ ...data, project: project.id, attachments });
       back();
     } catch (error) { setMessage((error as Error).message); }
