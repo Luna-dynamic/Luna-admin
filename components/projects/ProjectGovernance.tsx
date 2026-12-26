@@ -50,8 +50,19 @@ function DecisionCard({ decision: d, data, send, busy }: Actions & { decision: D
     <p className="whitespace-pre-wrap break-words">{d.reason}</p>
     {d.kind === "change" && <p>Schedule impact {d.days} days · Budget impact {money(d.cost!, currency)}</p>}
     {d.kind !== "change" && d.cost !== undefined && <p>{money(d.cost, currency)}</p>}
+    {d.plan && <details className="space-y-2" open={d.state === "Pending"}>
+      <summary className="cursor-pointer font-medium">Proposed project plan</summary>
+      <p>{d.plan.name} · {d.plan.category}</p><p>{d.plan.description}</p>
+      <p>{dates(d.plan.start)} to {dates(d.plan.end)} · {money(d.plan.budget || 0, currency)}</p>
+      <p>Schedule impact {d.days} days · Budget impact {money(d.cost || 0, currency)}</p>
+      {d.plan.milestones.map(m => <div key={m.id} className="border-t pt-2 text-sm">
+        <b>{m.title}</b> · {dates(m.due)}<p>{m.acceptance}</p>
+        {m.checklist?.map((item, i) => <p key={i}>{item}</p>)}
+      </div>)}
+    </details>}
     {d.definition && <details className="space-y-2"><summary className="cursor-pointer font-medium">Proposed definition</summary>
       <DefinitionFields definition={d.definition}/></details>}
+    {d.kind === "milestone" && <a className={requestButton} href={"?tab=Milestones&milestone=" + d.target}>View milestone and evidence</a>}
     {d.kind === "gate" && d.state === "Pending" && <a className={requestButton} href="?tab=Charter">Review the charter</a>}
     {d.decidedAt && <p className="text-sm">{[d.decidedBy, new Date(d.decidedAt).toLocaleString(), d.note].filter(Boolean).join(" · ")}</p>}
     {d.canDecide && <form className="space-y-3" onSubmit={async e => {
@@ -165,31 +176,50 @@ export function GovernancePanel(props: Actions) {
 }
 
 export function Sharing({ data, busy, send }: Actions) {
-  const { project: p, externalPeople, documents, shares } = data;
+  const { project: p, externalPeople, documents, shares, posts, shareholderPolicy } = data;
   const [selection, select] = useState("");
   const share = shares.find(s => s.position === selection);
+  const shareholder = externalPeople.find(a => a.positionId === selection)?.title === "Shareholder";
   return <section className={panel + " space-y-4"}>
-    <h2 className="text-lg font-semibold">Partner and client access</h2>
+    <h2 className="text-lg font-semibold">Project visibility</h2>
+    <div className={item}>
+      <label className={label}>Shareholder access
+        <select className={field} disabled={busy} value={shareholderPolicy} onChange={async e => {
+          const policy = e.target.value;
+          if (confirm("Change shareholder visibility? This clears existing individual shareholder grants.")) {
+            select("");
+            await send({ action: "visibility", policy });
+          }
+        }}>
+          <option value="full">Full read-only portfolio and financials</option>
+          <option value="selected">Selected shareholders and published items only</option>
+          <option value="hidden">Hide this project from shareholders</option>
+        </select>
+      </label>
+    </div>
+    <h3 className="font-semibold">Individual access</h3>
+    <p className="text-sm text-slate-600">Only the items selected below are visible to each recipient. Sharing an update includes its attachments and links.</p>
     {shares.map(s => <div key={s.position} className={item}>
       <p className="font-medium">{s.label} · {externalPeople.find(a => a.positionId === s.position)?.name || s.role}</p>
-      <p className="text-sm">{s.milestones.length} milestones · {s.documents.length} documents</p>
+      <p className="text-sm">{s.milestones.length} milestones · {s.documents.length} documents · {s.updates?.length || 0} updates</p>
       <div className="flex gap-3">
         <button className={requestButton} onClick={() => select(s.position)}>Edit share</button>
         <button className={requestButton} disabled={busy} onClick={() => confirm("Revoke access?") && send({ action: "revoke", position: s.position })}>Revoke</button>
       </div>
-      {p.phase === 5 && <NoteForm title="Request acceptance" button="Send for signature" busy={busy}
+      {s.role !== "Shareholder" && p.phase === 5 && <NoteForm title="Request acceptance" button="Send for signature" busy={busy}
         submit={reason => send({ action: "acceptance", target: s.position, reason })}>Acceptance terms visible to recipient</NoteForm>}
     </div>)}
-    {!p.locked ? <p>Approve the charter before sharing milestones.</p> : <>
+    {!p.locked && <p>Approve the charter before sharing with partners or stakeholders.</p>}
+    {(p.locked || shareholderPolicy === "selected") && <>
       <label className={label}>Recipient<select className={field} value={selection} onChange={e => select(e.target.value)}>
-        <option value="">Choose a partner or stakeholder</option>
-        {externalPeople.map(a => <option key={a.positionId} value={a.positionId}>{a.name} · {a.title}</option>)}
+        <option value="">Choose a recipient</option>
+        {externalPeople.filter(a => a.title === "Shareholder" ? shareholderPolicy === "selected" : p.locked).map(a => <option key={a.positionId} value={a.positionId}>{a.name} · {a.title}</option>)}
       </select></label>
       {selection && <form key={selection} className="space-y-4" onSubmit={async e => {
         e.preventDefault();
         const form = new FormData(e.currentTarget);
         if (await send({ action: "share", position: selection, label: form.get("label"), milestones: form.getAll("milestones"),
-          documents: form.getAll("documents"), terms: form.get("terms"), value: Number(form.get("value")) })) select("");
+          documents: form.getAll("documents"), updates: form.getAll("updates"), terms: shareholder ? "none" : form.get("terms"), value: Number(form.get("value")) })) select("");
       }}>
         <label className={label}>Public project name<input className={field} required name="label" maxLength={150} defaultValue={share?.label}/></label>
         <fieldset className="space-y-2"><legend className="font-semibold">Approved milestones</legend>
@@ -200,11 +230,15 @@ export function Sharing({ data, busy, send }: Actions) {
           {documents.map(d => <label key={d.id} className="block"><input type="checkbox" name="documents" value={d.id}
             defaultChecked={share?.documents.includes(d.id)}/> {d.name}</label>)}
         </fieldset>
-        <label className={label}>Agreed terms<select className={field} name="terms" defaultValue={share?.terms}>
+        {posts.length > 0 && <fieldset className="space-y-2"><legend className="font-semibold">Updates and attachments</legend>
+          {posts.map(post => <label key={post.id} className="block"><input type="checkbox" name="updates" value={post.id}
+            defaultChecked={share?.updates?.includes(post.id)}/> {post.title} · {dates(post.at)} · {post.files.length} files</label>)}
+        </fieldset>}
+        {!shareholder && <><label className={label}>Agreed terms<select className={field} name="terms" defaultValue={share?.terms}>
           <option value="none">No financial access</option><option value="revenue">Revenue share (%)</option>
           <option value="billing">Milestone billing ({p.budgetCurrency})</option>
         </select></label>
-        <label className={label}>Agreed value<input className={field} name="value" type="number" step="0.01" min="0" defaultValue={share?.value}/></label>
+        <label className={label}>Agreed value<input className={field} name="value" type="number" step="0.01" min="0" defaultValue={share?.value}/></label></>}
         <button className={mainButton} disabled={busy}>Publish selected items</button>
       </form>}
     </>}

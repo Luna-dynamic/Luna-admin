@@ -1,0 +1,125 @@
+import { z } from "zod";
+import { randomUUID } from "node:crypto";
+import type { ClientSession } from "mongoose";
+import type { IUser } from "@/models/User";
+import Task from "@/models/Task";
+import { requireProject, type Mutation } from "./projectMutation";
+import { rightsFor, visibleWorkstreams, type StoredProject } from "./projectAccess";
+import type { Decision, Milestone, ProjectPlan } from "./projects";
+
+const id = z.string().uuid();
+const date = z.union([z.string().date(), z.literal("")]);
+export const milestoneInput = z.object({
+  id, title: z.string().trim().min(1).max(200), due: date, done: z.boolean(),
+  start: date.optional(), lead: z.union([id, z.literal("")]).optional(),
+  acceptance: z.string().trim().max(1500).optional(), dependsOn: z.array(id).max(50).optional(),
+  checklist: z.array(z.string().trim().min(1).max(300)).max(30).optional(),
+  checked: z.array(z.number().int().min(0).max(29)).max(30).optional(),
+  finishedAt: z.string().optional(), signedBy: z.string().optional(), evidence: z.string().optional(),
+});
+export const planInput = z.object({
+  name: z.string().trim().min(1).max(150), description: z.string().trim().max(4000),
+  category: z.string().trim().max(100), start: date, end: date,
+  budget: z.number().min(0).max(1e12).optional(), milestones: z.array(milestoneInput).max(250),
+});
+
+export function validatePlan(plan: ProjectPlan, positions: string[], existing?: StoredProject) {
+  const milestones = new Map(plan.milestones.map(m => [m.id, m]));
+  requireProject(milestones.size === plan.milestones.length, "Each milestone needs a unique ID.", 400);
+  const visited = new Set<string>();
+  const visiting = new Set<string>();
+  function visit(m: Milestone) {
+    if (visited.has(m.id)) return;
+    requireProject(!visiting.has(m.id), "Circular dependencies include " + m.title + ".", 400);
+    visiting.add(m.id);
+    for (const id of m.dependsOn || []) {
+      const dependency = milestones.get(id);
+      requireProject(dependency, "Check the dependencies for " + m.title + ".", 400);
+      visit(dependency);
+      requireProject(!dependency.due || !(m.start || m.due) || dependency.due <= (m.start || m.due),
+        m.title + " cannot start before " + dependency.title + " is due.", 400);
+    }
+    visiting.delete(m.id);
+    visited.add(m.id);
+  }
+  for (const m of milestones.values()) {
+    requireProject(!m.lead || positions.includes(m.lead) || m.done, "Choose a project member to lead " + m.title + ".", 400);
+    requireProject(!m.start || !m.due || m.start <= m.due, "Check the dates for " + m.title + ".", 400);
+    for (const date of [m.start, m.due]) {
+      requireProject(!date || ((!plan.start || date >= plan.start) && (!plan.end || date <= plan.end)),
+        m.title + " falls outside the project dates.", 400);
+    }
+    requireProject(new Set(m.checklist).size === (m.checklist?.length || 0), "Remove duplicate checklist items.", 400);
+    visit(m);
+    const old = existing?.milestones.find(a => a.id === m.id);
+    requireProject(!!old?.done === m.done, "Use the Milestones tab to record completion.", 409);
+    if (old?.done) {
+      requireProject(JSON.stringify(milestoneInput.parse(old)) === JSON.stringify(m), "Completed milestones are locked.", 409);
+    }
+    m.finishedAt = old?.finishedAt;
+    m.signedBy = old?.signedBy;
+    m.evidence = old?.evidence;
+    m.checked = old?.checklist?.join("\n") === m.checklist?.join("\n") ? old?.checked : undefined;
+  }
+  if (existing) for (const m of existing.milestones) {
+    requireProject(!m.done || milestones.has(m.id), "Completed milestones cannot be removed.", 409);
+  }
+}
+
+export async function checkPlan(p: StoredProject, plan: ProjectPlan, session: ClientSession) {
+  requireProject(plan.start && plan.end && plan.end >= plan.start && plan.description && plan.category &&
+    plan.budget !== undefined && plan.milestones.length && plan.milestones.every(m => m.due),
+    "An approved plan needs dates, a description, a category, a budget and dated milestones.", 400);
+  validatePlan(plan, p.memberPositions || [], p);
+  const removed = p.milestones.filter(m => !plan.milestones.some(n => n.id === m.id)).map(m => m.id);
+  requireProject(!removed.length || (!p.shares?.some(s => s.milestones.some(id => removed.includes(id))) &&
+    !await Task.exists({ pathwayId: String(p._id), milestoneId: { $in: removed } }).session(session) &&
+    !await Task.db.collection("project_updates").findOne({ project: String(p._id), milestone: { $in: removed } }, { session })),
+    "Remove linked tasks, shares or updates before removing the milestone.", 409);
+}
+
+export async function milestoneAction(user: IUser, p: StoredProject, session: ClientSession, input: {
+  id: string; done?: boolean; index?: number; checked?: boolean; evidence?: string;
+}): Promise<Mutation> {
+  const rights = rightsFor(user, p);
+  const m = p.milestones.find(m => m.id === input.id);
+  const selected = user.organization?.selected;
+  const streams = visibleWorkstreams(user, p);
+  requireProject(m && rights.execute && (rights.manage || (m.lead === selected && (!streams || streams.includes(m.id)))),
+    "Only the milestone lead or project management can update this milestone.");
+  requireProject(!p.decisions?.some(d => d.state === "Pending" &&
+    (d.kind === "gate" || d.kind === "plan" || d.kind === "milestone" && d.target === m.id)),
+    "This milestone is awaiting a decision.", 409);
+  const replace = (patch: Partial<Milestone>) => ({ milestones: p.milestones.map(n => n.id === m.id ? { ...n, ...patch } : n) });
+  if (input.done === false) {
+    requireProject(rights.manage && m.done && !p.milestones.some(n => n.dependsOn?.includes(m.id) &&
+      (n.done || p.decisions?.some(d => d.kind === "milestone" && d.target === n.id && d.state === "Pending"))),
+      "Reopen dependent milestones first.", 409);
+    return { fields: replace({ done: false, finishedAt: undefined, signedBy: undefined, evidence: undefined }),
+      description: "Reopened " + m.title };
+  }
+  requireProject(!m.done && !m.dependsOn?.some(id => !p.milestones.some(n => n.id === id && n.done)),
+    "Finish prerequisite milestones first.", 409);
+  if (input.index !== undefined) {
+    requireProject(typeof input.checked === "boolean", "Specify the checklist status.", 400);
+    requireProject(m.checklist?.[input.index], "Checklist item unavailable.", 400);
+    const checked = new Set(m.checked || []);
+    if (input.checked) checked.add(input.index);
+    else checked.delete(input.index);
+    return { fields: replace({ checked: [...checked] }), description: "Updated checklist · " + m.title, evidence: input };
+  }
+  requireProject(input.done === true, "Choose a checklist item or submit the milestone for review.", 400);
+  requireProject((m.checked?.length || 0) === (m.checklist?.length || 0), "Finish the milestone checklist first.", 409);
+  const tasks = await Task.find({ pathwayId: String(p._id), milestoneId: m.id }).select("status confirmed").session(session).lean();
+  requireProject(!tasks.some(t => ["pending", "in_progress"].includes(t.status)), "Finish milestone tasks first.", 409);
+  if (!m.acceptance && !m.lead && !m.checklist?.length && rights.manage && !input.evidence) {
+    return { fields: replace({ done: true, finishedAt: new Date().toISOString(), signedBy: user.name }),
+      description: "Completed " + m.title };
+  }
+  requireProject(input.evidence, "Describe the evidence for review.", 400);
+  requireProject(!tasks.some(t => t.status === "completed" && !t.confirmed), "Complete technical and management reviews first.", 409);
+  const d: Decision = { id: randomUUID(), kind: "milestone", target: m.id, title: "Milestone · " + m.title,
+    reason: input.evidence, at: new Date().toISOString(), phase: p.phase || 3, state: "Pending",
+    requestedBy: user.name, requester: String(user._id) };
+  return { fields: { decisions: [...(p.decisions || []), d] }, description: "Submitted " + m.title + " for review", evidence: d };
+}

@@ -4,6 +4,7 @@ import { withAuth } from "@/lib/api-middleware";
 import { connectDB } from "@/lib/db";
 import { openProject, projectProgress, statuses } from "@/lib/projects";
 import { canManageProjects, projectPeople, event, getProject, rightsFor, type StoredProject } from "@/lib/projectAccess";
+import { milestoneInput, validatePlan } from "@/lib/projectMilestones";
 import { portfolio, projectDetail } from "@/lib/projectViews";
 import { changeProject, requireProject, projectFailure, recordProjectAction } from "@/lib/projectMutation";
 import type { ClientSession } from "mongoose";
@@ -21,8 +22,7 @@ const schema = z.object({
   ownerPosition: z.string().uuid().optional(), memberPositions: z.array(z.string().uuid()).max(1000).optional(),
   budget: z.number().min(0).max(1e12).optional(), budgetCurrency: z.string().regex(/^[A-Z]{3}$/).optional(),
   start: date, end: date, objectives: z.string().trim().max(5000),
-  milestones: z.array(z.object({ id: z.string().uuid(), title: z.string().trim().min(1).max(200),
-    due: date, done: z.boolean() })).max(250),
+  milestones: z.array(milestoneInput).max(250),
   status: z.enum(statuses), progress: z.number().int().min(0).max(100),
   id: id.optional(), revision: z.number().int().nonnegative().optional(),
 });
@@ -38,7 +38,7 @@ async function list(request: Request) {
 async function save(request: Request) {
   const { user } = request;
   const parsed = schema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return fail("Check the project name, owner, dates and milestones.");
+  if (!parsed.success) return fail("Check " + parsed.error.issues[0].path.join(" · ") + " and try again.");
   const { id, revision, ownerPosition, memberPositions, ...fields } = parsed.data;
   if (!canManageProjects(user)) return fail("Project manager access required.", 403);
   if (id && revision === undefined) return fail("Reload the project before saving.", 409);
@@ -57,7 +57,7 @@ async function save(request: Request) {
       const snapshots = [fields.name, fields.description, fields.category, fields.start, fields.end, fields.objectives,
         fields.budget, fields.budgetCurrency, fields.milestones, fields.owner, ownerPosition];
       const baseline = [existing.name, existing.description, existing.category, existing.start, existing.end,
-        existing.objectives, existing.budget, existing.budgetCurrency, existing.milestones, existing.owner, existing.ownerPosition];
+        existing.objectives, existing.budget, existing.budgetCurrency, existing.milestones.map(m => milestoneInput.parse(m)), existing.owner, existing.ownerPosition];
       requireProject(JSON.stringify(snapshots) === JSON.stringify(baseline), "The charter is locked. Submit a change request.", 409);
     }
     if (existing?.ledger?.length || existing?.contract || existing?.capital || existing?.forecast) {
@@ -67,7 +67,7 @@ async function save(request: Request) {
     const removed = existing?.members.filter(m => !fields.members.includes(m)) || [];
     const count = await User.countDocuments({ _id: { $in: added }, isEmailVerified: true, isActive: true }).session(session);
     requireProject(count === added.length, "Choose active, verified members.", 400);
-    let membership = {};
+    let membership: { memberPositions?: string[]; ownerPosition?: string; department?: string; workstreams?: StoredProject["workstreams"] } = {};
     let removedPositions: string[] = [];
     if (user.organization) {
       const positions = (await projectPeople(user, session)).filter(p => p.rank < 8);
@@ -85,8 +85,12 @@ async function save(request: Request) {
       membership = { ownerPosition: owner.id, memberPositions: positionIds, department: owner.department,
         workstreams: existing?.workstreams?.filter(w => positionIds.includes(w.position) && fields.milestones.some(m => m.id === w.milestone)) };
     }
+    validatePlan(fields, membership.memberPositions || [], existing);
     if (existing) {
       const excluded = existing.milestones.filter(m => !fields.milestones.some(n => n.id === m.id)).map(m => m.id);
+      requireProject(!excluded.length || !await Task.db.collection("project_updates").findOne({
+        project: String(existing._id), milestone: { $in: excluded },
+      }, { session }), "This milestone has linked updates.", 409);
       const active = await Task.exists({ pathwayId: String(existing._id), $or: [
         { milestoneId: { $in: excluded } },
         { status: { $in: ["pending", "in_progress"] }, $or: [

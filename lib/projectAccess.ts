@@ -8,7 +8,7 @@ import type { IUser } from "@/models/User";
 import type { ClientSession } from "mongoose";
 
 export type StoredProject = Omit<Project, "id" | "managed"> & {
-  _id: string; activity: Activity[]; decisions?: Decision[]; shares?: Share[]; blockers?: Blocker[];
+  _id: string; shareholderPolicy?: import("./projects").ShareholderPolicy; activity: Activity[]; decisions?: Decision[]; shares?: Share[]; blockers?: Blocker[];
   ledger?: LedgerRow[]; forecast?: Forecast; contract?: number; capital?: number;
 };
 
@@ -34,6 +34,10 @@ export function projectFilter(user: IUser) {
   }
   const current = access.current;
   if (!current || !["position", "special"].includes(access.mode)) return { _id: { $in: [] } };
+  if (role.readOnly) return { $or: [
+    { shareholderPolicy: { $in: [null, "full"] } },
+    { shareholderPolicy: "selected", shares: { $elemMatch: { position: current.id, holder: String(user._id), role: "Shareholder" } } },
+  ] };
   if (role.enterprise) return {};
   if (role.external) return { shares: { $elemMatch: {
     position: current.id, holder: String(user._id), role: current.projectRole,
@@ -67,7 +71,7 @@ export async function projectPeople(user: IUser, session?: ClientSession) {
       p.department === current.department) || [];
   }
   return positions.filter(p => inTerm(p) && (p.rank < 8 || (role.enterprise &&
-    ["Partner", "Stakeholder"].includes(p.projectRole || ""))));
+    ["Partner", "Stakeholder", "Shareholder"].includes(p.projectRole || ""))));
 }
 
 export function manageProject(user: IUser, project: StoredProject) {
@@ -81,25 +85,30 @@ export function manageProject(user: IUser, project: StoredProject) {
 }
 
 export function rightsFor(user: IUser, project?: StoredProject): ProjectRights {
-  const { tier, role, board, executive, finance, technical, readOnly, enterprise, rank } = projectRole(user);
+  const { tier, role, board, executive, finance, technical, readOnly, rank } = projectRole(user);
+  const limited = readOnly && project?.shareholderPolicy === "selected";
   const manage = project ? manageProject(user, project) : canManageProjects(user);
   const open = !project || openProject(project);
   const phase = project ? phaseOf(project) : 1;
-  const execute = open && (manage || tier === 4) && (phase === 3 || phase === 4);
-  return { tier, role, board, executive, finance, technical, readOnly, manage, execute,
+  const pending = project?.decisions?.filter(d => d.state === "Pending") || [];
+  const execute = open && (manage || tier === 4) && (phase === 3 || phase === 4) &&
+    !pending.some(d => d.kind === "gate" || d.kind === "plan");
+  return { tier: limited ? 5 : tier, role, board, executive, finance: finance && !limited, technical, readOnly, manage, execute,
     rawFinance: tier <= 2 && !readOnly && user.organization?.mode !== "special",
-    edit: manage && open && !project?.baseline && !project?.decisions?.some(d => d.state === "Pending"),
-    share: manage && enterprise && executive && open,
-    canGate: manage && open && !project?.decisions?.some(d => d.kind === "gate" && d.state === "Pending"),
-    canRequest: manage && open, canChange: manage && open && !!project?.baseline && phase < 5 };
+    edit: manage && open && !project?.baseline && !pending.length,
+    share: board || user.organization?.current?.rank === 1,
+    canGate: manage && open && !pending.length,
+    canRequest: manage && open, canChange: manage && open && !!project?.baseline && phase < 5 && !pending.length };
 }
 
 export function canDecideProject(user: IUser, project: StoredProject, decision: Decision) {
   const rights = rightsFor(user, project);
   if (decision.state !== "Pending" || !openProject(project) || decision.requester === String(user._id)) return false;
-  if (decision.kind === "acceptance") return rights.tier === 5 && decision.target === user.organization?.selected;
+  if (decision.kind === "acceptance") return rights.tier === 5 && !rights.readOnly && decision.target === user.organization?.selected;
   if (decision.kind === "capital" || decision.kind === "contract") return rights.board;
   if (!rights.manage) return false;
+  if (decision.kind === "plan") return rights.executive;
+  if (decision.kind === "milestone") return rights.execute && rights.manage;
   if (decision.kind === "change") return rights.executive || (!decision.days && !decision.cost);
   return rights.executive || (decision.phase === 1 || (decision.phase === 3 && !!project.baseline));
 }

@@ -21,7 +21,7 @@ export default function ProjectsPage() {
   useEffect(() => { request("").then(setData).catch(error => setMessage(error.message)); }, []);
   const projects = data?.projects ?? [];
   const external = data?.rights.tier === 5;
-  const owner = (p: Project) => external ? "" : p.ownerName || "Owner needs reassignment";
+  const owner = (p: Project) => external || p.sharedView ? "" : p.ownerName || "Owner needs reassignment";
   const cards = [
     { label: "Overdue", value: "Overdue", icon: Clock3 },
     { label: "Total projects", value: "", icon: FolderKanban },
@@ -74,7 +74,7 @@ export default function ProjectsPage() {
       <div className="grid lg:grid-cols-2 2xl:grid-cols-3 gap-4">
         {filtered.map(p => <Link key={p.id} href={"/dashboard/projects/" + p.id}
           className={panel + " flex flex-col gap-4 hover:shadow-md hover:border-orange-300 transition-all"}>
-          <div className="flex items-start justify-between gap-3"><span className="text-xs uppercase text-slate-500 font-medium">{external ? "Shared project" : p.category || "Uncategorized"}</span><Badge status={p.status}/></div>
+          <div className="flex items-start justify-between gap-3"><span className="text-xs uppercase text-slate-500 font-medium">{p.sharedView ? "Shared project" : p.category || "Uncategorized"}</span><Badge status={p.status}/></div>
           <div className="flex items-start gap-3 flex-1">
             <ProjectAvatar project={p}/>
             <div className="min-w-0 flex-1">
@@ -82,12 +82,12 @@ export default function ProjectsPage() {
             <p className="text-sm text-slate-600 line-clamp-2 mt-2">{p.description}</p>
             </div>
           </div>
-          {!external && <div className="flex flex-wrap gap-3 justify-between text-sm"><span>{owner(p)}</span><span className="flex gap-1 items-center"><Users size={16}/>{p.members.length} members</span></div>}
+          {!p.sharedView && <div className="flex flex-wrap gap-3 justify-between text-sm"><span>{owner(p)}</span><span className="flex gap-1 items-center"><Users size={16}/>{p.members.length} members</span></div>}
           <HealthBar project={p}/>
           <Progress value={p.progress}/>
-          {!external && <p className="text-sm">{p.openTasks || 0} open tasks {isLate(p) && <strong className="text-red-700">· Overdue</strong>}</p>}
+          {!p.sharedView && <p className="text-sm">{p.openTasks || 0} open tasks {isLate(p) && <strong className="text-red-700">· Overdue</strong>}</p>}
           <div className="border-t border-slate-100 pt-3 text-sm text-slate-600 space-y-2">
-            {!external && <p className="flex gap-2 items-center"><CalendarDays size={15}/>{dates(p.start)} to {dates(p.end)}</p>}
+            {!p.sharedView && <p className="flex gap-2 items-center"><CalendarDays size={15}/>{dates(p.start)} to {dates(p.end)}</p>}
             <p className="text-xs text-slate-500">Updated {dates(p.updatedAt)}</p>
           </div>
         </Link>)}

@@ -52,7 +52,7 @@ export async function request(path: string, body?: object | FormData, method = "
     method, headers: body instanceof FormData ? {} : { "Content-Type": "application/json" },
     body: body instanceof FormData ? body : JSON.stringify(body),
   } : { cache: "no-store" });
-  const data = await response.json();
+  const data = await response.json().catch(() => ({ message: response.status === 413 ? "The upload is too large." : "Unable to complete the request." }));
   if (!response.ok) throw new Error(data.message || "Unable to complete the request.");
   return data;
 }
@@ -73,119 +73,184 @@ export function Drawer({ title, close, children }: { title: string; close: () =>
 }
 
 type Props = { people: Member[]; close: () => void; saved: (id: string) => void };
-export function ProjectForm({ people, close, saved, project, admin }: Props & { project?: Project; admin: boolean }) {
+export function ProjectForm({ people, close, saved, project, admin, initialTab, initialMilestone }: Props & {
+  project?: Project; admin: boolean; initialTab?: string; initialMilestone?: string;
+}) {
   const [value, set] = useState<Partial<Project>>(project ?? {
     name: "", category: "", description: "", owner: "", members: [], start: "", end: "", objectives: "",
-    milestones: [], status: "Draft", progress: 0,
+    milestones: [], status: "Draft", progress: 0, budgetCurrency: "KES",
   });
+  const [tab, select] = useState(initialTab || "Details");
+  const [focus, setFocus] = useState(initialMilestone || "");
   const [search, setSearch] = useState("");
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const change = (patch: Partial<Project>) => set({ ...value, ...patch });
+  const [reason, setReason] = useState("");
+  const change = (patch: Partial<Project>) => { set({ ...value, ...patch }); setError(""); };
   const milestones = value.milestones ?? [];
   const key = (p: Member) => p.positionId || p.id;
   const label = (p: Member) => [p.name, p.title, p.pfNumber].filter(Boolean).join(" · ");
   const owner = value.ownerPosition || people.find(p => p.id === value.owner)?.positionId || value.owner;
   const members = value.memberPositions ?? (value.members ?? []).map(id => people.find(p => p.id === id)?.positionId || id);
+  const tabs = ["Details", "Schedule & budget", "Team", "Milestones", "Review"];
+  const locked = !!project?.locked;
+  const plan = (p: Partial<Project>) => ({
+    name: p.name, description: p.description, category: p.category, start: p.start, end: p.end,
+    budget: p.budget, milestones: p.milestones,
+  });
+  const planChanged = !!project && JSON.stringify(plan(project)) !== JSON.stringify(plan(value));
+  const teamChanged = !!project && (JSON.stringify(value.memberPositions) !== JSON.stringify(project.memberPositions) ||
+    JSON.stringify(value.members) !== JSON.stringify(project.members) || value.avatar !== project.avatar);
+  const invalid = !value.name?.trim() ? "Enter a project name." : !value.owner ? "Select a project owner." :
+    value.start && value.end && value.end < value.start ? "Check the project dates." :
+    milestones.some(m => !m.title.trim()) ? "Give each milestone a title." :
+    locked && planChanged && teamChanged ? "Save team or image changes separately from the plan approval." : "";
   function membership(ownerKey: string, memberKeys: string[]) {
     const lead = people.find(p => key(p) === ownerKey);
-    const selected = people.filter(p => memberKeys.includes(key(p)) || memberKeys.includes(p.id) && !p.positionId);
+    const chosen = [...new Set([ownerKey, ...memberKeys])].filter(Boolean);
+    const selected = people.filter(p => chosen.includes(key(p)));
     change({
-      owner: lead?.id || "", ownerPosition: lead?.positionId,
-      members: [...new Set(selected.map(p => p.id))],
-      memberPositions: people.some(p => p.positionId) ? selected.map(p => p.positionId!) : undefined,
+      owner: lead?.id || (ownerKey === owner ? value.owner : ""), ownerPosition: lead?.positionId || (ownerKey === owner ? value.ownerPosition : undefined),
+      members: [...new Set([...selected.map(p => p.id), ...(value.members || []).filter(id => !people.some(p => p.id === id))])],
+      memberPositions: people.some(p => p.positionId) ? chosen : undefined,
     });
   }
-  async function submit(status: Project["status"]) {
-    if (busy || processing) return;
+  async function submit() {
+    if (busy || processing || invalid) return;
+    if (locked && planChanged && reason.trim().length < 3) { select("Review"); setError("Enter the reason for the plan change."); return; }
     setBusy(true);
     try {
-      const result = await request("", { ...value, status });
+      const result = locked && planChanged ? await request("/governance", { project: project!.id, revision: project!.revision,
+        command: { action: "plan", plan: plan(value), reason } }) : await request("", value);
       saved(result.id);
     } catch (error) { setError((error as Error).message); }
     finally { setBusy(false); }
   }
+  const editMilestone = (id: string, patch: Partial<Milestone>) => change({
+    milestones: milestones.map(m => m.id === id ? { ...m, ...patch } : m),
+  });
+  const memberChoices = people.filter(p => members.includes(key(p)) || owner === key(p));
   return <Drawer title={project ? "Edit project" : "Create new project"} close={close}>
-    <form className="space-y-4 text-sm" onSubmit={e => { e.preventDefault(); void submit(value.status!); }}>
-      <div className="flex items-center gap-4">
-        <ProjectAvatar project={{ name: value.name || "", avatar: value.avatar }}/>
-        <div className="min-w-0">
-          <label className="font-medium">Project image
-            <input className="block w-full mt-1 text-xs" type="file" accept="image/png,image/jpeg,image/webp" disabled={processing}
-              onChange={async event => {
-                const file = event.target.files?.[0];
-                event.target.value = "";
-                if (!file) return;
-                setProcessing(true);
-                setError("");
-                try {
-                  const avatar = await thumbnail(file);
-                  set(previous => ({ ...previous, avatar }));
-                } catch { setError("Choose a valid JPEG, PNG or WebP image up to 8 MB."); }
-                finally { setProcessing(false); }
-              }}/>
-          </label>
-          {value.avatar && <button type="button" className="text-red-700 mt-1 text-xs" disabled={processing} onClick={() => change({ avatar: "" })}>Remove image</button>}
+    <form className="space-y-4 text-sm" onSubmit={e => { e.preventDefault(); void submit(); }}>
+      <nav className="flex flex-wrap gap-1 border-b pb-3" aria-label="Project editor">
+        {tabs.map(t => <button key={t} type="button" aria-pressed={tab === t} onClick={() => select(t)}
+          className={"rounded-md px-3 py-2 font-medium " + (tab === t ? "bg-orange-100 text-orange-900" : "hover:bg-slate-100")}>{t}</button>)}
+      </nav>
+      {locked && <p className="text-slate-600">Plan changes require executive approval. Team and image edits can be saved separately.</p>}
+      {tab === "Details" && <>
+        <div className="flex items-center gap-4">
+          <ProjectAvatar project={{ name: value.name || "", avatar: value.avatar }}/>
+          <div className="min-w-0">
+            <label className="font-medium">Project image
+              <input className="block w-full mt-1 text-xs" type="file" accept="image/png,image/jpeg,image/webp" disabled={processing}
+                onChange={async e => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  setProcessing(true);
+                  try { change({ avatar: await thumbnail(file) }); }
+                  catch { setError("Choose a valid JPEG, PNG or WebP image up to 8 MB."); }
+                  finally { setProcessing(false); }
+                }}/>
+            </label>
+            {value.avatar && <button type="button" className="text-red-700 mt-1 text-xs" onClick={() => change({ avatar: "" })}>Remove image</button>}
+          </div>
         </div>
-      </div>
-      <label className="block font-medium">Project name<input disabled={!!project?.locked} className={field} maxLength={150} required value={value.name} onChange={e => change({ name: e.target.value })}/></label>
-      <label className="block font-medium">Description<textarea disabled={!!project?.locked} className={field} rows={3} maxLength={4000} value={value.description} onChange={e => change({ description: e.target.value })}/></label>
-      <fieldset disabled={!!project?.locked} className="grid sm:grid-cols-2 gap-4">
-        <label>Category<input className={field} maxLength={100} value={value.category} onChange={e => change({ category: e.target.value })}/></label>
+        <label className="block font-medium">Project name<input className={field} maxLength={150} required value={value.name} onChange={e => change({ name: e.target.value })}/></label>
+        <label className="block">Category<input className={field} maxLength={100} value={value.category} onChange={e => change({ category: e.target.value })}/></label>
+        <label className="block">Description<textarea className={field} rows={4} maxLength={4000} value={value.description} onChange={e => change({ description: e.target.value })}/></label>
+        {!locked && <label className="block">Objectives<textarea className={field} rows={3} maxLength={5000} value={value.objectives} onChange={e => change({ objectives: e.target.value })}/></label>}
         <p className="text-slate-600">Status · {value.status}</p>
+      </>}
+      {tab === "Schedule & budget" && <div className="grid sm:grid-cols-2 gap-4">
         <label>Start date<input className={field} type="date" value={value.start} onChange={e => change({ start: e.target.value })}/></label>
         <label>Target completion<input className={field} type="date" min={value.start} value={value.end} onChange={e => change({ end: e.target.value })}/></label>
-      </fieldset>
-      <fieldset disabled={!!project?.locked} className="grid grid-cols-2 gap-3">
         <label>Project budget<input className={field} type="number" min="0" max="1000000000000" step="0.01" value={value.budget ?? ""}
-          onChange={e => change({ budget: Number(e.target.value), budgetCurrency: value.budgetCurrency || "KES" })}/></label>
-        <label>Budget currency<select className={field} value={value.budgetCurrency || "KES"}
+          onChange={e => change({ budget: e.target.value === "" ? undefined : Number(e.target.value), budgetCurrency: value.budgetCurrency || "KES" })}/></label>
+        <label>Budget currency<select disabled={locked} className={field} value={value.budgetCurrency || "KES"}
           onChange={e => change({ budgetCurrency: e.target.value })}>
-          {["KES", "USD", "EUR", "GBP", "UGX", "TZS", "ZAR", "KRW"].map(c => <option key={c}>{c}</option>)}
+          {[...new Set([value.budgetCurrency || "KES", "KES", "USD", "EUR", "GBP", "UGX", "TZS", "ZAR", "KRW"])].map(c => <option key={c}>{c}</option>)}
         </select></label>
-      </fieldset>
-      <label className="block">Project owner<select required className={field} disabled={!admin || !!project?.locked} value={owner} onChange={e => membership(e.target.value, members)}>
-        <option value="">Select owner</option>
-        {owner && !people.some(p => key(p) === owner) && <option value={owner} disabled>{project?.ownerName || "Former owner"} · choose a new owner</option>}
-        {people.map(person => <option key={key(person)} value={key(person)}>{label(person)}</option>)}
-      </select></label>
-      {admin && <fieldset className="border rounded-lg p-3 space-y-2">
-        <legend className="font-semibold px-1">Assigned members</legend>
-        <input className={field} type="search" placeholder="Find staff by name or PF number" value={search} onChange={e => setSearch(e.target.value)}/>
-        <div className="max-h-40 overflow-auto space-y-2">
-          {people.filter(p => label(p).toLowerCase().includes(search.toLowerCase())).map(p =>
-            <label key={key(p)} className="flex items-center gap-2">
-              <input type="checkbox" disabled={owner === key(p)} checked={owner === key(p) || members.includes(key(p))}
-                onChange={e => membership(owner || "", e.target.checked ? [...members, key(p)] : members.filter(m => m !== key(p)))}/>
-              {label(p)}
-            </label>)}
-        </div>
-      </fieldset>}
-      {!project?.locked && <>
-      <label className="block">Objectives<textarea className={field} rows={3} maxLength={5000} value={value.objectives} onChange={e => change({ objectives: e.target.value })}/></label>
-      <div className="flex justify-between items-center">
-        <h3 className="font-semibold">Milestones</h3>
-        <button type="button" className="text-orange-700 flex items-center gap-1" onClick={() => change({ milestones: [...milestones, { id: crypto.randomUUID(), title: "", due: "", done: false }] })}><Plus size={16}/>Add milestone</button>
-      </div>
-      {milestones.map((m, i) => <div key={m.id} className="flex flex-wrap gap-2 items-center">
-        <input className={field + " flex-1 min-w-36"} value={m.title} required placeholder="Milestone" onChange={e => change({ milestones: milestones.map((old, j) => j === i ? { ...old, title: e.target.value } : old) })}/>
-        <input aria-label="Due date" className={field + " !w-auto"} type="date" value={m.due} onChange={e => change({ milestones: milestones.map((old, j) => j === i ? { ...old, due: e.target.value } : old) })}/>
-        <button type="button" aria-label="Remove milestone" onClick={() => change({ milestones: milestones.filter(old => old.id !== m.id) })}><Trash2 size={16}/></button>
-      </div>)}
-      {!milestones.length && <label>Progress (%)<input className={field} type="number" min="0" max="100" value={value.progress} onChange={e => change({ progress: Number(e.target.value) })}/></label>}
+      </div>}
+      {tab === "Team" && <>
+        <label className="block">Project owner<select required className={field} disabled={!admin || locked} value={owner} onChange={e => membership(e.target.value, members)}>
+          <option value="">Select owner</option>
+          {owner && !people.some(p => key(p) === owner) && <option value={owner}>{project?.ownerName || "Current owner"}</option>}
+          {people.map(p => <option key={key(p)} value={key(p)}>{label(p)}</option>)}
+        </select></label>
+        <fieldset className="space-y-2">
+          <legend className="font-semibold">Assigned members ({members.length})</legend>
+          <input className={field} type="search" placeholder="Find staff by name or PF number" value={search} onChange={e => setSearch(e.target.value)}/>
+          <div className="max-h-72 overflow-y-auto divide-y">
+            {people.filter(p => label(p).toLowerCase().includes(search.toLowerCase())).map(p =>
+              <label key={key(p)} className="flex items-center gap-2 py-2">
+                <input type="checkbox" disabled={owner === key(p)} checked={owner === key(p) || members.includes(key(p))}
+                  onChange={e => membership(owner || "", e.target.checked ? [...members, key(p)] : members.filter(m => m !== key(p)))}/>
+                {label(p)}
+              </label>)}
+          </div>
+        </fieldset>
       </>}
-      {project?.locked && <p>Use the charter change process to amend the approved scope, dates or budget.</p>}
-      {error && <p role="alert" className="text-red-700">{error}</p>}
-      <div className="flex gap-3 flex-wrap pt-3">
-        {!project && <button type="button" className={plainButton} disabled={busy || processing} onClick={() => submit("Draft")}>Save draft</button>}
-        <button disabled={busy || processing} className={mainButton}>{busy ? "Saving..." : project ? "Save changes" : "Create project"}</button>
+      {tab === "Milestones" && <>
+        <div className="flex justify-between items-center">
+          <h3 className="font-semibold">Milestones ({milestones.length})</h3>
+          <button type="button" className="text-orange-700 flex items-center gap-1" onClick={() => {
+            const id = crypto.randomUUID();
+            change({ milestones: [...milestones, { id, title: "", due: "", done: false }] }); setFocus(id);
+          }}><Plus size={16}/>Add milestone</button>
+        </div>
+        {milestones.map((m, i) => <div key={m.id} className="border rounded-lg p-3 space-y-3">
+          <button type="button" className="w-full flex justify-between gap-3 font-semibold text-left" aria-expanded={focus === m.id}
+            onClick={() => setFocus(focus === m.id ? "" : m.id)}><span>{m.title || "New milestone " + (i + 1)}</span>
+            <span className="text-slate-500 text-xs shrink-0">{m.done ? "Completed" : dates(m.due)}</span></button>
+          {focus === m.id && <fieldset disabled={m.done} className="space-y-3">
+            <label className="block">Milestone name<input className={field} value={m.title} required maxLength={200} onChange={e => editMilestone(m.id, { title: e.target.value })}/></label>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <label>Start<input className={field} type="date" min={value.start} max={m.due || value.end} value={m.start || ""} onChange={e => editMilestone(m.id, { start: e.target.value })}/></label>
+              <label>Due date<input className={field} type="date" min={m.start || value.start} max={value.end} value={m.due} onChange={e => editMilestone(m.id, { due: e.target.value })}/></label>
+            </div>
+            <label className="block">Responsible lead<select className={field} value={m.lead || ""} onChange={e => editMilestone(m.id, { lead: e.target.value })}>
+              <option value="">Project management</option>
+              {memberChoices.filter(p => p.positionId).map(p => <option key={key(p)} value={p.positionId}>{label(p)}</option>)}
+            </select></label>
+            <label className="block">Acceptance criteria<textarea className={field} rows={3} maxLength={1500} value={m.acceptance || ""}
+              placeholder="What evidence will demonstrate completion?" onChange={e => editMilestone(m.id, { acceptance: e.target.value })}/></label>
+            <label className="block">Checklist <span className="text-slate-500">One item per line</span>
+              <textarea className={field} rows={3} defaultValue={m.checklist?.join("\n")} onChange={e =>
+                editMilestone(m.id, { checklist: e.target.value.split("\n").map(s => s.trim()).filter(Boolean) })}/>
+            </label>
+            {milestones.length > 1 && <fieldset className="space-y-1"><legend className="font-medium">Prerequisites</legend>
+              {milestones.filter(other => other.id !== m.id).map(other => <label key={other.id} className="block">
+                <input type="checkbox" checked={m.dependsOn?.includes(other.id) || false} onChange={e => editMilestone(m.id, {
+                  dependsOn: e.target.checked ? [...(m.dependsOn || []), other.id] : m.dependsOn?.filter(id => id !== other.id),
+                })}/> {other.title || "Untitled milestone"}</label>)}
+            </fieldset>}
+            <button type="button" className="flex gap-1 text-red-700" onClick={() => change({ milestones: milestones.filter(a => a.id !== m.id)
+              .map(a => a.dependsOn?.includes(m.id) ? { ...a, dependsOn: a.dependsOn.filter(id => id !== m.id) } : a) })}>
+              <Trash2 size={16}/>Remove milestone</button>
+          </fieldset>}
+        </div>)}
+      </>}
+      {tab === "Review" && <div className="space-y-3">
+        <h3 className="text-lg font-semibold">{value.name || "Untitled project"}</h3>
+        <p>{value.category} · {dates(value.start || "")} to {dates(value.end || "")}</p>
+        <p>{value.budgetCurrency} {value.budget?.toLocaleString() || "—"}</p>
+        <p>{memberChoices.find(p => key(p) === owner)?.name || project?.ownerName} · {members.length} members</p>
+        {milestones.map(m => <p key={m.id}>{m.title} · {dates(m.due)}</p>)}
+        {locked && planChanged && <label className="block">Reason for change<textarea className={field} value={reason} required minLength={3} maxLength={500} rows={3} onChange={e => setReason(e.target.value)}/></label>}
+      </div>}
+      {(error || invalid) && <p role="alert" className="text-red-700">{error || invalid}</p>}
+      <div className="sticky bottom-0 flex flex-wrap gap-2 border-t bg-white py-4">
+        {tab !== "Details" && <button type="button" className={plainButton} onClick={() => select(tabs[tabs.indexOf(tab) - 1])}>Back</button>}
+        {tab !== "Review" && <button type="button" className={plainButton} onClick={() => select(tabs[tabs.indexOf(tab) + 1])}>Next</button>}
+        <button disabled={busy || processing || !!invalid} className={mainButton}>{busy ? "Saving…" : locked && planChanged ? "Request approval" : project ? "Save changes" : "Create project"}</button>
       </div>
     </form>
   </Drawer>;
 }
 
-export function TaskForm({ people, close, saved, project, milestones }: Props & { project?: string; milestones?: Milestone[] }) {
+export function TaskForm({ people, close, saved, project, milestones, initialMilestone }: Props & { project?: string; milestones?: Milestone[]; initialMilestone?: string }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   return <Drawer title={project ? "New project task" : "New standalone task"} close={close}>
@@ -198,7 +263,7 @@ export function TaskForm({ people, close, saved, project, milestones }: Props & 
       } catch (error) { setMessage((error as Error).message); }
       finally { setBusy(false); }
     }}>
-      {milestones && <label className="block">Milestone<select name="milestoneId" className={field} required>
+      {milestones && <label className="block">Milestone<select name="milestoneId" className={field} required defaultValue={initialMilestone || ""}>
         <option value="">Choose an open milestone</option>
         {milestones.filter(m => !m.done).map(m => <option key={m.id} value={m.id}>{m.title}</option>)}
       </select></label>}

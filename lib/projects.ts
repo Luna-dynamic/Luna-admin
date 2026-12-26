@@ -1,10 +1,22 @@
 export const statuses = ["Draft", "Planning", "Active", "On Hold", "Completed", "Archived"] as const;
 export type Status = typeof statuses[number];
 export type Member = { rank?: number; id: string; positionId?: string; title?: string; name: string; pfNumber?: string };
-export type Milestone = { id: string; title: string; due: string; done: boolean };
+export type Milestone = {
+  id: string; title: string; due: string; done: boolean; inReview?: boolean; blocked?: boolean; start?: string; lead?: string;
+  acceptance?: string; dependsOn?: string[]; checklist?: string[]; checked?: number[];
+  finishedAt?: string; signedBy?: string; evidence?: string;
+};
+export type UpdatePost = {
+  id: string; project: string; title: string; message: string; at: string; author: string; role: string;
+  audience: "management" | "team"; milestone?: string; nextSteps?: string;
+  kind: "Progress" | "Decision" | "Risk" | "Handover"; links: string[];
+  files: { id: string; name: string; size: number }[];
+};
+export type ProjectPlan = Pick<Project, "name" | "description" | "category" | "start" | "end" | "budget" | "milestones">;
+export type ShareholderPolicy = "full" | "selected" | "hidden";
 export type Project = {
   phase?: number; department?: string; leadPosition?: string; workstreams?: { position: string; milestone: string }[]; definition?: Partial<Charter>; baseline?: Baseline;
-  locked?: boolean; financials?: Financials; health?: { schedule: Health; budget?: Health; scope?: Health };
+  sharedView?: boolean; locked?: boolean; financials?: Financials; health?: { schedule: Health; budget?: Health; scope?: Health };
   update?: string; cancelled?: boolean; pending?: number;
   avatar?: string;
   budget?: number; budgetCurrency?: string; openTasks?: number; overdueTasks?: number;
@@ -34,13 +46,13 @@ export type Charter = Record<keyof typeof charterFields, string>;
 export type Baseline = { definition: Charter; start: string; end: string; budget: number; currency: string;
   milestones: Milestone[]; approvedAt: string };
 export type Share = { position: string; holder: string; role: string; label: string; milestones: string[];
-  documents: string[]; terms: "none" | "revenue" | "billing"; value?: number; currency?: string };
+  documents: string[]; updates?: string[]; terms: "none" | "revenue" | "billing"; value?: number; currency?: string };
 export type LedgerRow = { id: string; kind: "CapEx" | "OpEx" | "Labor" | "Quote" | "PO";
   title: string; amount: number; date: string; department: string; vendor?: string };
 export type Forecast = { revenue: number; direct: number; operating: number; depreciation: number;
   interest: number; tax: number };
-export type Decision = { id: string; kind: "gate" | "change" | "capital" | "contract" | "acceptance";
-  title: string; reason: string; phase: number; target?: string; days?: number; cost?: number;
+export type Decision = { id: string; kind: "gate" | "change" | "capital" | "contract" | "acceptance" | "milestone" | "plan";
+  plan?: ProjectPlan; title: string; reason: string; phase: number; target?: string; days?: number; cost?: number;
   definition?: Charter; requestedBy: string; requester: string; at: string;
   state: "Pending" | "Approved" | "Rejected"; decidedBy?: string; decidedAt?: string; note?: string;
   canDecide?: boolean };
@@ -62,7 +74,7 @@ export type ProjectDetail = {
   project: Project; people: Member[]; tasks: ProjectTask[]; documents: ProjectDoc[];
   selected?: string; userId: string; admin: boolean; rights: ProjectRights;
   decisions: Decision[]; blockers: Blocker[]; ledger: LedgerRow[]; shares: Share[];
-  externalPeople: Member[]; audit: ProjectAudit[]; shared?: Pick<Share, "terms" | "value" | "currency">;
+  posts: UpdatePost[]; shareholderPolicy?: ShareholderPolicy; externalPeople: Member[]; audit: ProjectAudit[]; shared?: Pick<Share, "terms" | "value" | "currency">;
 };
 export type Portfolio = { projects: Project[]; people: Member[]; admin: boolean; rights: ProjectRights;
   inbox: { project: string; name: string; title: string; tab: string }[] };
@@ -83,6 +95,14 @@ export const isLate = (project: Project) => {
     !!project.overdueTasks
   );
 };
+export function milestoneProgress(m: Milestone, tasks: ProjectTask[]) {
+  if (m.done) return 100;
+  const active = tasks.filter(t => t.milestoneId === m.id && t.status !== "cancelled");
+  const steps = active.length + (m.checklist?.length || 0);
+  const finished = active.filter(t => t.status === "completed").length + (m.checked?.length || 0);
+  return steps ? Math.min(99, Math.round(100 * finished / steps)) : 0;
+}
+
 export const isAdministrator = (role: string) => role === "admin" || role === "super_admin";
 export const projectProgress = (p: Pick<Project, "milestones" | "status" | "progress">) =>
   p.status === "Completed" ? 100 : p.milestones.length

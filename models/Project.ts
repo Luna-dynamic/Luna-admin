@@ -2,7 +2,9 @@ import mongoose, { Schema } from "mongoose";
 import { statuses } from "@/lib/projects";
 
 const milestone = new Schema({
-  id: String, title: String, due: String, done: Boolean,
+  id: String, title: String, due: String, done: Boolean, start: String, lead: String, acceptance: String,
+  dependsOn: { type: [String], default: undefined }, checklist: { type: [String], default: undefined },
+  checked: { type: [Number], default: undefined }, finishedAt: String, signedBy: String, evidence: String,
 }, { _id: false });
 const event = new Schema({
   at: Date, actor: String, description: String,
@@ -13,6 +15,7 @@ const schema = new Schema({
   definition: Schema.Types.Mixed, baseline: Schema.Types.Mixed, update: String, cancelled: Boolean,
   decisions: { type: [Schema.Types.Mixed], default: undefined },
   blockers: { type: [Schema.Types.Mixed], default: undefined },
+  shareholderPolicy: { type: String, enum: ["full", "selected", "hidden"] },
   shares: { type: [Schema.Types.Mixed], default: undefined },
   ledger: { type: [Schema.Types.Mixed], default: undefined },
   contract: Number, capital: Number, forecast: Schema.Types.Mixed,

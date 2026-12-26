@@ -34,7 +34,11 @@ async function create(request: Request) {
       requireProject(rights.manage && rights.execute, "Project work is unavailable at this phase.");
       requireProject(!p.decisions?.some(d => d.kind === "gate" && d.state === "Pending"), "A phase review is pending.", 409);
       requireProject(!p.baseline || milestoneId, "Choose a milestone.", 400);
-      requireProject(!milestoneId || p.milestones.some(m => m.id === milestoneId && !m.done), "Choose an open milestone.", 400);
+      const milestone = p.milestones.find(m => m.id === milestoneId);
+      requireProject(!milestoneId || milestone && !milestone.done && !milestone.dependsOn?.some(id =>
+        !p.milestones.some(m => m.id === id && m.done)), "Choose a milestone with completed prerequisites.", 400);
+      requireProject(!p.decisions?.some(d => d.state === "Pending" && (d.kind === "plan" ||
+        d.kind === "milestone" && d.target === milestoneId)), "This milestone is under review.", 409);
     }
     const positions = (await projectPeople(user, session)).filter(pos => pos.rank < 8 && (!p || isMember(p, pos, user)));
     const matches = positions.filter(pos => pos.id === to || pos.holder === to);
@@ -86,6 +90,8 @@ async function update(request: Request) {
     const streams = visibleWorkstreams(user, p);
     const current = await Task.findOne({ _id: task, pathwayId: project, ...(streams && { milestoneId: { $in: streams } }) }).session(session).lean<ProjectTask>();
     requireProject(current, "Task unavailable.");
+    requireProject(!p.decisions?.some(d => d.state === "Pending" && (d.kind === "plan" ||
+      d.kind === "milestone" && d.target === current.milestoneId)), "This work is under review.", 409);
     const own = String(current.assignedTo.userId) === String(user._id) &&
       (!current.positionId || current.positionId === user.organization?.selected);
     const independent = String(current.assignedTo.userId) !== String(user._id);

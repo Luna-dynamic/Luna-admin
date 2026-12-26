@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import type { ClientSession } from "mongoose";
+import { postUpdate } from "@/lib/projectUpdates";
+import { checkPlan, planInput, milestoneAction } from "@/lib/projectMilestones";
 import { canDecideProject, projectPeople, rightsFor, type StoredProject } from "@/lib/projectAccess";
 import { requireProject, type Mutation } from "@/lib/projectMutation";
 import { openProject, phaseOf, phases, type Decision, type Share, type Charter } from "@/lib/projects";
@@ -21,6 +23,8 @@ export const projectAction = z.object({
   command: z.discriminatedUnion("action", [
     z.object({ action: z.literal("definition"), definition }),
     z.object({ action: z.literal("gate"), reason }),
+    z.object({ action: z.literal("plan"), reason, plan: planInput }),
+    z.object({ action: z.literal("visibility"), policy: z.enum(["full", "selected", "hidden"]) }),
     z.object({ action: z.literal("change"), reason, days: z.number().int().min(-3650).max(3650),
       cost: z.number().finite().min(-1e12).max(1e12).multipleOf(0.01), definition }),
     z.object({ action: z.literal("funding"), kind: z.enum(["capital", "contract"]), reason, amount: amount.positive() }),
@@ -35,12 +39,13 @@ export const projectAction = z.object({
     z.object({ action: z.literal("forecast"), revenue: amount, direct: amount, operating: amount,
       depreciation: amount, interest: amount, tax: amount }),
     z.object({ action: z.literal("share"), position: uuid, milestones: z.array(uuid).max(250),
-      documents: z.array(uuid).max(250), label: z.string().trim().min(1).max(150),
+      documents: z.array(uuid).max(250), updates: z.array(uuid).max(250).optional(), label: z.string().trim().min(1).max(150),
       terms: z.enum(["none", "revenue", "billing"]), value: amount.optional() }),
     z.object({ action: z.literal("revoke"), position: uuid }),
     z.object({ action: z.literal("lead"), position: uuid }),
     z.object({ action: z.literal("workstreams"), position: uuid, milestones: z.array(uuid).max(250) }),
-    z.object({ action: z.literal("milestone"), id: uuid, done: z.boolean() }),
+    z.object({ action: z.literal("milestone"), id: uuid, done: z.boolean().optional(), evidence: reason.optional(),
+      index: z.number().int().min(0).max(29).optional(), checked: z.boolean().optional() }),
   ]),
 });
 type Command = z.infer<typeof projectAction>["command"];
@@ -72,7 +77,7 @@ async function gate(p: StoredProject, session: ClientSession) {
       confirmed: { $exists: false } }).session(session), "Complete the technical and management reviews first.", 409);
   }
   if (phase === 5) {
-    requireProject((p.shares || []).every(share => p.decisions?.some(d => d.kind === "acceptance" &&
+    requireProject((p.shares || []).filter(share => share.role !== "Shareholder").every(share => p.decisions?.some(d => d.kind === "acceptance" &&
       d.target === share.position && d.state === "Approved" && d.phase === phase)),
       "Receive acceptance from each shared partner or stakeholder before closeout.", 409);
   }
@@ -80,6 +85,10 @@ async function gate(p: StoredProject, session: ClientSession) {
 }
 
 function signed(p: StoredProject, d: Decision) {
+  if (d.kind === "plan") return { ...d.plan, workstreams: p.workstreams?.filter(w =>
+    d.plan!.milestones.some(m => m.id === w.milestone)) };
+  if (d.kind === "milestone") return { milestones: p.milestones.map(m => m.id === d.target ?
+    { ...m, done: true, signedBy: d.decidedBy, finishedAt: d.decidedAt, evidence: d.reason } : m) };
   if (d.kind === "capital") return { capital: d.cost };
   if (d.kind === "contract") return { contract: d.cost };
   if (d.kind === "change") {
@@ -110,7 +119,7 @@ async function submit(user: IUser, p: StoredProject, session: ClientSession,
   const target = input.action === "acceptance" ? input.target : undefined;
   const current = pending(p);
   requireProject(!current.some(d => d.kind === kind && d.target === target) &&
-    !current.some(d => d.kind === "gate" || kind === "gate"), "Resolve the pending decision first.", 409);
+    !current.some(d => d.kind === "plan" || d.kind === "gate" || kind === "gate"), "Resolve the pending decision first.", 409);
   const d: Decision = { id: randomUUID(), kind, phase, target, title: "", reason: input.reason,
     requester: String(user._id), requestedBy: user.name, at: new Date().toISOString(), state: "Pending" };
   if (input.action === "gate") d.title = await gate(p, session);
@@ -129,7 +138,7 @@ async function submit(user: IUser, p: StoredProject, session: ClientSession,
   }
   if (input.action === "acceptance") {
     const share = p.shares?.find(s => s.position === target);
-    requireProject(phase === 5 && share && share.holder !== d.requester && share.milestones.length &&
+    requireProject(phase === 5 && share && share.role !== "Shareholder" && share.holder !== d.requester && share.milestones.length &&
       !p.decisions?.some(a => a.target === target && a.kind === "acceptance" && a.state === "Approved"),
       "Select a shared recipient with published milestones awaiting handover.");
     d.title = "Handover acceptance";
@@ -143,27 +152,38 @@ async function publish(user: IUser, p: StoredProject, session: ClientSession,
   requireProject(rightsFor(user, p).share, fail);
   const shares = p.shares || [];
   const old = shares.find(s => s.position === input.position);
-  requireProject(!p.decisions?.some(d => d.target === input.position && d.state === "Pending"),
+  requireProject(input.action === "revoke" || !p.decisions?.some(d => d.target === input.position && d.state === "Pending"),
     "Resolve the pending acceptance before changing access.", 409);
   const remaining = shares.filter(s => s.position !== input.position);
   if (input.action === "revoke") {
     requireProject(old, "This share is unavailable.");
-    return { fields: { shares: remaining }, description: "Revoked project access for " + old.label, evidence: old };
+    const decisions = (p.decisions || []).map(d => d.target === input.position && d.kind === "acceptance" && d.state === "Pending" ?
+      { ...d, state: "Rejected", note: "Access revoked", decidedAt: new Date().toISOString(), decidedBy: user.name } : d);
+    return { fields: { shares: remaining, decisions }, description: "Revoked project access for " + old.label, evidence: old };
   }
-  requireProject(!p.decisions?.some(d => d.target === input.position && d.state === "Approved"),
+  requireProject(!p.decisions?.some(d => d.kind === "acceptance" && d.target === input.position && d.state === "Approved"),
     "A signed handover cannot be modified.", 409);
   const recipient = (await projectPeople(user, session)).find(a => a.id === input.position && a.rank === 8);
-  requireProject(recipient?.projectRole && p.baseline, "Choose an eligible partner or stakeholder and an approved charter.");
-  requireProject(input.milestones.length && input.milestones.every(id => p.milestones.some(m => m.id === id)),
+  requireProject(recipient?.projectRole, "Choose an eligible recipient.");
+  const shareholder = recipient.projectRole === "Shareholder";
+  requireProject(shareholder ? p.shareholderPolicy === "selected" && input.terms === "none" : !!p.baseline,
+    "Select limited shareholder access or approve the charter before sharing with partners.");
+  requireProject(recipient.holder !== String(user._id), "Choose another recipient.");
+  requireProject((shareholder || input.milestones.length) && input.milestones.every(id => p.milestones.some(m => m.id === id)),
     "Select approved project milestones.", 400);
   const files = await Task.db.collection("project_documents").countDocuments({
     project: String(p._id), id: { $in: input.documents },
   }, { session });
   requireProject(files === new Set(input.documents).size, "Check the selected deliverables.", 400);
+  const posts = await Task.db.collection("project_updates").countDocuments({
+    project: String(p._id), id: { $in: input.updates || [] },
+    $or: [{ milestone: { $exists: false } }, { milestone: { $in: input.milestones } }],
+  }, { session });
+  requireProject(posts === new Set(input.updates).size, "Include the milestone for every shared update.", 400);
   requireProject(input.terms === "none" || (input.value && (input.terms === "billing" || input.value <= 100)),
     "Enter agreed milestone billing or a revenue percentage up to 100.", 400);
   const share: Share = { position: recipient.id, holder: recipient.holder, role: recipient.projectRole, label: input.label,
-    milestones: input.milestones, documents: input.documents, terms: input.terms,
+    milestones: input.milestones, documents: input.documents, updates: input.updates || [], terms: input.terms,
     ...(input.terms === "none" ? {} : { value: input.value, currency: input.terms === "billing" ? p.budgetCurrency : undefined }) };
   return { fields: { shares: [...remaining, share] }, description: "Published shared milestones and files for " + share.label,
     evidence: share };
@@ -181,18 +201,34 @@ export async function govern(user: IUser, p: StoredProject, session: ClientSessi
       input.status === "Cancel" ? "Archived" : "On Hold";
     return { fields: { status, cancelled: status === "Archived" }, description: input.status + " · " + input.reason };
   }
+  if (action === "visibility") {
+    requireProject(rights.share, fail);
+    return { fields: { shareholderPolicy: input.policy, shares: (p.shares || []).filter(s => s.role !== "Shareholder") },
+      description: "Changed shareholder visibility to " + input.policy, evidence: { from: p.shareholderPolicy, to: input.policy } };
+  }
+  if (action === "share" || action === "revoke") return publish(user, p, session, input);
   requireProject(openProject(p), "The project is frozen or closed.", 409);
+  if (action === "milestone") return milestoneAction(user, p, session, input);
+  if (action === "plan") {
+    requireProject(rights.canChange && !pending(p).length, "Resolve outstanding decisions before changing the plan.", 409);
+    await checkPlan(p, input.plan, session);
+    const d: Decision = { id: randomUUID(), kind: "plan", phase, title: "Project plan change", reason: input.reason,
+      plan: input.plan, days: (Date.parse(input.plan.end) - Date.parse(p.end)) / 86400000,
+      cost: Math.round((input.plan.budget! - (p.budget || 0)) * 100) / 100,
+      requester: String(user._id), requestedBy: user.name, at: new Date().toISOString(), state: "Pending" };
+    return { fields: { decisions: [...(p.decisions || []), d] }, description: "Proposed project plan change", evidence: d };
+  }
   if (action === "decide") {
     const d = p.decisions?.find(a => a.id === input.id);
     requireProject(d && canDecideProject(user, p, d), "An independent authorized reviewer is required.");
     if (input.approve && d.kind === "gate") requireProject(await gate(p, session) === d.title, "The gate changed.", 409);
+    if (input.approve && d.plan) await checkPlan(p, d.plan, session);
     const signedDecision: Decision = { ...d, state: input.approve ? "Approved" : "Rejected",
       decidedBy: user.name, decidedAt: new Date().toISOString(), note: input.note };
     const changes = input.approve ? signed(p, signedDecision) : {};
     return { fields: { ...changes, decisions: p.decisions!.map(a => a.id === d.id ? signedDecision : a) },
       description: signedDecision.state + " · " + d.title, evidence: { decision: signedDecision, changes } };
   }
-  if (action === "share" || action === "revoke") return publish(user, p, session, input);
   if (action === "gate" || action === "change" || action === "funding" || action === "acceptance") {
     return submit(user, p, session, input);
   }
@@ -215,14 +251,6 @@ export async function govern(user: IUser, p: StoredProject, session: ClientSessi
     return { fields: { definition: input.definition, objectives: input.definition.objectives },
       description: "Updated charter", evidence: input.definition };
   }
-  if (action === "milestone") {
-    requireProject(rights.execute && p.milestones.some(m => m.id === input.id) && !pending(p).some(d => d.kind === "gate"), fail);
-    const milestone = p.milestones.find(m => m.id === input.id)!;
-    if (input.done) requireProject(!await Task.exists({ pathwayId: String(p._id), milestoneId: input.id,
-      status: { $in: ["pending", "in_progress"] } }).session(session), "Finish milestone tasks first.", 409);
-    return { fields: { milestones: p.milestones.map(m => m.id === input.id ? { ...m, done: input.done } : m) },
-      description: (input.done ? "Completed " : "Reopened ") + milestone.title };
-  }
   if (action === "workstreams") {
     requireProject(p.memberPositions?.includes(input.position) && (await projectPeople(user, session))
       .some(position => position.id === input.position && [6, 7].includes(position.rank)), "Choose an assigned specialist.");
@@ -239,7 +267,8 @@ export async function govern(user: IUser, p: StoredProject, session: ClientSessi
       .some(position => position.id === input.position && position.rank <= 6), "Choose an eligible project member.");
     return { fields: { leadPosition: input.position }, description: "Assigned team lead", evidence: input };
   }
-  if (action === "update") return { fields: { update: input.message }, description: "Published status update", evidence: input };
+  if (action === "update") return postUpdate(user, p, session, { id: randomUUID(), title: "Status update", message: input.message,
+    kind: "Progress", audience: "management", links: [] }, []);
   requireProject(p.budgetCurrency, "Set a project currency first.", 400);
   if (action === "forecast") {
     requireProject(rights.executive, fail);
