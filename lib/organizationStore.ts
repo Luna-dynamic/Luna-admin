@@ -22,7 +22,7 @@ export async function loadAccess(user: IUser) {
 export function sessionAccess(user: IUser) {
   const access = user.organization;
   if (!access) return {};
-  return { access: { mode: access.mode, choices: access.choices, selected: access.selected, approvals: access.approvals } };
+  return { access: { mode: access.mode, projectRole: access.current?.projectRole, choices: access.choices, selected: access.selected, approvals: access.approvals } };
 }
 
 export async function positionHolder(id: string) {

@@ -1,0 +1,165 @@
+import type { IUser } from "@/models/User";
+import type { Project, Member, ProjectTask, ProjectDetail, ProjectDoc, Portfolio, ProjectRights, ProjectAudit } from "@/lib/projects";
+import { phaseOf, projectProgress } from "@/lib/projects";
+import { visibleWorkstreams, projectFilter, projectPeople, rightsFor, canDecideProject, type StoredProject } from "@/lib/projectAccess";
+import { actuals, financials, projectHealth } from "@/lib/projectMetrics";
+import ProjectModel from "@/models/Project";
+import Task from "@/models/Task";
+import User from "@/models/User";
+
+function shareFor(p: StoredProject, user: IUser) {
+  return p.shares?.find(s => s.position === user.organization?.selected && s.role === user.organization?.current?.projectRole &&
+    s.holder === String(user._id));
+}
+
+function publicProject(p: StoredProject, user: IUser): Project {
+  const share = shareFor(p, user)!;
+  const milestones = p.milestones.filter(m => share.milestones.includes(m.id));
+  return { id: String(p._id), revision: p.revision ?? 0, updatedAt: p.updatedAt, managed: false,
+    name: share.label, description: "", category: "", owner: "", members: [], start: "", end: "", objectives: "",
+    status: p.status, milestones, progress: milestones.length ? Math.round(100 * milestones.filter(m => m.done).length / milestones.length) : 0 };
+}
+
+function serialize(p: StoredProject, user: IUser, records: Awaited<ReturnType<typeof actuals>>,
+  ownerName?: string, counts?: { openTasks: number; overdueTasks: number }, detail = false): Project {
+  const rights = rightsFor(user, p);
+  if (rights.tier === 5) return publicProject(p, user);
+  const finance = financials(p, rights, records);
+  const streams = visibleWorkstreams(user, p);
+  const project: Project = {
+    id: String(p._id), name: p.name, category: p.category, description: p.description, avatar: p.avatar,
+    status: p.status, phase: phaseOf(p), ownerName, start: p.start, end: p.end,
+    updatedAt: p.updatedAt, revision: p.revision ?? 0, managed: rights.manage, progress: projectProgress(p),
+    milestones: streams ? p.milestones.filter(m => streams.includes(m.id)) : p.milestones, objectives: p.objectives, locked: !!p.baseline, cancelled: p.cancelled,
+    owner: p.owner, members: p.members, ownerPosition: p.ownerPosition, memberPositions: p.memberPositions,
+    department: p.department, leadPosition: p.leadPosition, update: p.update,
+    health: projectHealth(p, finance, counts?.overdueTasks), ...(counts && { openTasks: counts.openTasks, overdueTasks: counts.overdueTasks }),
+  };
+  if (rights.finance) {
+    project.workstreams = p.workstreams;
+    project.budget = p.budget;
+    project.budgetCurrency = p.budgetCurrency;
+    project.financials = finance;
+    project.pending = p.decisions?.filter(d => d.state === "Pending").length || 0;
+    if (detail) {
+      project.definition = p.definition;
+      project.baseline = p.baseline;
+    }
+  } else if (detail && p.definition) {
+    const { inScope, outOfScope, deliverables, acceptance, kpis, objectives } = p.definition;
+    project.definition = { inScope, outOfScope, deliverables, acceptance, kpis, objectives };
+  }
+  return project;
+}
+
+async function directory(user: IUser, projects: StoredProject[], detail = false) {
+  const rights = rightsFor(user);
+  const positions = await projectPeople(user);
+  const peopleIds = new Set(projects.flatMap(p => detail ? [p.owner, ...p.members] : [p.owner]));
+  const selectable = rights.manage && !user.organization;
+  const ids = [...peopleIds, ...positions.map(p => p.holder)].filter(id => /^[a-f0-9]{24}$/i.test(id));
+  const accounts = await User.find(selectable ? { isActive: true, isEmailVerified: true } : { _id: { $in: ids } })
+    .select("name pfNumber isActive isEmailVerified").sort({ name: 1 }).lean<IUser[]>();
+  const names = new Map(accounts.map(a => [String(a._id), a.name]));
+  const allowed = new Map(accounts.filter(a => a.isActive && a.isEmailVerified).map(a => [String(a._id), a]));
+  const people: Member[] = [];
+  const externalPeople: Member[] = [];
+  for (const p of positions) {
+    const account = allowed.get(p.holder);
+    if (!account) continue;
+    if (p.rank === 8) {
+      if (rights.share) externalPeople.push({ id: p.holder, name: account.name, positionId: p.id, title: p.projectRole });
+    } else if (rights.manage || peopleIds.has(p.holder)) {
+      people.push({ id: p.holder, name: account.name, rank: p.rank, positionId: p.id, title: p.title + " · " + p.department,
+        ...(rights.manage && { pfNumber: account.pfNumber }) });
+    }
+  }
+  for (const a of accounts) {
+    const id = String(a._id);
+    if ((selectable || detail && peopleIds.has(id)) && !people.some(m => m.id === id)) {
+      people.push({ id, name: a.name, ...(rights.manage && { pfNumber: a.pfNumber }) });
+    }
+  }
+  return { people, names, externalPeople };
+}
+
+export async function portfolio(user: IUser): Promise<Portfolio> {
+  const rights = rightsFor(user);
+  const rows = await ProjectModel.find(projectFilter(user)).select("-activity -baseline -definition")
+    .sort({ updatedAt: -1 }).lean<StoredProject[]>();
+  const inbox: Portfolio["inbox"] = [];
+  if (rights.tier === 5) return { rights, admin: false, people: [], inbox, projects: rows.map(p => publicProject(p, user)) };
+  const [records, { people, names }, counts] = await Promise.all([
+    rights.finance ? actuals(rows) : [], directory(user, rows),
+    !rows.length ? [] : Task.aggregate([
+      { $match: { pathwayId: { $in: rows.map(p => String(p._id)) }, status: { $in: ["pending", "in_progress"] },
+        ...(rights.tier === 4 ? { $or: rows.map(p => {
+          const streams = visibleWorkstreams(user, p);
+          return { pathwayId: String(p._id), ...(streams && { milestoneId: { $in: streams } }) };
+        }) } : {}) } },
+      { $group: { _id: "$pathwayId", openTasks: { $sum: 1 },
+        overdueTasks: { $sum: { $cond: [{ $and: [{ $ne: ["$dueDate", null] }, { $lt: ["$dueDate", new Date()] }] }, 1, 0] } } } },
+    ]),
+  ]);
+  const byProject = new Map(counts.map(c => [c._id, c]));
+  const projects = rows.map(row => {
+    const p = serialize(row, user, records, names.get(row.owner), byProject.get(String(row._id)));
+    for (const d of row.decisions || []) {
+      if (canDecideProject(user, row, d)) inbox.push({ project: p.id, name: p.name, title: d.title, tab: "Governance" });
+    }
+    if (rights.executive && p.managed) for (const b of row.blockers || []) {
+      if (b.escalated && !b.resolved) inbox.push({ project: p.id, name: p.name, title: b.title, tab: "Overview" });
+    }
+    return p;
+  });
+  return { projects, people, admin: rights.manage, rights, inbox };
+}
+
+async function auditLog(p: StoredProject): Promise<ProjectAudit[]> {
+  const entries = await ProjectModel.db.collection("project_audit").find({ project: String(p._id), revision: { $lte: p.revision ?? 0 } })
+    .project<ProjectAudit>({ _id: 0, actor: 1, at: 1, role: 1, revision: 1, description: 1 })
+    .sort({ revision: -1 }).toArray();
+  const earlier = (p.activity || []).slice(0, Math.max(0, p.activity.length - entries.length));
+  return [...entries, ...earlier.reverse().map(a => ({ ...a, role: "Historical", revision: 0 }))];
+}
+
+export async function projectDetail(user: IUser, p: StoredProject): Promise<ProjectDetail> {
+  const rights = rightsFor(user, p);
+  const id = String(p._id);
+  const selected = user.organization?.selected;
+  const userId = String(user._id);
+  const files = ProjectModel.db.collection("project_documents");
+  const common = { rights, admin: rights.manage, userId, selected, people: [], tasks: [], documents: [], decisions: [],
+    blockers: [], ledger: [], shares: [], externalPeople: [], audit: [] };
+  if (rights.tier === 5) {
+    const share = shareFor(p, user)!;
+    const documents = await files.find({ project: id, id: { $in: share.documents } })
+      .project<ProjectDoc>({ _id: 0, id: 1, name: 1, size: 1, date: 1 }).toArray();
+    const decisions = (p.decisions || []).filter(d => d.kind === "acceptance" && d.target === selected)
+      .map(d => ({ id: d.id, kind: d.kind, title: d.title, phase: d.phase, state: d.state, at: d.at,
+        reason: d.reason, requestedBy: "", requester: "", canDecide: canDecideProject(user, p, d),
+        decidedAt: d.decidedAt, note: d.note }));
+    return { ...common, project: publicProject(p, user), documents, decisions,
+      shared: { terms: share.terms, value: share.value, currency: share.currency } };
+  }
+  const streams = visibleWorkstreams(user, p);
+  const [records, { people, names, externalPeople }, tasks, documents, audit] = await Promise.all([
+    rights.finance ? actuals([p]) : [], directory(user, [p], true),
+    Task.find({ pathwayId: id, ...(streams && { milestoneId: { $in: streams } }) }).select("title description status priority positionId assignedTo.name assignedTo.userId dueDate milestoneId peerReview technicalApproval confirmed logs")
+      .sort({ createdAt: -1 }).lean<ProjectTask[]>(),
+    files.find({ project: id, ...(rights.tier === 4 ? { technical: true } : {}) }).project<ProjectDoc>({ _id: 0, id: 1, name: 1, size: 1, date: 1, uploadedBy: 1, technical: 1 })
+      .sort({ date: -1 }).toArray(),
+    rights.finance ? auditLog(p) : [],
+  ]);
+  const activeTasks = tasks.filter(t => ["pending", "in_progress"].includes(t.status));
+  const counts = { openTasks: activeTasks.length, overdueTasks: activeTasks.filter(t => t.dueDate && new Date(t.dueDate) < new Date()).length };
+  const project = serialize(p, user, records, names.get(p.owner), counts, true);
+  const decisions = rights.finance ? (p.decisions || []).filter(d => rights.tier !== 3 || !["capital", "contract"].includes(d.kind))
+    .map(d => ({ ...d, canDecide: canDecideProject(user, p, d) })) : [];
+  const ledger = (p.ledger || []).filter(row => rights.tier <= 2 || row.kind !== "Labor");
+  return { ...common, project, people, externalPeople, documents, audit, decisions, ledger,
+    shares: rights.share ? p.shares || [] : [], blockers: (p.blockers || []).filter(b => !streams || !b.task || tasks.some(t => String(t._id) === b.task)),
+    tasks: tasks.map(t => ({ ...t, canUpdate: rights.execute && (rights.manage || (String(t.assignedTo.userId) === userId &&
+      (!t.positionId || t.positionId === selected))), canApprove: rights.execute && String(t.assignedTo.userId) !== userId &&
+      (rights.technical || rights.manage) })) };
+}

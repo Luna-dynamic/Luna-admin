@@ -8,7 +8,7 @@ interface AuthResult {
   user?: {
     id: string;
     role: "admin" | "user" | "normal" | "partner" | "moderator" | "corporate" | "super_admin";
-    access?: Pick<import("@/lib/organization").Access, "mode" | "choices" | "selected" | "approvals">;
+    access?: Pick<import("@/lib/organization").Access, "mode" | "projectRole" | "choices" | "selected" | "approvals">;
     fullAdmin: boolean;
     profileComplete: boolean;
     canManageStaff: boolean;
@@ -55,7 +55,16 @@ export async function middleware(request: NextRequest) {
       return createRedirectResponse(request, REDIRECT_ROUTES.login);
     }
 
+    if (/^\/projects(\/|$)/.test(pathname)) {
+      return createRedirectResponse(request, "/dashboard" + pathname + request.nextUrl.search);
+    }
     const mode = authResult.user?.access?.mode;
+    if (mode === "special" && authResult.user?.access?.projectRole) {
+      if (pathname === "/dashboard/position") return NextResponse.next();
+      if (!authResult.user.profileComplete) return createRedirectResponse(request, "/dashboard/position");
+      if (/^\/dashboard\/projects(\/|$)/.test(pathname)) return NextResponse.next();
+      return createRedirectResponse(request, "/dashboard/projects");
+    }
     if (mode && ["special", "choose", "waiting"].includes(mode)) {
       return pathname === "/dashboard/position" ? NextResponse.next() : createRedirectResponse(request, "/dashboard/position");
     }
@@ -203,6 +212,7 @@ export const config = {
   matcher: [
     "/admin/:path*",
     "/dashboard/:path*",
+    "/projects/:path*",
     "/profile",
     "/invoice-generator/:path*",
     "/expense-claim/:path*",

@@ -1,5 +1,5 @@
 import {
-  inTerm, ancestors, branchOf, canCreate, canDecide, canPropose, founderCount, majority, nextReviewers, requiresFounderReview,
+  boardAppointment, inTerm, ancestors, branchOf, canCreate, canDecide, canPropose, founderCount, majority, nextReviewers, requiresFounderReview,
   type Audit, type Command, type Organization, type Position, type Proposal,
 } from "./organization";
 
@@ -25,6 +25,7 @@ export function establish(founders: string[], by: string) {
 }
 
 function validatePosition(positions: Position[], p: Position) {
+  requireRule(!p.projectRole || p.rank === 8, "Only special positions have a separate project role.");
   requireRule(p.rank === 1 ? !!p.appointment && !p.parent : !p.appointment, "Check the appointment and reporting line.");
   if (p.rank !== 1) {
     // Reporting lines link positions. A supervisor may also hold their direct report’s position.
@@ -93,6 +94,8 @@ export function applyCommand(state: Organization, actor: Position, input: Exclud
     after = { ...input.details, rank: input.rank, id: crypto.randomUUID() };
     requireRule(after.parent === (after.rank === 1 ? "" : actor.id), "Check the reporting line.");
     validatePosition(positions, after);
+    requireRule(!["Director", "Shareholder"].includes(after.projectRole || ""),
+      "Create the special position first, then request board access for founder approval.");
     if (after.rank !== 1) {
       positions.push(after);
       record("Created");
@@ -143,7 +146,7 @@ export function applyCommand(state: Organization, actor: Position, input: Exclud
       }
     }
     record("Approved");
-    const vote = request.kind === "appoint" || before?.rank === 1 && request.kind === "change";
+    const vote = boardAppointment(request) || request.kind === "appoint" || before?.rank === 1 && request.kind === "change";
     if (vote && request.approved.length < majority) return audit;
     if (!vote && request.kind === "change") {
       for (const route of request.routes) {
@@ -185,7 +188,8 @@ export function applyCommand(state: Organization, actor: Position, input: Exclud
   }
 
   const kind = input.action === "create" ? "appoint" : input.action;
-  const routes = kind === "change" && before!.rank !== 1 ? approvalsFor(positions, actor, before!, after!) : [founders];
+  const board = kind === "change" && ["Director", "Shareholder"].includes(after?.projectRole || "");
+  const routes = !board && kind === "change" && before!.rank !== 1 ? approvalsFor(positions, actor, before!, after!) : [founders];
   request = {
     initiatedByHolder: actor.holder, id: crypto.randomUUID(), target: (after ?? before!).id, kind, before, after, initiatedBy: actor.id,
     reason: input.action === "create" ? "CEO nomination" : input.reason,

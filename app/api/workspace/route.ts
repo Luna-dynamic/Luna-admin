@@ -1,4 +1,4 @@
-import { financialScope as visibleRecords } from "@/lib/financialAudit";
+import { projectRecordScope, financialScope as visibleRecords } from "@/lib/financialAudit";
 import { projectFilter } from "@/lib/projectAccess";
 import { actorName } from "@/lib/financialAudit";
 import Project from "@/models/Project";
@@ -56,7 +56,7 @@ async function list(request: Request) {
   const decisions = state?.pending.filter(r => canDecide(user.organization!.current!, r, state.positions)).length || 0;
   const tasks = filters.length ? await Task.find({ pathwayId: { $exists: false }, $or: filters }).select("title description status department project positionId assignedTo.name assignedTo.userId reviewedBy assignedBy.name comments.message comments.userName comments.createdAt dueDate priority")
     .sort({ dueDate: 1, updatedAt: -1 }).limit(200).lean() : [];
-  const records = await FinancialRecord.find(visibleRecords(user))
+  const records = await FinancialRecord.find({ ...visibleRecords(user), ...await projectRecordScope(user) })
     .select("title description type amount currency status documentNumber project submittedBy assignedTo date hasReceipt")
     .sort({ updatedAt: -1 }).limit(200).lean();
   const delegating = teams.filter(a => a.rights.includes("assign") && !a.project);

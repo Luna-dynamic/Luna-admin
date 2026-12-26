@@ -12,7 +12,9 @@ const id = z.string().uuid();
 const account = z.string().regex(/^[a-f0-9]{24}$/);
 const reason = z.string().trim().min(3).max(500);
 const text = z.string().trim().min(3).max(1500);
+export const projectRoles = ["Director", "Shareholder", "Partner", "Stakeholder"] as const;
 const details = z.object({
+  projectRole: z.enum(projectRoles).optional(),
   title: z.string().trim().min(1).max(100),
   holder: account,
   parent: z.union([id, z.literal("")]),
@@ -68,6 +70,7 @@ export type Access = {
   selected: string;
   mode: "system" | "position" | "special" | "choose" | "waiting";
   current?: Position;
+  projectRole?: Position["projectRole"];
   branch: Position[];
   legacyHolders: string[];
   approvals: boolean;
@@ -97,7 +100,7 @@ export function accessFor(positions: Position[], userId: string, role: string, s
   const mine = positions.filter(p => p.holder === userId && inTerm(p));
   const choices = mine.map(p => {
     const parent = positions.find(other => other.id === p.parent);
-    return { id: p.id, label: [p.title, p.department, parent?.title].filter(Boolean).join(" · ") };
+    return { id: p.id, label: [p.title, p.projectRole, p.department, parent?.title].filter(Boolean).join(" · ") };
   });
   if (role === "admin" || role === "super_admin") {
     choices.push({ id: "system", label: role === "admin" ? "Admin · System" : "Super Admin · System" });
@@ -132,9 +135,14 @@ export function canPropose(actor: Position, target: Position) {
   return target.rank === 1 ? actor.rank === 0 : target.parent === actor.id;
 }
 
+export function boardAppointment(request: Proposal) {
+  return request.kind === "change" && ["Director", "Shareholder"].includes(request.after?.projectRole || "");
+}
+
 export function canDecide(actor: Position, request: Proposal, positions: Position[]) {
   if (request.approved.includes(actor.id) || request.bypassed.includes(actor.id)) return false;
   if (request.kind === "appoint" || (request.before?.rank === 1 && request.kind === "change")) return actor.rank === 0;
+  if (boardAppointment(request)) return actor.rank === 0 && actor.holder !== request.initiatedByHolder;
   const proposer = positions.find(p => p.id === request.initiatedBy);
   if (!proposer || actor.holder === (request.initiatedByHolder || proposer.holder) || !inTerm(actor)) return false;
   if (request.approved.some(id => positions.find(p => p.id === id)?.holder === actor.holder)) return false;

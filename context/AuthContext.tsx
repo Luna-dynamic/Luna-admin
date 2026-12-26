@@ -11,7 +11,7 @@ interface User {
   role: string;
   pfNumber?: string;
   profileComplete?: boolean;
-  access?: Pick<import("@/lib/organization").Access, "mode" | "choices" | "selected" | "approvals">;
+  access?: Pick<import("@/lib/organization").Access, "mode" | "projectRole" | "choices" | "selected" | "approvals">;
   fullAdmin?: boolean;
   canManageStaff?: boolean;
   navigation?: import("@/lib/access").WorkspaceNavigation;

@@ -6,7 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 import { ChevronRight, CircleCheck, FolderTree, Plus, UserRound } from "lucide-react";
 import { departments } from "@/lib/access";
 import {
-  appointmentMethods, canCreate, canPropose, founderCount, majority, nextReviewers, ranks, requiresFounderReview,
+  boardAppointment, projectRoles, appointmentMethods, canCreate, canPropose, founderCount, majority, nextReviewers, ranks, requiresFounderReview,
   type Audit, type Command, type Details, type Position, type Proposal,
 } from "@/lib/organization";
 import { Drawer, dates, field, mainButton, panel, plainButton } from "@/components/projects/ProjectForms";
@@ -117,7 +117,7 @@ export default function OrganizationPage() {
         Supervisors can create positions at lower levels and assign them to themselves or another person.
       </p>
       <p className="text-sm text-slate-700">
-        The CEO can also create sign-in-only positions for stakeholders, shareholders, directors and partners.
+        The CEO can create special positions. Board access requires four founder votes. Partners and stakeholders need a project share.
       </p>
     </section>
   </main>;
@@ -236,7 +236,7 @@ export default function OrganizationPage() {
           <span className="text-sm text-slate-500">{formatTime(r.requestedAt)}</span>
         </div>
         <p className="text-sm">{positionName(r.initiatedBy)} · {r.reason}</p>
-        {r.kind === "appoint" || (r.kind === "change" && r.before?.rank === 1)
+        {boardAppointment(r) || r.kind === "appoint" || (r.kind === "change" && r.before?.rank === 1)
           ? <p>{r.approved.length} of {majority} required founder votes</p>
           : <p className="text-sm text-orange-800">Awaiting {requiresFounderReview(r)
             ? "founder approval" : nextReviewers(r).map(positionName).join(" and ")}</p>}
@@ -292,6 +292,7 @@ function PositionDetails({ position: p, person, parent }: {
     <div><dt className="text-slate-500">Position</dt><dd>{p.title} · {person(p.holder)} · {p.department}</dd></div>
     <div><dt className="text-slate-500">Position level</dt><dd>{ranks[p.rank]}</dd></div>
     <div><dt className="text-slate-500">Reporting line</dt><dd>{p.parent ? parent(p.parent) : "Founders and owners"}</dd></div>
+    {p.projectRole && <div>Projects · {p.projectRole}</div>}
     {p.appointment && <div><dt className="text-slate-500">Appointment</dt><dd>{p.appointment}</dd></div>}
     <div><dt className="text-slate-500">Term</dt><dd>{dates(p.starts)} to {p.ends ? dates(p.ends) : "ongoing"}</dd></div>
     {descriptions.map(([key, name]) => <div key={key}><dt className="text-slate-500">{name}</dt>
@@ -320,6 +321,7 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
     const form = new FormData(event.currentTarget);
     const reason = String(form.get("reason"));
     form.delete("reason");
+    if (!form.get("projectRole")) form.delete("projectRole");
     const details = {
       ...Object.fromEntries(form), holder, financialApproval: form.has("financialApproval"),
       paymentOfficer: form.has("paymentOfficer"), externalRelations: form.has("externalRelations"),
@@ -384,7 +386,13 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
         Record payments after independent approval</label>}
       {rank < 7 && <label className="flex gap-2 items-center"><input type="checkbox" name="externalRelations" defaultChecked={p?.externalRelations}/>
         Manage partners and view subscribers</label>}
-      {rank === 8 && <p>Sign-in access only</p>}
+      {rank === 8 && <label className={label}>Project access
+        <select className={field} name="projectRole" defaultValue={p?.projectRole || ""}>
+          <option value="">Sign-in only</option>
+          {projectRoles.filter(role => p || ["Partner", "Stakeholder"].includes(role)).map(role => <option key={role}>{role}</option>)}
+        </select>
+        <span className="block font-normal text-slate-600">Create the position first to request Director or Shareholder access. Four founders must approve.</span>
+      </label>}
       {p && <label className={label}>Reason for change<textarea name="reason" className={field} required minLength={3} maxLength={500}/></label>}
       {feedback}
       <button className={mainButton} disabled={busy}>{p ? "Submit for approval" : rank === 1 ? "Submit nomination" : "Create position"}</button>

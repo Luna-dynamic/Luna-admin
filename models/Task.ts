@@ -21,6 +21,11 @@ export interface IUserRef {
 export interface ITask extends Document {
   department?: string;
   pathwayId?: string;
+  milestoneId?: string;
+  peerReview?: string;
+  technicalApproval?: string;
+  confirmed?: string;
+  logs?: { actor: string; at: Date; message: string }[];
   positionId?: string;
   assignedByPositionId?: string;
   lastOverdueNotification?: Date;
@@ -95,6 +100,8 @@ const UserRefSchema = new Schema<IUserRef>({
 const TaskSchema = new Schema<ITask>({
   department: { type: String, index: true },
   pathwayId: { type: String, index: true },
+  milestoneId: String, peerReview: String, technicalApproval: String, confirmed: String,
+  logs: { type: [new Schema({ actor: String, at: Date, message: String }, { _id: false })], default: undefined },
   positionId: { type: String, index: true },
   assignedByPositionId: String,
   lastOverdueNotification: Date, lastDueSoonNotification: Date,

@@ -1,0 +1,46 @@
+import { NextResponse } from "next/server";
+import type { ClientSession } from "mongoose";
+import { connectDB } from "@/lib/db";
+import { getProject, projectRole, event, type StoredProject } from "@/lib/projectAccess";
+import type { IUser } from "@/models/User";
+import Project from "@/models/Project";
+
+export class ProjectError extends Error {
+  constructor(message: string, readonly status = 403) { super(message); }
+}
+
+export function requireProject(ok: unknown, message: string, status = 403): asserts ok {
+  if (!ok) throw new ProjectError(message, status);
+}
+
+export const projectFailure = (error: unknown) => error instanceof ProjectError
+  ? NextResponse.json({ message: error.message }, { status: error.status })
+  : NextResponse.json({ message: "Unable to save the project." }, { status: 500 });
+
+export async function recordProjectAction(session: ClientSession, user: IUser, id: string,
+  revision: number, description: string, evidence?: object) {
+  const { role, tier } = projectRole(user);
+  const entry = { _id: id + ":" + revision, ...event(user, description), project: id, revision, role, tier, position: user.organization?.selected,
+    actorId: String(user._id), evidence };
+  await Project.db.collection<typeof entry>("project_audit").insertOne(entry, { session });
+}
+
+export type Mutation = { description: string; fields?: object; evidence?: object; result?: object };
+export async function changeProject(user: IUser, id: string, revision: number | undefined,
+  apply: (project: StoredProject, session: ClientSession) => Promise<Mutation>, status = 200) {
+  const { connection } = await connectDB();
+  try {
+    return await connection.transaction(async session => {
+      const project = await getProject(user, id, session);
+      requireProject(project, "Project unavailable.", 404);
+      const current = project.revision ?? 0;
+      requireProject(revision === undefined || revision === current, "The project changed. Reload and try again.", 409);
+      const { fields, description, evidence, result } = await apply(project, session);
+      const saved = await Project.updateOne({ _id: id, revision: project.revision ?? { $exists: false } },
+        { $set: fields || {}, $inc: { revision: 1 }, $push: { activity: event(user, description) } }, { session });
+      requireProject(saved.modifiedCount, "The project changed. Reload and try again.", 409);
+      await recordProjectAction(session, user, id, current + 1, description, evidence);
+      return NextResponse.json({ id, revision: current + 1, ...result }, { status });
+    });
+  } catch (error) { return projectFailure(error); }
+}

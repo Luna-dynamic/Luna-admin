@@ -1,4 +1,4 @@
-import { decisionScope, financialScope, financialProject, actorName } from "@/lib/financialAudit";
+import { projectRecordScope, decisionScope, financialScope, financialProject, actorName } from "@/lib/financialAudit";
 import { isAdministrator } from "@/lib/projects";
 // app/api/financial-records/[id]/route.ts
 import { NextRequest, NextResponse } from 'next/server';
@@ -23,7 +23,7 @@ async function getFinancialRecordHandler(
     await connectDB();
     const id = (await params).id;
     const actor = (request as any).user as IUser;
-    const record = await FinancialRecord.findOne({ _id: id, ...financialScope(actor) }).populate("submittedBy", "name pfNumber _id").populate("approvedBy", "name pfNumber _id");
+    const record = await FinancialRecord.findOne({ _id: id, ...financialScope(actor), ...await projectRecordScope(actor) }).populate("submittedBy", "name pfNumber _id").populate("approvedBy", "name pfNumber _id");
 
     if (!record) {
       return NextResponse.json(
@@ -68,7 +68,7 @@ async function updateFinancialRecordHandler(
     const decision = ["approved", "rejected", "paid"].includes(body.status) &&
       Object.keys(body).every(k => ["status", "keepExistingAttachments", "paymentReference"].includes(k));
     const existingRecord: IFinancialRecord | null = await FinancialRecord.findOne({
-      _id: id, ...(decision ? decisionScope(user, body.status === "paid") : financialScope(user)),
+      _id: id, ...await projectRecordScope(user), ...(decision ? decisionScope(user, body.status === "paid") : financialScope(user)),
     });
     if (!existingRecord) {
       return NextResponse.json(
@@ -77,6 +77,9 @@ async function updateFinancialRecordHandler(
       );
     }
 
+    if (existingRecord.project && !await financialProject(user, existingRecord.project, true)) {
+      return NextResponse.json({ error: "This project is closed or unavailable." }, { status: 403 });
+    }
     const owner = String(existingRecord.submittedBy?._id) === String(userId) &&
       (!user.organization || existingRecord.positionId === user.organization.selected);
     if (!decision) {
@@ -85,9 +88,6 @@ async function updateFinancialRecordHandler(
       if ((!draft && !systemEdit) || (body.status && !["draft", "pending"].includes(body.status)) ||
           (systemEdit && body.status && body.status !== "pending") || (body.type && body.type !== existingRecord.type)) {
         return NextResponse.json({ error: "Only the submitter can edit a draft or return a rejected record for review." }, { status: 403 });
-      }
-      if (existingRecord.project && !await financialProject(user, existingRecord.project, true)) {
-        return NextResponse.json({ error: "This project is closed or unavailable." }, { status: 403 });
       }
     }
     // Track status changes
@@ -213,7 +213,7 @@ async function deleteFinancialRecordHandler(
       );
     }
 
-    const record = await FinancialRecord.findOne({ _id: id, ...financialScope(user, !!user.organization) });
+    const record = await FinancialRecord.findOne({ _id: id, ...financialScope(user, !!user.organization), ...await projectRecordScope(user) });
 
     if (!record) {
       return NextResponse.json(
@@ -222,6 +222,7 @@ async function deleteFinancialRecordHandler(
       );
     }
 
+    if (record.project && !await financialProject(user, record.project, true)) return NextResponse.json({ error: "Project unavailable." }, { status: 403 });
     if (record.status !== "draft" || record.generatorId) return NextResponse.json({ error: "Only drafts can be deleted." }, { status: 409 });
     const removed = await FinancialRecord.deleteOne({ _id: id, status: "draft", updatedAt: record.updatedAt });
     if (!removed.deletedCount) return NextResponse.json({ error: "Record changed. Reload first." }, { status: 409 });

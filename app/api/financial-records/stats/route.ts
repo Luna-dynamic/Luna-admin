@@ -1,4 +1,4 @@
-import { financialScope } from "@/lib/financialAudit";
+import { financialScope, projectRecordScope } from "@/lib/financialAudit";
 // app/api/financial-records/stats/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 // import dbConnect from '@/lib/mongodb';
@@ -25,7 +25,7 @@ async function getStats(request: NextRequest) {
     }
 
     const user = (request as any).user;
-    const query = { ...financialScope(user), currency, status: { $in: ["approved", "paid"] }, ...(dateFilter.$gte || dateFilter.$lte ? { date: dateFilter } : {}) };
+    const query = { ...financialScope(user), ...await projectRecordScope(user), currency, status: { $in: ["approved", "paid"] }, ...(dateFilter.$gte || dateFilter.$lte ? { date: dateFilter } : {}) };
 
     // Aggregate statistics
     const [incomeStats, expenditureStats, pending, categoryBreakdown] = await Promise.all([

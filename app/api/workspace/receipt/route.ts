@@ -1,5 +1,5 @@
 import { allowedFile } from "@/lib/privateFiles";
-import { financialScope } from "@/lib/financialAudit";
+import { projectRecordScope, financialScope, financialProject } from "@/lib/financialAudit";
 import { NextRequest, NextResponse } from "next/server";
 import { withAuth } from "@/lib/api-middleware";
 import { connectDB } from "@/lib/db";
@@ -15,7 +15,7 @@ async function receipt(request: Request) {
   const id = nextUrl.searchParams.get("id");
   if (!id || !/^[a-f0-9]{24}$/i.test(id)) return denied();
   await connectDB();
-  const scope = financialScope(user);
+  const scope = { ...financialScope(user), ...await projectRecordScope(user) };
   const record = await FinancialRecord.findOne({ _id: id, ...scope }).select("project submittedBy assignedTo status type").lean<{
     project: string; submittedBy: string; assignedTo?: string; status: string; type: string;
   }>();
@@ -30,7 +30,7 @@ async function receipt(request: Request) {
         "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store" },
     });
   }
-  if (!owner || record.status !== "draft") return denied();
+  if (!owner || record.status !== "draft" || (record.project && !await financialProject(user, record.project, true))) return denied();
   const form = await request.formData().catch(() => null);
   const file = form?.get("receipt");
   if (!(file instanceof File) || !file.size || file.size > 3 * 1024 * 1024 ||

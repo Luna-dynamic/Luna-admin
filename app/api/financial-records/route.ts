@@ -1,4 +1,4 @@
-import { decisionScope, financialScope, financialProject, actorName } from "@/lib/financialAudit";
+import { projectRecordScope, decisionScope, financialScope, financialProject, actorName } from "@/lib/financialAudit";
 // app/api/financial-records/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import { privateAttachments } from "@/lib/privateFiles";
@@ -23,7 +23,7 @@ async function getFinancialRecordsHandler(request: NextRequest) {
 
     // Build query
     const actor = (request as any).user as IUser;
-    const query: any = financialScope(actor);
+    const query: any = { ...financialScope(actor), ...await projectRecordScope(actor) };
     if (searchParams.get("review") === "true") query.$and = [decisionScope(actor, status === "approved")];
     const project = searchParams.get("project");
     if (project) {

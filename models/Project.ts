@@ -8,6 +8,14 @@ const event = new Schema({
   at: Date, actor: String, description: String,
 }, { _id: false });
 const schema = new Schema({
+  workstreams: { type: [{ position: String, milestone: String, _id: false }], default: undefined },
+  phase: { type: Number, min: 1, max: 5 }, department: String, leadPosition: String,
+  definition: Schema.Types.Mixed, baseline: Schema.Types.Mixed, update: String, cancelled: Boolean,
+  decisions: { type: [Schema.Types.Mixed], default: undefined },
+  blockers: { type: [Schema.Types.Mixed], default: undefined },
+  shares: { type: [Schema.Types.Mixed], default: undefined },
+  ledger: { type: [Schema.Types.Mixed], default: undefined },
+  contract: Number, capital: Number, forecast: Schema.Types.Mixed,
   avatar: String, budget: Number, budgetCurrency: String,
   ownerPosition: String, memberPositions: { type: [String], default: undefined },
   name: { type: String, required: true }, description: String, category: String,
@@ -17,4 +25,7 @@ const schema = new Schema({
   progress: { type: Number, min: 0, max: 100, default: 0 },
   revision: { type: Number, default: 0 }, activity: [event],
 }, { timestamps: true });
+schema.index({ memberPositions: 1 });
+schema.index({ department: 1 });
+schema.index({ "shares.position": 1 });
 export default mongoose.models.Project || mongoose.model("Project", schema);

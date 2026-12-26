@@ -36,7 +36,8 @@ export default function PositionPage() {
       <h1 className="text-2xl font-bold">{access?.mode === "waiting" ? "Awaiting a position" :
         access?.mode === "special" ? selected?.label : "Choose your access level"}</h1>
       {access?.mode === "waiting" && <p>Your account is active. Your supervisor can assign you a company position.</p>}
-      {access?.mode === "special" && <p>You’re signed in. This position currently has sign-in access only.</p>}
+      {access?.projectRole && <a href="/dashboard/projects" className={plainButton}>Open Projects</a>}
+      {access?.mode === "special" && !access.projectRole && <p>You’re signed in. This position currently has sign-in access only.</p>}
       {access && access.choices.length > 1 && <div className="space-y-2">
         {access.choices.map(choice => <button key={choice.id} disabled={busy} onClick={() => select(choice.id)}
           className={plainButton + " w-full justify-between text-left " + (choice.id === selected?.id ? "border-orange-500" : "")}>

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X, Plus, Trash2 } from "lucide-react";
-import { statuses, type Member, type Project } from "@/lib/projects";
+import { type Member, type Project, type Milestone } from "@/lib/projects";
 
 export const field = "w-full rounded-lg border border-slate-300 px-3 py-2.5 bg-white text-sm text-slate-900 focus:outline-2 focus:outline-orange-500";
 export const mainButton = "inline-flex items-center justify-center gap-2 bg-orange-600 text-white hover:bg-orange-700 font-medium rounded-lg px-4 py-2.5 disabled:opacity-50";
@@ -129,25 +129,23 @@ export function ProjectForm({ people, close, saved, project, admin }: Props & { 
           {value.avatar && <button type="button" className="text-red-700 mt-1 text-xs" disabled={processing} onClick={() => change({ avatar: "" })}>Remove image</button>}
         </div>
       </div>
-      <label className="block font-medium">Project name<input className={field} maxLength={150} required value={value.name} onChange={e => change({ name: e.target.value })}/></label>
-      <label className="block font-medium">Description<textarea className={field} rows={3} maxLength={4000} value={value.description} onChange={e => change({ description: e.target.value })}/></label>
-      <div className="grid sm:grid-cols-2 gap-4">
+      <label className="block font-medium">Project name<input disabled={!!project?.locked} className={field} maxLength={150} required value={value.name} onChange={e => change({ name: e.target.value })}/></label>
+      <label className="block font-medium">Description<textarea disabled={!!project?.locked} className={field} rows={3} maxLength={4000} value={value.description} onChange={e => change({ description: e.target.value })}/></label>
+      <fieldset disabled={!!project?.locked} className="grid sm:grid-cols-2 gap-4">
         <label>Category<input className={field} maxLength={100} value={value.category} onChange={e => change({ category: e.target.value })}/></label>
-        <label>Status<select className={field} value={value.status} onChange={e => change({ status: e.target.value as Project["status"] })}>
-          {statuses.filter(s => admin || s !== "Archived").map(s => <option key={s}>{s}</option>)}
-        </select></label>
+        <p className="text-slate-600">Status · {value.status}</p>
         <label>Start date<input className={field} type="date" value={value.start} onChange={e => change({ start: e.target.value })}/></label>
         <label>Target completion<input className={field} type="date" min={value.start} value={value.end} onChange={e => change({ end: e.target.value })}/></label>
-      </div>
-      <div className="grid grid-cols-2 gap-3">
+      </fieldset>
+      <fieldset disabled={!!project?.locked} className="grid grid-cols-2 gap-3">
         <label>Project budget<input className={field} type="number" min="0" max="1000000000000" step="0.01" value={value.budget ?? ""}
           onChange={e => change({ budget: Number(e.target.value), budgetCurrency: value.budgetCurrency || "KES" })}/></label>
         <label>Budget currency<select className={field} value={value.budgetCurrency || "KES"}
           onChange={e => change({ budgetCurrency: e.target.value })}>
           {["KES", "USD", "EUR", "GBP", "UGX", "TZS", "ZAR", "KRW"].map(c => <option key={c}>{c}</option>)}
         </select></label>
-      </div>
-      <label className="block">Project owner<select required className={field} disabled={!admin} value={owner} onChange={e => membership(e.target.value, members)}>
+      </fieldset>
+      <label className="block">Project owner<select required className={field} disabled={!admin || !!project?.locked} value={owner} onChange={e => membership(e.target.value, members)}>
         <option value="">Select owner</option>
         {owner && !people.some(p => key(p) === owner) && <option value={owner} disabled>{project?.ownerName || "Former owner"} · choose a new owner</option>}
         {people.map(person => <option key={key(person)} value={key(person)}>{label(person)}</option>)}
@@ -164,6 +162,7 @@ export function ProjectForm({ people, close, saved, project, admin }: Props & { 
             </label>)}
         </div>
       </fieldset>}
+      {!project?.locked && <>
       <label className="block">Objectives<textarea className={field} rows={3} maxLength={5000} value={value.objectives} onChange={e => change({ objectives: e.target.value })}/></label>
       <div className="flex justify-between items-center">
         <h3 className="font-semibold">Milestones</h3>
@@ -175,6 +174,8 @@ export function ProjectForm({ people, close, saved, project, admin }: Props & { 
         <button type="button" aria-label="Remove milestone" onClick={() => change({ milestones: milestones.filter(old => old.id !== m.id) })}><Trash2 size={16}/></button>
       </div>)}
       {!milestones.length && <label>Progress (%)<input className={field} type="number" min="0" max="100" value={value.progress} onChange={e => change({ progress: Number(e.target.value) })}/></label>}
+      </>}
+      {project?.locked && <p>Use the charter change process to amend the approved scope, dates or budget.</p>}
       {error && <p role="alert" className="text-red-700">{error}</p>}
       <div className="flex gap-3 flex-wrap pt-3">
         {!project && <button type="button" className={plainButton} disabled={busy || processing} onClick={() => submit("Draft")}>Save draft</button>}
@@ -184,7 +185,7 @@ export function ProjectForm({ people, close, saved, project, admin }: Props & { 
   </Drawer>;
 }
 
-export function TaskForm({ people, close, saved, project }: Props & { project?: string }) {
+export function TaskForm({ people, close, saved, project, milestones }: Props & { project?: string; milestones?: Milestone[] }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   return <Drawer title={project ? "New project task" : "New standalone task"} close={close}>
@@ -193,10 +194,14 @@ export function TaskForm({ people, close, saved, project }: Props & { project?: 
       setBusy(true);
       try {
         const result = await request("/tasks", { ...Object.fromEntries(new FormData(e.currentTarget)), project });
-        saved(result.id);
+        saved(result.taskId || result.id);
       } catch (error) { setMessage((error as Error).message); }
       finally { setBusy(false); }
     }}>
+      {milestones && <label className="block">Milestone<select name="milestoneId" className={field} required>
+        <option value="">Choose an open milestone</option>
+        {milestones.filter(m => !m.done).map(m => <option key={m.id} value={m.id}>{m.title}</option>)}
+      </select></label>}
       <label className="block">Task name<input required className={field} name="title" maxLength={200}/></label>
       <label className="block">Instructions<textarea required className={field} name="description" rows={5} maxLength={2000}/></label>
       <label className="block">Assign to<select className={field} required name="to">

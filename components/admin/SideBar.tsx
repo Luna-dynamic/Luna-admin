@@ -75,21 +75,21 @@ const Sidebar: React.FC<SidebarProps> = ({
     { id: "subscribers", label: "Subscribers", icon: Mail, description: "Email subscriptions", href: "/subscribers" },
   ];
   const system = { id: "system", label: "System overview", icon: ShieldCheck, description: "Account and sign-in activity", href: "/system" };
-  const visibleItems = user?.access?.mode === "system"
+  const visibleItems = user?.access?.mode === "special" ? [workGroup] : user?.access?.mode === "system"
     ? [system, ...sidebarItems.filter(item => ["users", "logs"].includes(item.id)), structure]
     : user?.fullAdmin
     ? [system, structure, ...sidebarItems, relations[1], workGroup, staff, work]
     : [work, ...(user?.access ? [structure] : []), workGroup, finance, ...(nav?.relations ? relations : []), ...actions.filter(item => item.show), ...(user?.canManageStaff ? [staff] : [])];
 
   const profileMenuItems = [
-    {
+    ...(user?.access?.mode === "special" ? [] : [{
       id: "profile",
       label: "My Profile",
       icon: User,
       action: () => {
         router.push("/profile");
       },
-    },
+    }]),
     ...(!user?.access || user.access.mode === "position" ? [{
       id: "workspace",
       label: "My workspace",
@@ -167,7 +167,7 @@ const Sidebar: React.FC<SidebarProps> = ({
               </div>
               <div>
                 <Link
-                  href={user?.fullAdmin ? "/dashboard" : "/dashboard/workspace"}
+                  href={user?.access?.mode === "special" ? "/dashboard/projects" : user?.fullAdmin ? "/dashboard" : "/dashboard/workspace"}
                   className="text-xl font-bold bg-gradient-to-r from-yellow-400 via-orange-500 to-red-500 bg-clip-text text-transparent"
                 >
                   LUNA ADMIN
@@ -263,7 +263,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                   );
                 })}
 
-                {user?.access?.mode !== "system" && <Link
+                {user?.access?.mode !== "system" && user?.access?.mode !== "special" && <Link
                   href="/dashboard/notifications" onClick={onCloseSidebar}
                   className={`
                         group w-full flex items-center px-4 py-3 text-sm font-medium rounded-xl

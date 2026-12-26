@@ -10,6 +10,7 @@ import User, { type IUser } from "@/models/User";
 import Notification from "@/models/Notification";
 import Task from "@/models/Task";
 import Project from "@/models/Project";
+import { recordProjectAction } from "@/lib/projectMutation";
 import FinancialRecord from "@/models/FinancialRecord";
 import type { ClientSession } from "mongoose";
 
@@ -19,7 +20,7 @@ const input = z.object({ revision: z.number().int().nonnegative(), action: comma
 const directory = () => User.find({ isActive: true, isEmailVerified: true })
   .select("name pfNumber email").sort({ name: 1 }).lean<IUser[]>();
 
-async function reconcileWork(state: Organization, event: Audit, person: IUser | undefined, session: ClientSession) {
+async function reconcileWork(user: IUser, state: Organization, event: Audit, person: IUser | undefined, session: ClientSession) {
   const positionId = event.position;
   const open = { positionId, status: { $in: ["pending", "in_progress"] } };
   const projects = { memberPositions: positionId, status: { $nin: ["Completed", "Archived"] } };
@@ -42,6 +43,7 @@ async function reconcileWork(state: Organization, event: Audit, person: IUser | 
   for (const project of await Project.find(projects).session(session)) {
     const members = project.memberPositions.map((id: string) => byPosition.get(id));
     if (members.some((id: string | undefined) => !id)) throw new PolicyError("Review project membership before this handover.");
+    await recordProjectAction(session, user, String(project._id), project.revision + 1, "Position handover to " + person.name);
     await Project.updateOne({ _id: project._id }, {
       $set: { members: [...new Set(members)], ...(project.ownerPosition === positionId ? { owner: event.after.holder } : {}) },
       $inc: { revision: 1 },
@@ -138,7 +140,7 @@ async function update(request: Request) {
       }
       for (const event of audit) {
         if (event.action === "Changed" || event.action === "Deleted") {
-          await reconcileWork(state, event, people.get(event.after?.holder || ""), session);
+          await reconcileWork(user, state, event, people.get(event.after?.holder || ""), session);
         }
       }
       if (current) {

@@ -6,11 +6,12 @@ type User = ReturnType<typeof useAuth>["user"];
 export const workLabel = "Pathways, Projects & Tasks";
 
 export function workLinks(user: User) {
-  if (!user || (user.access && user.access.mode !== "position")) return [];
+  if (!user || (user.access && user.access.mode !== "position" && !user.access.projectRole)) return [];
 
   const links = [
     { id: "projects", label: "Pathways / Projects", href: "/dashboard/projects", description: "Projects and milestones" },
   ];
+  if (user.access?.mode === "special") return links;
   const nav = user.navigation;
   const dashboard = user.fullAdmin || user.access?.mode === "position";
   if (dashboard) {

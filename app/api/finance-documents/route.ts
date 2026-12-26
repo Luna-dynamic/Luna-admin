@@ -1,4 +1,4 @@
-import { financialScope, financialProject, actorName } from "@/lib/financialAudit";
+import { projectRecordScope, financialScope, financialProject, actorName } from "@/lib/financialAudit";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
@@ -31,7 +31,7 @@ async function read(request: Request) {
   const key = request.nextUrl.searchParams.get("id");
   if (kind !== "invoice" && kind !== "claim") return fail("Invalid document.");
   const query = { category: kind === "invoice" ? "Invoice" : "Expense claim",
-    generatorId: { $exists: true }, ...financialScope(user) };
+    generatorId: { $exists: true }, ...financialScope(user), ...await projectRecordScope(user) };
   const project = request.nextUrl.searchParams.get("project");
   if (project && !await financialProject(user, project)) return fail("Project unavailable.", 403);
   if (project) Object.assign(query, { project });
@@ -84,7 +84,7 @@ async function save(request: Request) {
   const total = money(subtotal + (invoice ? money(subtotal * number(doc.rate) / 100) - money(number(doc.discount)) : -money(number(doc.advance))));
   if (!Number.isFinite(total) || total < 0 || total > 1e12) return fail("Check the document total.");
   await connectDB();
-  const current = await FinancialRecord.findOne({ generatorId: doc.id });
+  const current = await FinancialRecord.findOne({ generatorId: doc.id, ...financialScope(user, true), ...await projectRecordScope(user) });
   const project = body.project || current?.project;
   if (current && body.project && body.project !== current.project) return fail("This document belongs to a different project.", 403);
   if (project && !await financialProject(user, project, true)) return fail("Choose an open project you can access.", 403);

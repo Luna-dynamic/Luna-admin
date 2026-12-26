@@ -1,8 +1,11 @@
 export const statuses = ["Draft", "Planning", "Active", "On Hold", "Completed", "Archived"] as const;
 export type Status = typeof statuses[number];
-export type Member = { id: string; positionId?: string; title?: string; name: string; pfNumber?: string };
+export type Member = { rank?: number; id: string; positionId?: string; title?: string; name: string; pfNumber?: string };
 export type Milestone = { id: string; title: string; due: string; done: boolean };
 export type Project = {
+  phase?: number; department?: string; leadPosition?: string; workstreams?: { position: string; milestone: string }[]; definition?: Partial<Charter>; baseline?: Baseline;
+  locked?: boolean; financials?: Financials; health?: { schedule: Health; budget?: Health; scope?: Health };
+  update?: string; cancelled?: boolean; pending?: number;
   avatar?: string;
   budget?: number; budgetCurrency?: string; openTasks?: number; overdueTasks?: number;
   ownerPosition?: string; memberPositions?: string[];
@@ -13,10 +16,64 @@ export type Project = {
 };
 export type Activity = { at: string; actor: string; description: string };
 export type ProjectTask = {
+  milestoneId?: string; peerReview?: string; technicalApproval?: string; confirmed?: string;
+  logs?: { actor: string; at: string; message: string }[]; canUpdate?: boolean; canApprove?: boolean;
   _id: string; positionId?: string; title: string; description: string; dueDate?: string; priority: string;
   status: string; assignedTo: { userId: string; name: string };
 };
-export type ProjectDoc = { id: string; name: string; size: number; uploadedBy: string; date: string };
+export type ProjectDoc = { technical?: boolean; id: string; name: string; size: number; uploadedBy: string; date: string };
+export const phases = ["Concept & Feasibility", "Charter Sign-Off", "Execution & Engineering",
+  "QA & Compliance", "Handover & Closeout"] as const;
+export const charterFields = {
+  businessCase: "Strategic business case", objectives: "Objectives", kpis: "KPIs and targets",
+  inScope: "In scope", outOfScope: "Out of scope", deliverables: "Key deliverables",
+  acceptance: "Acceptance criteria", resources: "Resource allocation", raci: "Governance RACI",
+  risks: "Initial risk register",
+} as const;
+export type Charter = Record<keyof typeof charterFields, string>;
+export type Baseline = { definition: Charter; start: string; end: string; budget: number; currency: string;
+  milestones: Milestone[]; approvedAt: string };
+export type Share = { position: string; holder: string; role: string; label: string; milestones: string[];
+  documents: string[]; terms: "none" | "revenue" | "billing"; value?: number; currency?: string };
+export type LedgerRow = { id: string; kind: "CapEx" | "OpEx" | "Labor" | "Quote" | "PO";
+  title: string; amount: number; date: string; department: string; vendor?: string };
+export type Forecast = { revenue: number; direct: number; operating: number; depreciation: number;
+  interest: number; tax: number };
+export type Decision = { id: string; kind: "gate" | "change" | "capital" | "contract" | "acceptance";
+  title: string; reason: string; phase: number; target?: string; days?: number; cost?: number;
+  definition?: Charter; requestedBy: string; requester: string; at: string;
+  state: "Pending" | "Approved" | "Rejected"; decidedBy?: string; decidedAt?: string; note?: string;
+  canDecide?: boolean };
+export type Blocker = { id: string; title: string; task?: string; escalated: boolean; reporter: string;
+  resolved?: string; at: string };
+export type Health = "Red" | "Amber" | "Green" | "Unrated";
+export type Financials = { currency: string; budget: number; actual: number; burn: number | null;
+  contract?: number; capital?: number; capex: number; opex: number; labor?: number;
+  income?: number; expenses?: number; profit?: number; timeline: number | null;
+  grossMargin?: number | null; netMargin?: number | null; ebitda?: number; forecast?: Forecast;
+  commitments: number; otherCurrencies: string[] };
+export type ProjectRights = {
+  tier: number; role: string; manage: boolean; edit: boolean; execute: boolean; board: boolean;
+  executive: boolean; finance: boolean; technical: boolean; share: boolean; readOnly: boolean;
+  rawFinance: boolean; canGate: boolean; canRequest: boolean; canChange: boolean;
+};
+export type ProjectAudit = { at: string; actor: string; role: string; description: string; revision: number };
+export type ProjectDetail = {
+  project: Project; people: Member[]; tasks: ProjectTask[]; documents: ProjectDoc[];
+  selected?: string; userId: string; admin: boolean; rights: ProjectRights;
+  decisions: Decision[]; blockers: Blocker[]; ledger: LedgerRow[]; shares: Share[];
+  externalPeople: Member[]; audit: ProjectAudit[]; shared?: Pick<Share, "terms" | "value" | "currency">;
+};
+export type Portfolio = { projects: Project[]; people: Member[]; admin: boolean; rights: ProjectRights;
+  inbox: { project: string; name: string; title: string; tab: string }[] };
+export function phaseOf(p: Pick<Project, "status" | "phase">) {
+  if (p.phase) return p.phase;
+  if (p.status === "Completed" || p.status === "Archived") return 5;
+  if (p.status === "Active" || p.status === "On Hold") return 3;
+  return 1;
+}
+export const openProject = (p: Pick<Project, "status">) => !["On Hold", "Archived", "Completed"].includes(p.status);
+
 export const businessDate = () => new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
 export const deadline = (date?: string) => date ? new Date(date + "T23:59:59.999+03:00") : undefined;
 export const isLate = (project: Project) => {
