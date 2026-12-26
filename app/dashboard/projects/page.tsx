@@ -1,5 +1,7 @@
 "use client";
 
+import { WorkNavigation } from "@/components/admin/WorkNavigation";
+import { useAuth } from "@/context/AuthContext";
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { Plus, Search, Users, CalendarDays, FolderKanban, CircleCheck, Clock3, Activity, ArrowUpRight } from "lucide-react";
@@ -7,6 +9,7 @@ import { isLate, statuses, type Project, type Member } from "@/lib/projects";
 import { Badge, Progress, ProjectAvatar, ProjectForm, TaskForm, request, field, panel, dates, mainButton, plainButton } from "@/components/projects/ProjectForms";
 
 export default function ProjectsPage() {
+  const { user } = useAuth();
   const [data, setData] = useState<{ projects: Project[]; people: Member[]; admin: boolean }>();
   const [drawer, setDrawer] = useState("");
   const [search, setSearch] = useState("");
@@ -37,6 +40,7 @@ export default function ProjectsPage() {
         <button className={mainButton} onClick={() => setDrawer("project")}><Plus size={18}/>Create New Project</button>
       </div>}
     </div>
+    <WorkNavigation user={user} active="projects"/>
     {message && <p role="status" className="bg-orange-50 rounded-lg px-4 py-3">{message}</p>}
     {data && <>
       <section className="grid grid-cols-2 xl:grid-cols-4 gap-3">

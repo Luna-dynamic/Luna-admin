@@ -16,6 +16,7 @@ import {
 import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
+import { workLabel, workLinks } from "./WorkNavigation";
 import NotificationBell from "../notifications/NotificationBell";
 import Image from "next/image";
 
@@ -33,6 +34,7 @@ const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
 }) => {
   const [filter, setFilter] = useState("");
+  const [workOpen, setWorkOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
   const profileMenuRef = useRef<HTMLDivElement>(null);
@@ -41,114 +43,31 @@ const Sidebar: React.FC<SidebarProps> = ({
   const pathname = usePathname();
   const query = useSearchParams();
 
-  const sidebarItems = user?.role === "super_admin" ? [{
-      id: "dashboard",
-      label: "Dashboard",
-      icon: BarChart3,
-      description: "Overview & analytics",
-      href: "/",
-    },
-    {
-      id: "partners",
-      label: "Partners",
-      icon: Building2,
-      description: "Manage partnerships",
-      href: "/partners",
-    },
-    // {
-    //   id: "subscribers",
-    //   label: "Subscribers",
-    //   icon: Mail,
-    //   description: "Email list management",
-    //   href: "/subscribers",
-    // },
-    {
-      id: "users",
-      label: "Users",
-      icon: Users,
-      description: "User management",
-      href: "/users",
-    },
-
-    {
-      id: "tasks",
-      label: "Tasks",
-      icon: LucideWorkflow,
-      description: "Task management",
-      href: "/tasks",
-    },
-    // ADDED: Expenditure navigation item
-    {
-      id: "expenditure",
-      label: "Expenditure",
-      icon: CreditCard, // Using CreditCard icon for expenditure
-      description: "Manage expenses & budgets",
-      href: "/expenditure",
-    },
-    {
-      id: "logs",
-      label: "Activity Logs",
-      icon: FileText,
-      description: "System activity and audit trail",
-      href: "/logs",
-    },]:[
-
-      {
-      id: "dashboard",
-      label: "Dashboard",
-      icon: BarChart3,
-      description: "Overview & analytics",
-      href: "/",
-    },
-    {
-      id: "partners",
-      label: "Partners",
-      icon: Building2,
-      description: "Manage partnerships",
-      href: "/partners",
-    },
-    // {
-    //   id: "subscribers",
-    //   label: "Subscribers",
-    //   icon: Mail,
-    //   description: "Email list management",
-    //   href: "/subscribers",
-    // },
-    {
-      id: "users",
-      label: "Users",
-      icon: Users,
-      description: "User management",
-      href: "/users",
-    },
-    // ADDED: Expenditure navigation item
-    {
-      id: "expenditure",
-      label: "Expenditure",
-      icon: CreditCard, // Using CreditCard icon for expenditure
-      description: "Manage expenses & budgets",
-      href: "/expenditure",
-    },
-
-
-
-    ]
-
-
-
+  const sidebarItems = [
+    { id: "dashboard", label: "Dashboard", icon: BarChart3, description: "Overview & analytics", href: "/" },
+    { id: "partners", label: "Partners", icon: Building2, description: "Manage partnerships", href: "/partners" },
+    { id: "users", label: "Users", icon: Users, description: "User management", href: "/users" },
+    { id: "expenditure", label: "Expenditure", icon: CreditCard, description: "Manage expenses & budgets", href: "/expenditure" },
+    ...(user?.role === "super_admin" ? [
+      { id: "logs", label: "Activity Logs", icon: FileText, description: "System activity and audit trail", href: "/logs" },
+    ] : []),
+  ];
   const work = { id: "workspace", label: "My workspace", icon: LucideWorkflow, description: "My assignments", href: "/workspace" };
   const staff = { id: "access", label: "Staff & Access", icon: Users, description: "Departments and permissions", href: "/access" };
   const nav = user?.navigation;
   const actions = [
-    { id: "tasks", label: "My tasks", icon: LucideWorkflow, description: "Start and complete work", href: "/workspace?area=tasks", show: nav?.tasks },
-    { id: "assign", label: "Assign tasks", icon: Users, description: "Delegate work", href: "/workspace?area=assign", show: nav?.assign },
-    { id: "review", label: "Reviews", icon: FileText, description: "Review completed tasks", href: "/workspace?area=review", show: nav?.review },
     { id: "invoices", label: "Invoices", icon: FileText, description: "View and prepare invoices", href: "/expenditure/invoices", show: nav?.invoices },
     { id: "claims", label: "Expense claims", icon: CreditCard, description: "Track your claims", href: "/expenditure/claims", show: nav?.claims },
     { id: "approvals", label: "Approvals", icon: FileText, description: "Review submitted expenses", href: "/expenditure/approval", show: nav?.approvals },
     { id: "export", label: "Financial exports", icon: BarChart3, description: "Download visible records", href: "/workspace?area=export", show: nav?.export },
   ];
-  const projects = { id: "projects", label: "Pathways / Projects", icon: LucideWorkflow, description: "Projects and milestones", href: "/projects" };
+  const links = workLinks(user);
+  const search = filter.trim().toLowerCase();
+  const matches = (item: { label: string; description: string }) =>
+    (item.label + " " + item.description).toLowerCase().includes(search);
+  const workGroup = { id: "work", label: workLabel, description: "Projects and milestones", links };
+  const inWork = links.some(link => link.id === activeTab);
+  const expanded = workOpen || !!search;
   const finance = { id: "expenditure", label: "Expenditure", icon: CreditCard, description: "Income, expenses and documents", href: "/expenditure" };
   const structure = { id: "organization", label: "Company structure", icon: Network, description: "Positions and approvals", href: "/organization" };
   const relations = [
@@ -159,8 +78,8 @@ const Sidebar: React.FC<SidebarProps> = ({
   const visibleItems = user?.access?.mode === "system"
     ? [system, ...sidebarItems.filter(item => ["users", "logs"].includes(item.id)), structure]
     : user?.fullAdmin
-    ? [system, structure, ...sidebarItems, relations[1], projects, ...(user.role === "admin" ? [{ id: "tasks", label: "Tasks", icon: LucideWorkflow, description: "Task management", href: "/tasks" }] : []), staff, work]
-    : [work, ...(user?.access ? [structure] : []), projects, finance, ...(nav?.relations ? relations : []), ...actions.filter(item => item.show), ...(user?.canManageStaff ? [staff] : [])];
+    ? [system, structure, ...sidebarItems, relations[1], workGroup, staff, work]
+    : [work, ...(user?.access ? [structure] : []), workGroup, finance, ...(nav?.relations ? relations : []), ...actions.filter(item => item.show), ...(user?.canManageStaff ? [staff] : [])];
 
   const profileMenuItems = [
     {
@@ -191,7 +110,9 @@ const Sidebar: React.FC<SidebarProps> = ({
   useEffect(() => {
     const section = pathname.split("/")[2] || "dashboard";
     setFilter("");
-    setActiveTab(section === "workspace" ? query.get("area") || "workspace" : section);
+    const current = section === "workspace" ? query.get("area") || "workspace" : section === "tasks" ? "taskDashboard" : section;
+    setActiveTab(current);
+    setWorkOpen(["projects", "taskDashboard", "tasks", "assign", "review"].includes(current));
     onCloseSidebar();
   }, [pathname, query, setActiveTab]);
 
@@ -219,6 +140,7 @@ const Sidebar: React.FC<SidebarProps> = ({
 
   // Handle navigation item clicks
   const handleNavClick = (itemId: string) => {
+    setFilter("");
     setActiveTab(itemId);
     onCloseSidebar();
   };
@@ -262,7 +184,34 @@ const Sidebar: React.FC<SidebarProps> = ({
               <div className="space-y-3">
                 <input type="search" aria-label="Find a section" placeholder="Find a section" value={filter}
                   onChange={e => setFilter(e.target.value)} className="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-white"/>
-                {visibleItems.filter(item => (item.label + " " + item.description).toLowerCase().includes(filter.trim().toLowerCase())).map((item) => {
+                {visibleItems.map((item) => {
+                  if ("links" in item) {
+                    const matchingLinks = matches(item) ? item.links : item.links.filter(matches);
+                    if (!matchingLinks.length) return null;
+                    return (
+                      <div key={item.id}>
+                        <button type="button" aria-expanded={expanded} aria-controls="work-navigation"
+                          onClick={() => { setFilter(""); setWorkOpen(!expanded); }}
+                          className={"w-full flex items-center gap-3 px-4 py-3 text-left text-sm rounded-xl hover:bg-slate-700/50 " +
+                            (inWork ? "text-orange-300 bg-orange-500/10" : "text-slate-300")}>
+                          <LucideWorkflow size={20} className="shrink-0"/>
+                          <span className="font-medium flex-1">{item.label}</span>
+                          <ChevronDown size={16} className={"shrink-0 transition-transform " + (expanded ? "rotate-180" : "")}/>
+                        </button>
+                        <ul id="work-navigation" hidden={!expanded} className="ml-6 pl-3 mt-1 border-l border-slate-600 space-y-1">
+                          {matchingLinks.map(link => <li key={link.id}>
+                            <Link href={link.href} onClick={() => handleNavClick(link.id)}
+                              aria-current={activeTab === link.id ? "page" : undefined}
+                              className={"block px-3 py-2.5 rounded-lg text-sm font-medium " + (activeTab === link.id
+                                ? "bg-orange-500/15 text-orange-300" : "text-slate-300 hover:bg-slate-700/50 hover:text-white")}>
+                              {link.label}
+                            </Link>
+                          </li>)}
+                        </ul>
+                      </div>
+                    );
+                  }
+                  if (!matches(item)) return null;
                   const Icon = item.icon;
                   const isActive = activeTab === item.id;
 

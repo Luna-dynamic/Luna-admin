@@ -18,6 +18,8 @@ import {
 import { motion } from 'framer-motion';
 import { tasksApi, ITaskStats, ITask,  mockTasksResponse } from '@/lib/tasksApi';
 import Link from 'next/link';
+import { useAuth } from "@/context/AuthContext";
+import { WorkNavigation } from "@/components/admin/WorkNavigation";
 
 // Quick Stats Card Component
 const StatsCard = ({ title, value, icon: Icon, color, trend, href }: {
@@ -222,6 +224,7 @@ const CategoryChart = ({ data }: { data: ITaskStats['byCategory'] }) => {
 
 // Main Dashboard Component
 const TasksDashboard = () => {
+  const { user } = useAuth();
   const [stats, setStats] = useState<ITaskStats | null>(null);
   const [recentTasks, setRecentTasks] = useState<ITask[]>([]);
   const [loading, setLoading] = useState(true);
@@ -303,6 +306,7 @@ const TasksDashboard = () => {
   return (
     <div className="min-h-screen bg-gray-50 p-6">
       <div className="max-w-7xl mx-auto">
+        <div className="mb-5"><WorkNavigation user={user} active="taskDashboard"/></div>
         {/* Header */}
         <motion.div
           initial={{ opacity: 0, y: -20 }}

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ClipboardList, Download } from "lucide-react";
 import { rights, type Assignment, type Right } from "@/lib/access";
+import { WorkNavigation, workLabel } from "@/components/admin/WorkNavigation";
 import { useAuth } from "@/context/AuthContext";
 
 type Team = Assignment & { rights: Right[] };
@@ -152,6 +153,7 @@ function WorkspaceContent() {
         <h1 className="text-3xl font-bold">{titles[area] || "My workspace"}</h1>
         {user?.canManageStaff && <Link href="/dashboard/access" className={button}>Staff & Access</Link>}
       </header>
+      {taskArea && permitted && <WorkNavigation user={user} active={area}/>}
       {message && <p role="status" className="bg-orange-50 rounded-lg p-3">{message}</p>}
       {area !== "overview" && <Link className={button} href="/dashboard/workspace">Back to workspace</Link>}
       {work && !permitted && <p className={panel}>This area is outside your current access.</p>}
@@ -163,17 +165,19 @@ function WorkspaceContent() {
             </div>
             <Link href="/dashboard/notifications" className="text-orange-700">{work.unread} unread notifications</Link>
           </div>
+          <div className="border rounded-xl p-4 space-y-3">
+            <h3 className="font-semibold text-orange-700">{workLabel}</h3>
+            <WorkNavigation user={user} counts={{ projects: work.projects.length, openTasks: work.openTasks, overdue: work.overdue }}/>
+          </div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {Object.entries(user?.navigation ?? {}).filter(([, enabled]) => enabled).map(([key]) =>
+            {Object.entries(user?.navigation ?? {}).filter(([key, enabled]) => enabled && !["tasks", "assign", "review"].includes(key)).map(([key]) =>
               <Link key={key} href={key === "invoices" || key === "claims" ? "/dashboard/expenditure/" + key : key === "approvals" || key === "payments" ? "/dashboard/expenditure/approval" : key === "relations" ? "/dashboard/partners" : "/dashboard/workspace?area=" + key} className="rounded-lg border border-gray-200 p-4 hover:bg-orange-50">
                 <span className="font-semibold text-orange-700">{titles[key]}</span>
-                {key === "tasks" && <p className="text-sm text-gray-500">{work.openTasks} open tasks {work.overdue > 0 && <strong className="text-red-700">· {work.overdue} overdue</strong>}</p>}
                 {key === "claims" && <p className="text-sm text-gray-500">Create and track claims</p>}
                 {key === "approvals" && <p className="text-sm text-gray-500">Review eligible transactions</p>}
                 {key === "relations" && <p className="text-sm text-gray-500">Applications and follow-ups</p>}
               </Link>)}
             {user?.access && <Link className="rounded-lg border p-4 hover:bg-orange-50" href="/dashboard/organization">Company structure {work.decisions > 0 && <span className="text-orange-700">· {work.decisions} to review</span>}</Link>}
-            <Link className="rounded-lg border p-4 hover:bg-orange-50" href="/dashboard/projects">Pathways / Projects · {work.projects.length}</Link>
             <Link className="rounded-lg border p-4 hover:bg-orange-50" href="/dashboard/expenditure">Expenditure</Link>
             <Link className="rounded-lg border p-4 hover:bg-orange-50" href="/dashboard/notifications">Notifications · {work.unread}</Link>
             <Link className="rounded-lg border p-4 hover:bg-orange-50" href="/profile">My profile</Link>
