@@ -59,14 +59,14 @@ export async function middleware(request: NextRequest) {
       return createRedirectResponse(request, "/dashboard" + pathname + request.nextUrl.search);
     }
     const mode = authResult.user?.access?.mode;
+    if ((mode === "waiting" || mode === "special") && pathname === "/profile") return NextResponse.next();
     if (mode === "special" && authResult.user?.access?.projectRole) {
       if (pathname === "/dashboard/position") return NextResponse.next();
-      if (!authResult.user.profileComplete) return createRedirectResponse(request, "/dashboard/position");
+      if (!authResult.user.profileComplete) return createRedirectResponse(request, "/profile");
       if (pathname === "/invoice-generator/assets/logo.png" || /^\/dashboard\/projects(\/|$)/.test(pathname) ||
           pathname === "/dashboard/notifications") return NextResponse.next();
       return createRedirectResponse(request, "/dashboard/projects");
     }
-    if (mode === "waiting" && pathname === "/profile") return NextResponse.next();
     if (mode && ["special", "choose", "waiting"].includes(mode)) {
       return pathname === "/dashboard/position" ? NextResponse.next() : createRedirectResponse(request, "/dashboard/position");
     }

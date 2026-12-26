@@ -42,7 +42,9 @@ export default function OrganizationPage() {
 }
 
 function Organization() {
-  const section = useSearchParams().get("tab");
+  const params = useSearchParams();
+  const section = params.get("tab");
+  const holder = params.get("holder") || undefined;
   const { user, checkAuth } = useAuth();
   const [data, setData] = useState<Data>();
   const [historyPage, setHistoryPage] = useState(1);
@@ -115,7 +117,7 @@ function Organization() {
       {user?.access && user.access.choices.length > 1 &&
         <Link className={mainButton} href="/dashboard/position">Switch access level</Link>}
     </section>
-    {data.status === "active" && <RegistrationQueue refresh={load}/>}
+    {data.status === "active" && <RegistrationQueue key={holder} holder={holder} refresh={load}/>}
     <section className={panel + " space-y-4"}>
       <h2 className="font-semibold text-lg">Reporting levels</h2>
       <ol className="divide-y divide-slate-100">
@@ -213,11 +215,11 @@ function Organization() {
         }}>{name}{name === "Requests" && decisions.length > 0 && " (" + decisions.length + ")"}</button>)}
     </nav>
     {feedback}
-    {tab === "Registrations" && <RegistrationQueue key={data.revision} refresh={load}
+    {tab === "Registrations" && <RegistrationQueue key={data.revision + ":" + holder} holder={holder} refresh={load}
       complete={async registration => {
         try {
           await load();
-          setEditor({ registration, rank: registration.referral?.rank || firstLevel });
+          setEditor({ registration, rank: registration.referral?.rank || (registration.role === "partner" && actor.rank === 1 ? 8 : firstLevel) });
         } catch (error) { setMessage((error as Error).message); }
       }}/>}
     {tab === "Positions" && <div className="grid lg:grid-cols-[minmax(290px,1fr)_minmax(0,1.6fr)] gap-5 items-start">
@@ -368,7 +370,7 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
         {rank !== 8 && <span className="block text-slate-600 font-normal">Reports directly to {actor.title}</span>}
       </label>}
       <label className={label}>Position title
-        <input name="title" className={field} required maxLength={100} defaultValue={registration?.referral?.title ?? p?.title ?? (rank === 1 ? "CEO" : "")}
+        <input name="title" className={field} required maxLength={100} defaultValue={registration?.referral?.title ?? p?.title ?? (rank === 1 ? "CEO" : registration?.role === "partner" && rank === 8 ? "Partner" : "")}
           placeholder="Enter a position title"/>
       </label>
       {rank === 1 && <label className={label}>Selection method<select className={field} name="appointment" defaultValue={p?.appointment}>
@@ -414,7 +416,7 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
       {rank < 7 && <label className="flex gap-2 items-center"><input type="checkbox" name="externalRelations" defaultChecked={p?.externalRelations}/>
         Manage partners and view subscribers</label>}
       {rank === 8 && <label className={label}>Project access
-        <select className={field} name="projectRole" defaultValue={p?.projectRole || ""}>
+        <select className={field} name="projectRole" defaultValue={p?.projectRole || (registration?.role === "partner" ? "Partner" : "")}>
           <option value="">Sign-in only</option>
           {projectRoles.filter(role => p || !["Director", "Shareholder"].includes(role)).map(role => <option key={role}>{role}</option>)}
         </select>

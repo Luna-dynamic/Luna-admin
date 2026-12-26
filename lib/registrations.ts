@@ -2,6 +2,13 @@ import { canCreate, branchOf, inTerm, type Organization, type Position } from ".
 import { fullAdmin } from "./access";
 import type { IUser } from "@/models/User";
 
+export const registrationRoles = ["normal", "moderator", "partner", "corporate"];
+export const eligibleRegistration = {
+  role: { $in: registrationRoles },
+  isActive: true,
+  isEmailVerified: true,
+};
+
 export type Registration = {
   holder: string;
   supervisor: string;

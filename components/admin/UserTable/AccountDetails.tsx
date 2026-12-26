@@ -51,7 +51,23 @@ export function AccountDetails({ target, actorId, isSuper, close, refresh }: Pro
           <dt className="text-slate-500">{key}</dt><dd className="text-right font-medium">{value}</dd>
         </div>)}
       </dl>
-      {target.positionProtected && <p className="text-sm text-slate-700">This account holds a company position or has a pending appointment.</p>}
+      <section className="space-y-2 rounded-lg bg-blue-50 p-3 text-sm text-blue-950">
+        <h3 className="font-semibold">Company access</h3>
+        {target.companyPositions?.map((position, index) => <p key={index}>
+          {position.title} · {position.department} · {position.active ? "Active" : "Outside active dates"}
+        </p>)}
+        {target.positionProtected && !target.companyPositions?.length && <p>Appointment awaiting approval.</p>}
+        {target.projectAccessOnly && <p>Project access has been shared with this account.</p>}
+        {target.registrationPending && <>
+          <p>Awaiting a first company position.</p>
+          <Link className="inline-flex rounded-lg bg-blue-700 px-3 py-2 font-semibold text-white"
+            href={"/dashboard/organization?tab=Registrations&holder=" + target._id}>
+            Manage assignment
+          </Link>
+        </>}
+        {!target.profileComplete && target.isActive && target.isEmailVerified &&
+          <p>The account holder must complete their personal profile before opening the workspace or projects.</p>}
+      </section>
       <div className="flex flex-wrap gap-3 text-sm font-medium text-orange-700">
         <Link href={"/dashboard/logs?account=" + target._id}>Account activity</Link>
         {own && <Link href="/profile">My profile</Link>}

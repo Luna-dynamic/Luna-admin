@@ -83,14 +83,14 @@ const Sidebar: React.FC<SidebarProps> = ({
     : [work, ...(user?.access?.registrations ? [registrations] : []), ...(user?.access ? [structure] : []), workGroup, finance, ...(nav?.relations ? relations : []), ...actions.filter(item => item.show), ...(user?.canManageStaff ? [staff] : [])];
 
   const profileMenuItems = [
-    ...(user?.access?.mode === "special" ? [] : [{
+    {
       id: "profile",
       label: "My Profile",
       icon: User,
       action: () => {
         router.push("/profile");
       },
-    }]),
+    },
     ...(!user?.access || user.access.mode === "position" ? [{
       id: "workspace",
       label: "My workspace",

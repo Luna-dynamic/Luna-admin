@@ -34,7 +34,7 @@ export default function PositionPage() {
         <div><p className="font-semibold">{user.name}</p><p className="text-sm text-slate-500">{user.email}</p></div>
       </div>
       <h1 className="text-2xl font-bold">{access?.mode === "waiting" ? "Awaiting a position" :
-        access?.mode === "special" ? selected?.label : "Choose your access level"}</h1>
+        access?.mode === "special" ? selected?.label || (access.projectRole === "Project member" ? "Project member" : "Shared project access") : "Choose your access level"}</h1>
       {access?.mode === "waiting" && <>
         <p>Your email is verified. A company supervisor can now assign your position.</p>
         <div className="flex flex-wrap gap-2">
@@ -42,8 +42,14 @@ export default function PositionPage() {
           <button className={plainButton} onClick={() => window.location.replace("/dashboard")}>Check assignment</button>
         </div>
       </>}
-      {access?.projectRole && <a href="/dashboard/projects" className={plainButton}>Open Projects</a>}
-      {access?.mode === "special" && !access.projectRole && <p>You’re signed in. This position currently has sign-in access only.</p>}
+      {access?.mode === "special" && <div className="space-y-3">
+        {!user.profileComplete && <p>Complete your personal profile to open your assigned projects.</p>}
+        <div className="flex flex-wrap gap-2">
+          <a href="/profile" className={plainButton}>{user.profileComplete ? "My profile" : "Complete your profile"}</a>
+          {user.profileComplete && access.projectRole && <a href="/dashboard/projects" className={plainButton}>Open Projects</a>}
+        </div>
+      </div>}
+      {access?.mode === "special" && !access.projectRole && <p>This position has personal account access only. A project owner can share a project with you.</p>}
       {access && access.choices.length > 1 && <div className="space-y-2">
         {access.choices.map(choice => <button key={choice.id} disabled={busy} onClick={() => select(choice.id)}
           className={plainButton + " w-full justify-between text-left " + (choice.id === selected?.id ? "border-orange-500" : "")}>

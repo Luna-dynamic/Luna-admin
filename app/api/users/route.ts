@@ -6,6 +6,9 @@ import { z } from 'zod';
 import User from '@/models/User';
 import { returnSuccess, returnError } from '@/lib/response';
 import { connectDB } from '@/lib/db';
+import { inTerm } from "@/lib/organization";
+import { registrationRoles } from "@/lib/registrations";
+import Project from "@/models/Project";
 import { organizationStore, positionHolder } from "@/lib/organizationStore";
 import { withAuth } from '@/lib/api-middleware';
 import { Logger } from '@/lib/logger';
@@ -136,12 +139,36 @@ async function getUsersHandler(request: NextRequest) {
     
 
     const { company } = await organizationStore();
-    const structure = await company.findOne({ _id: "company" }, { projection: { "positions.holder": 1, "pending.after.holder": 1 } });
+    const structure = await company.findOne({ _id: "company" }, { projection: {
+      "positions.holder": 1, "positions.rank": 1, "positions.starts": 1, "positions.ends": 1,
+      "positions.title": 1, "positions.department": 1, "pending.after.holder": 1,
+    } });
     const protectedUsers = new Set([...(structure?.positions || []).map(p => p.holder),
       ...(structure?.pending || []).map(r => r.after?.holder)]);
+    const accountIds = users.map(user => String(user._id));
+    const projectAccounts = new Set<string>();
+    if (structure) {
+      const projects = await Project.find({ $or: [{ "shares.holder": { $in: accountIds } }, { memberPositions: { $in: accountIds } }] })
+        .select("shares.holder shares.position shares.role memberPositions").lean<import("@/lib/projectAccess").StoredProject[]>();
+      for (const project of projects) {
+        for (const share of project.shares || []) if (share.role === "Guest" && share.holder === share.position) projectAccounts.add(share.holder);
+        for (const key of project.memberPositions || []) if (accountIds.includes(key)) projectAccounts.add(key);
+      }
+    }
     return returnSuccess({
       data: {
-        users: users.map(user => ({ ...user, positionProtected: protectedUsers.has(String(user._id)) })),
+        users: users.map(user => {
+          const holder = String(user._id);
+          const positionProtected = protectedUsers.has(holder);
+          return { ...user, positionProtected,
+            registrationPending: !!structure && !positionProtected && user.isActive && user.isEmailVerified &&
+              registrationRoles.includes(user.role),
+            companyPositions: (structure?.positions || []).filter(p => p.holder === holder).map(p => ({
+              title: p.title, department: p.department, active: inTerm(p),
+            })),
+            projectAccessOnly: !positionProtected && projectAccounts.has(holder),
+          };
+        }),
         pagination: {
           page,
           limit,

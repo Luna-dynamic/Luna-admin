@@ -197,7 +197,7 @@ export function EditingUserPopup(
                     htmlFor="role"
                     className="text-sm font-medium text-gray-700"
                   >
-                    User Role
+                    Account role
                   </Label>
                   <Select
                     disabled={!editingUser.isEmailVerified}
@@ -218,6 +218,7 @@ export function EditingUserPopup(
                       {security.isSuper && <SelectItem value="super_admin">Super Admin</SelectItem>}
                     </SelectContent>
                   </Select>
+                  <p className="mt-2 text-xs text-gray-600">Use Registrations for a supervisor and company position. Project visibility controls access to shared projects.</p>
                 </div>
 
                 {/* Status Toggles - Fixed with better contrast */}

@@ -33,6 +33,9 @@ export interface Pagination {
 export interface User {
   pfNumber?: string;
   positionProtected?: boolean;
+  registrationPending?: boolean;
+  companyPositions?: { title: string; department: string; active: boolean }[];
+  projectAccessOnly?: boolean;
   multifactorAuthentication?: boolean;
   profileComplete?: boolean;
   _id: string;

@@ -2,24 +2,27 @@
 
 import { useEffect, useState } from "react";
 import { RefreshCw, UserRoundPlus } from "lucide-react";
+import { roleLabels } from "@/lib/access";
 import { canCreate, ranks } from "@/lib/organization";
 import { dates, Drawer, field, mainButton, panel, plainButton } from "@/components/projects/ProjectForms";
 
 export type Candidate = {
-  holder: string; name: string; email?: string; pfNumber?: string; createdAt?: string;
+  holder: string; name: string; role: keyof typeof roleLabels; email?: string; pfNumber?: string; createdAt?: string;
   profileComplete: boolean; canAssign: boolean; canReturn: boolean;
   referral?: { supervisor: string; title: string; rank: number; department: string; name?: string };
 };
 type Supervisor = { id: string; rank: number; title: string; name: string; department: string };
 type Queue = { revision: number; intake: boolean; rows: Candidate[]; supervisors: Supervisor[] };
 
-export function RegistrationQueue({ complete, refresh }: {
+export function RegistrationQueue({ complete, refresh, holder }: {
+  holder?: string;
   complete?: (person: Candidate) => void;
   refresh: () => Promise<void>;
 }) {
   const [queue, setQueue] = useState<Queue>();
   const [message, setMessage] = useState("");
   const [search, setSearch] = useState("");
+  const [filterId, setFilterId] = useState(holder);
   const [selected, setSelected] = useState<Candidate>();
   const [busy, setBusy] = useState(false);
 
@@ -59,7 +62,7 @@ export function RegistrationQueue({ complete, refresh }: {
     finally { setBusy(false); }
   }
 
-  const rows = queue?.rows.filter(person =>
+  const rows = queue?.rows.filter(person => (!filterId || person.holder === filterId) &&
     [person.name, person.email, person.pfNumber].join(" ").toLowerCase().includes(search.trim().toLowerCase())) || [];
   return <section className={panel + " space-y-4"}>
     <div className="flex flex-wrap gap-3 items-center justify-between">
@@ -71,15 +74,16 @@ export function RegistrationQueue({ complete, refresh }: {
       </button>
     </div>
     <p className="text-sm text-slate-600">Verified accounts awaiting a first company position. People can complete their personal profile while you arrange their assignment.</p>
-    {queue && queue.rows.length > 0 && <input type="search" aria-label="Search registrations" className={field}
+    {filterId && <button className="text-sm text-blue-700 font-medium" onClick={() => setFilterId(undefined)}>Show all registrations</button>}
+    {!filterId && queue && queue.rows.length > 0 && <input type="search" aria-label="Search registrations" className={field}
       placeholder="Search by name, staff number or email" value={search} onChange={e => setSearch(e.target.value)}/>}
     {message && !selected && <p role="status" className="rounded-lg bg-blue-50 p-3 text-sm">{message}</p>}
-    {queue && !rows.length && <p className="text-sm text-slate-600">{search ? "No matching registrations." : "No registrations awaiting assignment."}</p>}
+    {queue && !rows.length && <p className="text-sm text-slate-600">{filterId ? "This account is no longer awaiting a first assignment." : search ? "No matching registrations." : "No registrations awaiting assignment."}</p>}
     {rows.map(person => <article key={person.holder} className="flex flex-wrap items-center justify-between gap-3 border-t border-blue-100 pt-4">
       <div className="min-w-0 space-y-1">
         <h3 className="font-semibold break-words">{person.name}</h3>
         <p className="text-sm text-slate-600 break-words">{[person.pfNumber, person.email, person.createdAt && dates(person.createdAt)].filter(Boolean).join(" · ")}</p>
-        <p className="text-sm">{person.profileComplete ? "Profile complete" : "Profile pending"}</p>
+        <p className="text-sm">{roleLabels[person.role]} · {person.profileComplete ? "Profile complete" : "Profile pending"}</p>
         {person.referral && <p className="text-blue-800 text-sm">
           {person.canAssign ? "Awaiting your confirmation" : "Awaiting " + (person.referral.name || "supervisor confirmation")}
           {" · "}{person.referral.title} · {person.referral.department}
@@ -106,6 +110,7 @@ function SupervisorForm({ person, supervisors, submit, close, busy, message }: {
 }) {
   const [supervisor, setSupervisor] = useState("");
   const officer = supervisors.find(s => s.id === supervisor);
+  const partner = person.role === "partner" && officer?.rank === 1;
   return <Drawer title="Assign supervisor" close={close}>
     <form className="space-y-4" onSubmit={e => {
       e.preventDefault();
@@ -118,10 +123,10 @@ function SupervisorForm({ person, supervisors, submit, close, busy, message }: {
         {supervisors.map(s => <option key={s.id} value={s.id}>{s.name} · {s.title} · {s.department}</option>)}
       </select></label>
       {officer && <div key={officer.id} className="space-y-4">
-        <label className="block">Position level<select className={field} name="rank" required>
+        <label className="block">Position level<select className={field} name="rank" required defaultValue={partner ? 8 : undefined}>
           {ranks.map((name, rank) => canCreate(officer, rank) && <option key={name} value={rank}>{name}</option>)}
         </select></label>
-        <label className="block">Position title<input className={field} name="title" maxLength={100} required/></label>
+        <label className="block">Position title<input className={field} name="title" maxLength={100} required defaultValue={partner ? "Partner" : ""}/></label>
         <label className="block">Department<input className={field} name="department" defaultValue={officer.department} minLength={2} maxLength={100} required/></label>
       </div>}
       <p className="text-sm text-slate-600">The supervisor reviews the proposed role and completes the appointment before access begins.</p>

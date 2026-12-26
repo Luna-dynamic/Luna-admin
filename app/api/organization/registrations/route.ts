@@ -3,7 +3,7 @@ import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
 import { organizationStore } from "@/lib/organizationStore";
 import { canCreate, type Audit } from "@/lib/organization";
-import { activeReferral, awaitingAssignments, registrationAccess, type Registration } from "@/lib/registrations";
+import { activeReferral, awaitingAssignments, eligibleRegistration, registrationAccess, type Registration } from "@/lib/registrations";
 import User, { type IUser } from "@/models/User";
 import Notification from "@/models/Notification";
 
@@ -19,7 +19,6 @@ const input = z.object({
     z.object({ type: z.literal("return") }),
   ]),
 }).strict();
-const eligible = { role: "normal", isActive: true, isEmailVerified: true };
 
 export const GET = withAuth(async ({ user }: Request) => {
   const { company } = await organizationStore();
@@ -30,7 +29,7 @@ export const GET = withAuth(async ({ user }: Request) => {
   const assigned = awaitingAssignments(state);
   const referred = (state.registrations || []).filter(r => r.supervisor === actor?.id && r.supervisorHolder === String(user._id));
   const query = intake ? { $nin: [...assigned] } : { $in: referred.map(r => r.holder).filter(id => !assigned.has(id)) };
-  const people = await User.find({ ...eligible, _id: query }).select("name pfNumber email profileComplete createdAt")
+  const people = await User.find({ ...eligibleRegistration, _id: query }).select("name pfNumber email role profileComplete createdAt")
     .sort({ createdAt: -1 }).lean<IUser[]>();
   const namesToFetch = new Set(supervisors.map(p => p.holder));
   for (const person of people) {
@@ -46,7 +45,7 @@ export const GET = withAuth(async ({ user }: Request) => {
     const mine = referral?.supervisor === actor?.id && !!actor;
     if (!intake && !mine) return [];
     return [{
-      holder, name: person.name, pfNumber: person.pfNumber, createdAt: person.createdAt,
+      holder, name: person.name, role: person.role, pfNumber: person.pfNumber, createdAt: person.createdAt,
       profileComplete: !!person.profileComplete, ...(intake && { email: person.email }),
       referral: referral && { supervisor: referral.supervisor, title: referral.title, rank: referral.rank,
         department: referral.department, at: referral.at, name: names.get(referral.supervisorHolder) },
@@ -72,7 +71,7 @@ export const POST = withAuth(async (request: Request) => {
     const { actor, intake, supervisors, allowed } = registrationAccess(user, state);
     if (!allowed) return fail("Registration review is unavailable.");
     const current = activeReferral(state, holder);
-    const person = await User.findOne({ ...eligible, _id: holder }).select("name").session(session);
+    const person = await User.findOne({ ...eligibleRegistration, _id: holder }).select("name").session(session);
     if (!person || awaitingAssignments(state).has(holder)) return fail("This account is no longer awaiting assignment.", 409);
     const registrations = (state.registrations || []).filter(r => r.holder !== holder);
     const event: Audit = { at: new Date().toISOString(), by: String(user._id), actor: actor?.title || "System administration",
