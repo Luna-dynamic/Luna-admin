@@ -1,5 +1,3 @@
-import luna from "@/public/invoice-generator/assets/logo.png";
-
 // The project name stays intact. Only the word below LUNA has a 12-character limit.
 export function projectLogoWord(name: string) {
   const title = name.trim();
@@ -76,7 +74,7 @@ export default function ProjectLogo({ name, className }: { name: string; classNa
   const word = projectLogoWord(name);
   return <span className={"relative block shrink-0 aspect-[500/270] overflow-hidden " + className}
     role="img" aria-label={"Luna " + word + " logo"}>
-    <img alt="" src={luna.src} className="absolute w-full left-0" style={{
+    <img alt="" src="/invoice-generator/assets/logo.png" className="absolute w-full left-0" style={{
       top: "-42.5926%",
       clipPath: "polygon(0 0,100% 0,100% 100%,0 100%,0 65.2%,72% 65.2%,72% 59.5%,0 59.5%)",
     }}/>

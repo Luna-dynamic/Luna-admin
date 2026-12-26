@@ -62,7 +62,7 @@ export async function middleware(request: NextRequest) {
     if (mode === "special" && authResult.user?.access?.projectRole) {
       if (pathname === "/dashboard/position") return NextResponse.next();
       if (!authResult.user.profileComplete) return createRedirectResponse(request, "/dashboard/position");
-      if (/^\/dashboard\/projects(\/|$)/.test(pathname) ||
+      if (pathname === "/invoice-generator/assets/logo.png" || /^\/dashboard\/projects(\/|$)/.test(pathname) ||
           pathname === "/dashboard/notifications") return NextResponse.next();
       return createRedirectResponse(request, "/dashboard/projects");
     }
