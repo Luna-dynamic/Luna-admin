@@ -1,6 +1,10 @@
 import { connectDB } from "@/lib/db";
 import Notification from "@/models/Notification";
 import Task from "@/models/Task";
+import Project from "@/models/Project";
+import { notifyMilestones } from "./projectNotifications";
+import { deadline, businessDate } from "./projects";
+import type { StoredProject } from "./projectAccess";
 
 export class NotificationScheduler {
   static async processAllScheduledNotifications() {
@@ -27,12 +31,36 @@ export class NotificationScheduler {
           title: overdue ? "Overdue task" : "Due within 24 hours", message: task.title,
           actor: task.assignedBy, recipient: task.assignedTo, metadata: { position: task.positionId },
           task: { taskId: task._id, title: task.title },
-          actionUrl: task.pathwayId ? "/dashboard/projects/" + task.pathwayId + "?tab=Tasks" :
+          actionUrl: task.pathwayId ? "/dashboard/projects/" + task.pathwayId + "?tab=Milestones" :
             "/dashboard/workspace?area=tasks&item=" + task._id,
         }], { session });
         return true;
       });
       if (created) sent++;
+    }
+    const tomorrow = new Date(Date.parse(businessDate()) + 86400000).toISOString().slice(0, 10);
+    const projects = await Project.find({
+      status: { $in: ["Draft", "Planning", "Active"] },
+      milestones: { $elemMatch: { done: false, due: { $gt: "", $lte: tomorrow } } },
+    }).select("milestones members").lean<StoredProject[]>();
+    for (const p of projects) {
+      const project = String(p._id);
+      for (const m of p.milestones.filter(m => !m.done && m.due && m.due <= tomorrow)) {
+        const overdue = deadline(m.due)! < now;
+        const key = [project, m.id, m.due, overdue ? "overdue" : "soon"].join(":");
+        const created = await db.connection.transaction(async session => {
+          const current = await Project.findOne({ _id: p._id, status: { $in: ["Draft", "Planning", "Active"] },
+            milestones: { $elemMatch: { id: m.id, due: m.due, done: false } } }).session(session).lean<StoredProject>();
+          if (!current) return false;
+          const claim = await db.connection.db!.collection<{ _id: string; at: Date }>("milestone_reminders")
+            .updateOne({ _id: key }, { $setOnInsert: { at: now } }, { upsert: true, session });
+          if (!claim.upsertedCount) return false;
+          await notifyMilestones(session, project, current.members, current.milestones, [m.id],
+            (overdue ? "Milestone overdue · " : "Milestone due soon · ") + m.due);
+          return true;
+        });
+        if (created) sent++;
+      }
     }
     return { sent };
   }

@@ -2,19 +2,15 @@ import { postHistory } from "./projectUpdates";
 import type { IUser } from "@/models/User";
 import type { Project, Member, ProjectTask, ProjectDetail, ProjectDoc, Portfolio, ProjectRights, ProjectAudit } from "@/lib/projects";
 import { phaseOf, projectProgress } from "@/lib/projects";
-import { visibleWorkstreams, projectFilter, projectPeople, rightsFor, canDecideProject, type StoredProject } from "@/lib/projectAccess";
+import { projectMember, projectShare, visibleWorkstreams, projectFilter, projectPeople, rightsFor, canDecideProject, type StoredProject } from "@/lib/projectAccess";
 import { actuals, financials, projectHealth } from "@/lib/projectMetrics";
 import ProjectModel from "@/models/Project";
 import Task from "@/models/Task";
 import User from "@/models/User";
-
-function shareFor(p: StoredProject, user: IUser) {
-  return p.shares?.find(s => s.position === user.organization?.selected && s.role === user.organization?.current?.projectRole &&
-    s.holder === String(user._id));
-}
+import { candidates } from "./projectDirectory";
 
 function publicProject(p: StoredProject, user: IUser): Project {
-  const share = shareFor(p, user)!;
+  const share = projectShare(user, p)!;
   const milestones = p.milestones.filter(m => share.milestones.includes(m.id));
   return { id: String(p._id), revision: p.revision ?? 0, updatedAt: p.updatedAt, managed: false,
     sharedView: true, name: share.label, description: "", category: "", owner: "", members: [], start: "", end: "", objectives: "",
@@ -26,17 +22,12 @@ function serialize(p: StoredProject, user: IUser, records: Awaited<ReturnType<ty
   const rights = rightsFor(user, p);
   if (rights.tier === 5) return publicProject(p, user);
   const finance = financials(p, rights, records);
-  const streams = visibleWorkstreams(user, p);
   const project: Project = {
     id: String(p._id), name: p.name, category: p.category, description: p.description, avatar: p.avatar,
     status: p.status, phase: phaseOf(p), ownerName, start: p.start, end: p.end,
     updatedAt: p.updatedAt, revision: p.revision ?? 0, managed: rights.manage, progress: projectProgress(p),
-    milestones: p.milestones.filter(m => !streams || streams.includes(m.id)).map(m => ({
-      ...m, inReview: p.decisions?.some(d => d.kind === "milestone" && d.target === m.id && d.state === "Pending"),
-      ...(streams && {
-        dependsOn: m.dependsOn?.filter(id => streams.includes(id)),
-        blocked: m.dependsOn?.some(id => !p.milestones.find(dep => dep.id === id)?.done),
-      }),
+    milestones: p.milestones.map(m => ({
+      ...m, ...(projectMember(user, p) || rights.manage ? {} : { files: undefined }), inReview: p.decisions?.some(d => d.kind === "milestone" && d.target === m.id && d.state === "Pending"),
     })), objectives: p.objectives, locked: !!p.baseline, cancelled: p.cancelled,
     owner: p.owner, members: p.members, ownerPosition: p.ownerPosition, memberPositions: p.memberPositions,
     department: p.department, leadPosition: p.leadPosition, update: rights.finance && detail ? p.update : undefined,
@@ -98,7 +89,7 @@ export async function portfolio(user: IUser): Promise<Portfolio> {
   if (rights.tier === 5) return { rights, admin: false, people: [], inbox, projects: rows.map(p => publicProject(p, user)) };
   const internal = rows.filter(p => rightsFor(user, p).tier !== 5);
   const [records, { people, names }, counts] = await Promise.all([
-    rights.finance ? actuals(internal) : [], directory(user, internal),
+    rights.finance ? actuals(internal.filter(p => rightsFor(user, p).finance)) : [], directory(user, internal),
     !internal.length ? [] : Task.aggregate([
       { $match: { pathwayId: { $in: internal.map(p => String(p._id)) }, status: { $in: ["pending", "in_progress"] },
         ...(rights.tier === 4 ? { $or: rows.map(p => {
@@ -138,10 +129,11 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
   const userId = String(user._id);
   const files = ProjectModel.db.collection("project_documents");
   const posts = await postHistory(user, p);
+  const member = projectMember(user, p);
   const common = { rights, admin: rights.manage, userId, selected, people: [], tasks: [], documents: [], decisions: [],
-    blockers: [], ledger: [], shares: [], externalPeople: [], audit: [], posts };
+    blockers: [], ledger: [], shares: [], externalPeople: [], audit: [], posts, member, comments: [] };
   if (rights.tier === 5) {
-    const share = shareFor(p, user)!;
+    const share = projectShare(user, p)!;
     const documents = await files.find({ project: id, id: { $in: share.documents } })
       .project<ProjectDoc>({ _id: 0, id: 1, name: 1, size: 1, date: 1 }).toArray();
     const decisions = (p.decisions || []).filter(d => !rights.readOnly && d.kind === "acceptance" && d.target === selected)
@@ -152,21 +144,29 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
       shared: { terms: share.terms, value: share.value, currency: share.currency } };
   }
   const streams = visibleWorkstreams(user, p);
-  const [records, { people, names, externalPeople }, tasks, documents, audit] = await Promise.all([
+  const [records, { people, names }, tasks, documents, audit, roster, comments] = await Promise.all([
     rights.finance ? actuals([p]) : [], directory(user, [p], true),
     Task.find({ pathwayId: id, ...(streams && { milestoneId: { $in: streams } }) }).select("title description status priority positionId assignedTo.name assignedTo.userId dueDate milestoneId peerReview technicalApproval confirmed logs")
       .sort({ createdAt: -1 }).lean<ProjectTask[]>(),
     files.find({ project: id, ...(rights.tier === 4 ? { technical: true } : {}) }).project<ProjectDoc>({ _id: 0, id: 1, name: 1, size: 1, date: 1, uploadedBy: 1, technical: 1 })
       .sort({ date: -1 }).toArray(),
     rights.finance ? auditLog(p) : [],
+    candidates(undefined, [...(p.memberPositions || []), ...p.members, ...(rights.share ? (p.shares || []).map(s => s.position) : [])]),
+    member || rights.manage ? ProjectModel.db.collection("milestone_comments").find({ project: id }).sort({ at: 1 })
+      .project<import("./projects").MilestoneComment>({ _id: 0, project: 0 }).toArray() : [],
   ]);
+  for (const account of roster.staff) {
+    if (p.memberPositions?.includes(account.positionId) && !people.some(a => a.positionId === account.positionId)) people.push(account);
+  }
+  const externalPeople = rights.share ? roster.guests.map(a => ({ ...a, title: a.guestRole })) : [];
   const activeTasks = tasks.filter(t => ["pending", "in_progress"].includes(t.status));
   const counts = { openTasks: activeTasks.length, overdueTasks: activeTasks.filter(t => t.dueDate && new Date(t.dueDate) < new Date()).length };
   const project = serialize(p, user, records, names.get(p.owner), counts, true);
   const decisions = rights.finance ? (p.decisions || []).filter(d => rights.tier !== 3 || !["capital", "contract"].includes(d.kind))
     .map(d => ({ ...d, canDecide: canDecideProject(user, p, d) })) : [];
-  const ledger = (p.ledger || []).filter(row => rights.tier <= 2 || row.kind !== "Labor");
-  return { ...common, project, people, externalPeople, documents, audit, decisions, ledger,
+  const ledger = rights.finance ? (p.ledger || []).filter(row => rights.tier <= 2 || row.kind !== "Labor") : [];
+  project.assignments = p.assignments;
+  return { ...common, project, people, externalPeople, documents, audit, decisions, ledger, comments,
     shareholderPolicy: rights.share ? p.shareholderPolicy || "full" : undefined,
     shares: rights.share ? p.shares || [] : [], blockers: (p.blockers || []).filter(b => !streams || !b.task || tasks.some(t => String(t._id) === b.task)),
     tasks: tasks.map(t => ({ ...t, canUpdate: rights.execute && (rights.manage || (String(t.assignedTo.userId) === userId &&

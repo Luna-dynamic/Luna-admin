@@ -2,6 +2,7 @@
 import mongoose, { Document, Schema, Model } from 'mongoose';
 
 export type NotificationType = 
+  | 'project_milestone'
   | 'task_assigned'      
   | 'task_completed'     
   | 'task_status_changed' 
@@ -98,7 +99,7 @@ const NotificationSchema = new Schema<INotification>({
   type: {
     type: String,
     enum: [
-      'task_assigned', 'task_completed', 'task_status_changed', 
+      'project_milestone', 'task_assigned', 'task_completed', 'task_status_changed',
       'task_comment', 'task_overdue', 'task_due_soon', 'new_message',
       'role_changed', 'login_alert', 'security_alert', 
       'account_update', 'system_announcement'

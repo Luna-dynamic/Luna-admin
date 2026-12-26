@@ -263,7 +263,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                   );
                 })}
 
-                {user?.access?.mode !== "system" && user?.access?.mode !== "special" && <Link
+                {user?.access?.mode !== "system" && (user?.access?.mode !== "special" || user.access.projectRole === "Project member") && <Link
                   href="/dashboard/notifications" onClick={onCloseSidebar}
                   className={`
                         group w-full flex items-center px-4 py-3 text-sm font-medium rounded-xl

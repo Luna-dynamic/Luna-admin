@@ -3,11 +3,12 @@
 import { useEffect, useState, Suspense } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Plus, Upload, Download, Pencil } from "lucide-react";
-import { businessDate, openProject, type ProjectDetail, type ProjectTask } from "@/lib/projects";
-import { Badge, Progress, ProjectAvatar, ProjectForm, TaskForm, request, field, panel, dates, mainButton, plainButton } from "@/components/projects/ProjectForms";
+import { ArrowLeft, Upload, Download, Pencil } from "lucide-react";
+import { businessDate, openProject, type ProjectDetail } from "@/lib/projects";
+import { Badge, Progress, ProjectAvatar, ProjectForm, request, field, panel, dates, mainButton, plainButton } from "@/components/projects/ProjectForms";
 import { HealthBar, money } from "@/components/projects/PortfolioMetrics";
 import { CharterPanel, GovernancePanel, NoteForm, Sharing, type Actions } from "@/components/projects/ProjectGovernance";
+import { MemberEditor, MilestoneComposer } from "@/components/projects/ProjectPeople";
 import { Milestones } from "@/components/projects/ProjectMilestones";
 import { UpdateComposer, Updates } from "@/components/projects/ProjectUpdates";
 import { Ledger } from "@/components/projects/ProjectLedger";
@@ -32,6 +33,13 @@ function Details() {
   });
   useEffect(() => { setData(undefined); setDrawer(""); setMessage(""); void load(); }, [id]);
   const refresh = () => { setDrawer(""); setTarget(""); void load(); };
+  useEffect(() => {
+    if (drawer || busy || search.get("tab") !== "Milestones") return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void load();
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [id, drawer, busy, search]);
   async function save(path: string, payload: object | FormData, method = "POST") {
     if (busy) return false;
     setBusy(true);
@@ -41,7 +49,7 @@ function Details() {
     finally { setBusy(false); }
   }
   if (!data || data.project.id !== id) return <div className={panel}>{message || "Loading project..."}</div>;
-  const { project: p, people, rights, tasks, documents, shared } = data;
+  const { project: p, people, rights, documents, shared } = data;
   const send = (command: object) => save("/governance", { project: p.id, revision: p.revision, command });
   const actions = { data, send, busy };
   const members = people.filter(person => p.memberPositions && person.positionId ?
@@ -50,9 +58,9 @@ function Details() {
   const open = openProject(p);
   const manage = rights.manage && open;
   const tabs = external ? ["Overview", "Milestones", "Updates", "Documents", ...(!rights.readOnly ? ["Governance"] : [])] :
-    ["Overview", "Milestones", "Updates", "Charter", "Tasks", ...(rights.finance ? ["Governance", "Expenditure"] : []),
+    ["Overview", "Milestones", "Updates", "Charter", ...(rights.finance ? ["Governance", "Expenditure"] : []),
       "Members", "Documents", ...(rights.share ? ["Sharing"] : []), ...(rights.finance ? ["Activity History"] : [])];
-  const tab = tabs.find(t => t === search.get("tab")) || tabs[0];
+  const tab = search.get("tab") === "Tasks" && !external ? "Milestones" : tabs.find(t => t === search.get("tab")) || tabs[0];
   const openEditor = (section: string, milestone = "") => { setEditorTab(section); setTarget(milestone); setDrawer("project"); };
   const compose = (milestone = "") => { setTarget(milestone); setDrawer("update"); };
   const documentPath = "/documents?project=" + p.id;
@@ -108,7 +116,7 @@ function Details() {
         <dl className="text-sm space-y-3">
           {[["Milestones", p.milestones.filter(m => m.done).length + " / " + p.milestones.length],
             ...(!external ? [["Owner", p.ownerName || "Owner needs reassignment"], ["Start", dates(p.start)], ["Target", dates(p.end)],
-              ["Tasks completed", tasks.filter(t => t.status === "completed").length + " / " + tasks.length],
+              ["Updates", data.posts.length],
               ["Members", p.members.length]] : [])].map(([key, value]) =>
             <div key={key} className="flex justify-between gap-2"><dt className="text-slate-500">{key}</dt><dd>{value}</dd></div>)}
         </dl>
@@ -122,47 +130,22 @@ function Details() {
     {tab === "Updates" && <Updates data={data} compose={() => compose()}/>}
     {tab === "Milestones" && <Milestones {...actions} key={search.get("milestone") || ""}
       selected={search.get("milestone") || undefined} edit={id => openEditor("Milestones", id)}
-      task={id => { setTarget(id); setDrawer("task"); }} post={compose}/>}
-    {tab === "Tasks" && <section className={panel + " space-y-4"}>
-      <div className="flex justify-between items-center"><h2 className="font-semibold">Work breakdown & tasks</h2>
-        {manage && rights.execute && (!p.locked || p.milestones.some(m => !m.done && !m.inReview)) && <button className={mainButton} onClick={() => { setTarget(""); setDrawer("task"); }}><Plus size={16}/>New task</button>}
-      </div>
-      {search.get("milestone") && <Link className="text-sm text-orange-700" href="?tab=Tasks">Show all tasks</Link>}
-      {!tasks.length && <p>No tasks assigned to this project.</p>}
-      {[...p.milestones, { id: "", title: "Unlinked tasks" }].map(m => {
-        if (search.get("milestone") && search.get("milestone") !== m.id) return null;
-        const rows = tasks.filter(t => (t.milestoneId || "") === m.id);
-        if (!rows.length) return null;
-        return <div key={m.id} className="space-y-4"><h3 className="font-medium bg-slate-100 px-3 py-2 rounded-lg">{m.title}</h3>
-          {rows.map(t => <Work key={t._id} task={t} {...actions} update={body =>
-            save("/tasks", { project: p.id, revision: p.revision, task: t._id, ...body }, "PUT")}/>)}
-        </div>;
-      })}
-    </section>}
+      create={() => { setMessage(""); setDrawer("milestone"); }} post={compose}
+      comment={form => save("/milestones", form)}/>}
     {tab === "Expenditure" && <Ledger {...actions}/>}
     {tab === "Members" && <section className={panel + " space-y-4"}>
       <div className="flex justify-between items-center"><h2 className="font-semibold">{members.length} members</h2>
+        {manage && <button className={mainButton} onClick={() => { setTarget(""); setDrawer("member"); }}>Add member</button>}
         {manage && !data.decisions.some(d => d.state === "Pending") && <button className={plainButton} onClick={() => openEditor("Team")}>Manage team</button>}</div>
       {members.map(m => <div key={m.positionId || m.id} className="flex flex-wrap justify-between gap-2 border-t pt-3">
         <span>{m.name} {m.title} <span className="text-sm text-slate-500">{m.pfNumber}</span></span>
         <span className="font-medium">{(p.ownerPosition ? m.positionId === p.ownerPosition : m.id === p.owner) ? "Owner" : "Member"}
           {m.positionId && p.leadPosition === m.positionId && " · Team lead"}</span>
-        {manage && m.positionId && m.rank !== 7 && m.positionId !== p.leadPosition && <button className="text-orange-700 text-sm" disabled={busy}
+        {p.assignments?.filter(a => a.key === (m.positionId || m.id)).map(a =>
+          <div key={a.key} className="w-full text-sm"><b>{a.title}</b><p className="whitespace-pre-wrap break-words">{a.responsibilities}</p></div>)}
+        {manage && <button className="text-orange-700 text-sm" onClick={() => { setTarget(m.positionId || m.id); setDrawer("member"); }}>Edit project role</button>}
+        {manage && m.positionId && m.rank !== undefined && m.rank !== 7 && m.positionId !== p.leadPosition && <button className="text-orange-700 text-sm" disabled={busy}
           onClick={() => send({ action: "lead", position: m.positionId })}>Assign lead</button>}
-        {manage && m.positionId && (m.rank === 6 || m.rank === 7) && p.milestones.length > 0 && <details className="w-full">
-          <summary className="text-orange-700 cursor-pointer text-sm">Workstream access</summary>
-          <form className="space-y-2 pt-3" onSubmit={e => {
-            e.preventDefault();
-            void send({ action: "workstreams", position: m.positionId, milestones: new FormData(e.currentTarget).getAll("milestone") });
-          }}>
-            <p className="text-sm">Leave all unchecked for project-wide work access.</p>
-            {p.milestones.map(milestone => <label className="block" key={milestone.id}>
-              <input type="checkbox" name="milestone" value={milestone.id}
-                defaultChecked={p.workstreams?.some(w => w.position === m.positionId && w.milestone === milestone.id)}/> {milestone.title}
-            </label>)}
-            <button className={plainButton} disabled={busy}>Save workstreams</button>
-          </form>
-        </details>}
       </div>)}
     </section>}
     {tab === "Documents" && <section className={panel + " space-y-4"}>
@@ -190,7 +173,9 @@ function Details() {
     {drawer === "project" && <ProjectForm project={p} people={people} admin={manage} initialTab={editorTab} initialMilestone={target} close={() => setDrawer("")} saved={refresh}/>}
     {drawer === "update" && <UpdateComposer data={data} milestone={target} close={() => { setDrawer(""); setMessage(""); }}
       publish={form => save("/updates", form)} errorMessage={message}/> }
-    {drawer === "task" && <TaskForm project={p.id} initialMilestone={target} milestones={p.milestones.length ? p.milestones.filter(m => !m.inReview && !m.dependsOn?.some(id => !p.milestones.find(a => a.id === id)?.done)) : undefined} people={members} close={() => setDrawer("")} saved={refresh}/>}
+    {drawer === "milestone" && <MilestoneComposer data={data} publish={form => save("/milestones", form)}
+      close={() => setDrawer("")} errorMessage={message}/>}
+    {drawer === "member" && <MemberEditor data={data} selected={target} save={send} close={() => setDrawer("")} errorMessage={message}/>}
   </main>;
 }
 
@@ -208,36 +193,4 @@ function BlockerForm({ busy, send, task }: Actions & { task?: string }) {
       <button className={mainButton} disabled={busy}>Report blocker</button>
     </form>
   </details>;
-}
-
-function Work({ task: t, update, ...props }: Actions & { task: ProjectTask; update: (body: object) => Promise<boolean> }) {
-  const { data, busy } = props;
-  const { rights } = data;
-  return <article className="border-t pt-4 space-y-2">
-    <div className="flex flex-wrap justify-between gap-2">
-      <div className="min-w-0 flex-1"><h3 className="font-semibold">{t.title}</h3><p className="whitespace-pre-wrap break-words text-sm">{t.description}</p>
-        <p className="text-sm text-slate-500 mt-2">{t.assignedTo.name} · {t.priority} · Due {dates(t.dueDate || "")}</p>
-      </div>
-      {t.canUpdate && !data.project.milestones.find(m => m.id === t.milestoneId)?.done && (rights.manage || ["pending", "in_progress"].includes(t.status)) ?
-        <select aria-label={"Status of " + t.title} className={field + " !w-auto self-start"} disabled={busy} value={t.status}
-          onChange={e => update({ status: e.target.value })}>
-          {["pending", "in_progress", "completed", "cancelled"].filter(s => rights.manage || s === t.status || ["in_progress", "completed"].includes(s))
-            .map(s => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
-        </select> : <span className="capitalize">{t.status.replace("_", " ")}</span>}
-    </div>
-    {t.logs?.map((entry, i) => <p className="text-sm break-words" key={i}>{entry.actor} · {dates(entry.at)} · {entry.message}</p>)}
-    {t.peerReview && <p className="text-sm">Peer review · {t.peerReview}</p>}
-    {t.technicalApproval && <p className="text-sm">Technical approval · {t.technicalApproval}</p>}
-    {t.confirmed && <p className="text-sm">Management review · {t.confirmed}</p>}
-    {t.canUpdate && <div className="flex flex-wrap gap-4">
-      <NoteForm title="Log progress" button="Save progress" busy={busy} submit={message => update({ action: "log", message })}>Progress</NoteForm>
-      <BlockerForm {...props} task={t._id}/>
-    </div>}
-    {rights.execute && t.status === "completed" && !t.confirmed && t.assignedTo.userId !== data.userId && <>
-      {rights.tier === 4 && !t.technicalApproval && <NoteForm title="Peer review" busy={busy} button="Submit review"
-        submit={message => update({ action: "peer", message })}>Review notes</NoteForm>}
-      {rights.technical && !t.technicalApproval && <button className={plainButton} disabled={busy} onClick={() => update({ action: "technical" })}>Approve technical work</button>}
-      {rights.manage && t.technicalApproval && <button className={plainButton} disabled={busy} onClick={() => update({ action: "confirm" })}>Confirm deliverable</button>}
-    </>}
-  </article>;
 }

@@ -12,7 +12,8 @@ const id = z.string().uuid();
 const account = z.string().regex(/^[a-f0-9]{24}$/);
 const reason = z.string().trim().min(3).max(500);
 const text = z.string().trim().min(3).max(1500);
-export const projectRoles = ["Director", "Shareholder", "Partner", "Stakeholder"] as const;
+export const guestRoles = ["Partner", "Stakeholder", "Advisor", "Consultancy", "Guest"] as const;
+export const projectRoles = ["Director", "Shareholder", ...guestRoles] as const;
 const details = z.object({
   projectRole: z.enum(projectRoles).optional(),
   title: z.string().trim().min(1).max(100),
@@ -70,7 +71,7 @@ export type Access = {
   selected: string;
   mode: "system" | "position" | "special" | "choose" | "waiting";
   current?: Position;
-  projectRole?: Position["projectRole"];
+  projectRole?: Position["projectRole"] | "Project member";
   branch: Position[];
   legacyHolders: string[];
   approvals: boolean;

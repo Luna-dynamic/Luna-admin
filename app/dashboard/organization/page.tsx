@@ -389,7 +389,7 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
       {rank === 8 && <label className={label}>Project access
         <select className={field} name="projectRole" defaultValue={p?.projectRole || ""}>
           <option value="">Sign-in only</option>
-          {projectRoles.filter(role => p || ["Partner", "Stakeholder"].includes(role)).map(role => <option key={role}>{role}</option>)}
+          {projectRoles.filter(role => p || !["Director", "Shareholder"].includes(role)).map(role => <option key={role}>{role}</option>)}
         </select>
         <span className="block font-normal text-slate-600">Create the position first to request Director or Shareholder access. Four founders must approve.</span>
       </label>}

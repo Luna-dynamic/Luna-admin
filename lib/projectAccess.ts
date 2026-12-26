@@ -14,8 +14,8 @@ export type StoredProject = Omit<Project, "id" | "managed"> & {
 
 export function projectRole(user: IUser) {
   const p = user.organization?.current;
-  const role = p?.projectRole || (p ? ranks[p.rank] : user.role);
-  const rank = p?.rank ?? (fullAdmin(user) ? 1 : external(user.role) ? 8 : 7);
+  const role = p?.projectRole || user.organization?.projectRole || (p ? ranks[p.rank] : user.role);
+  const rank = p?.rank ?? (role === "Guest" ? 8 : role === "Project member" ? 7 : fullAdmin(user) ? 1 : external(user.role) ? 8 : 7);
   const tier = role === "Director" || role === "Shareholder" || rank === 0 ? 1 :
     rank <= 3 ? 2 : rank <= 5 ? 3 : rank <= 7 ? 4 : 5;
   const board = tier === 1 && role !== "Shareholder";
@@ -33,7 +33,10 @@ export function projectFilter(user: IUser) {
     return fullAdmin(user) ? {} : { members: String(user._id) };
   }
   const current = access.current;
-  if (!current || !["position", "special"].includes(access.mode)) return { _id: { $in: [] } };
+  if (!["position", "special"].includes(access.mode)) return { _id: { $in: [] } };
+  if (access.projectRole === "Project member") return { members: String(user._id), memberPositions: String(user._id) };
+  if (access.projectRole === "Guest") return { shares: { $elemMatch: { position: access.selected, holder: String(user._id), role: "Guest" } } };
+  if (!current || current.rank === 8 && !current.projectRole) return { _id: { $in: [] } };
   if (role.readOnly) return { $or: [
     { shareholderPolicy: { $in: [null, "full"] } },
     { shareholderPolicy: "selected", shares: { $elemMatch: { position: current.id, holder: String(user._id), role: "Shareholder" } } },
@@ -42,14 +45,26 @@ export function projectFilter(user: IUser) {
   if (role.external) return { shares: { $elemMatch: {
     position: current.id, holder: String(user._id), role: current.projectRole,
   } } };
+  const member = { members: String(user._id) };
   const legacy = { ownerPosition: { $exists: false }, members: { $in: access.legacyHolders } };
-  if (role.tier === 4) return { $or: [{ memberPositions: current.id },
+  if (role.tier === 4) return { $or: [member, { memberPositions: current.id },
     { ownerPosition: { $exists: false }, members: { $in: access.legacyHolders.filter(h => h === current.holder) } }] };
   const positions = access.branch.map(p => p.id);
   return { $or: [
     { memberPositions: { $in: role.rank === 3 ? positions : [current.id] } }, { ownerPosition: { $in: positions } },
-    { department: current.department }, legacy,
+    { department: current.department }, member, legacy,
   ] };
+}
+
+export function projectMember(user: IUser, p: StoredProject) {
+  const role = projectRole(user);
+  return !role.external && !role.readOnly && role.role !== "Director" && user.organization?.mode !== "system" &&
+    (p.members.includes(String(user._id)) || p.owner === String(user._id));
+}
+
+export function projectShare(user: IUser, p: StoredProject) {
+  const role = projectRole(user);
+  return p.shares?.find(s => s.position === user.organization?.selected && s.holder === String(user._id) && s.role === role.role);
 }
 
 export function canManageProjects(user: IUser) {
@@ -93,8 +108,9 @@ export function rightsFor(user: IUser, project?: StoredProject): ProjectRights {
   const pending = project?.decisions?.filter(d => d.state === "Pending") || [];
   const execute = open && (manage || tier === 4) && (phase === 3 || phase === 4) &&
     !pending.some(d => d.kind === "gate" || d.kind === "plan");
-  return { tier: limited ? 5 : tier, role, board, executive, finance: finance && !limited, technical, readOnly, manage, execute,
-    rawFinance: tier <= 2 && !readOnly && user.organization?.mode !== "special",
+  const scoped = !project || manage || board || readOnly || (tier === 2 && rank === 3 && !!user.organization?.branch.some(p => project.memberPositions?.includes(p.id)));
+  return { tier: limited ? 5 : tier, role, board, executive, finance: finance && !limited && scoped, technical, readOnly, manage, execute,
+    rawFinance: scoped && tier <= 2 && !readOnly && user.organization?.mode !== "special",
     edit: manage && open && !project?.baseline && !pending.length,
     share: board || user.organization?.current?.rank === 1,
     canGate: manage && open && !pending.length,
@@ -108,7 +124,7 @@ export function canDecideProject(user: IUser, project: StoredProject, decision: 
   if (decision.kind === "capital" || decision.kind === "contract") return rights.board;
   if (!rights.manage) return false;
   if (decision.kind === "plan") return rights.executive;
-  if (decision.kind === "milestone") return rights.execute && rights.manage;
+  if (decision.kind === "milestone") return rights.manage && openProject(project);
   if (decision.kind === "change") return rights.executive || (!decision.days && !decision.cost);
   return rights.executive || (decision.phase === 1 || (decision.phase === 3 && !!project.baseline));
 }

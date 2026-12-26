@@ -1,5 +1,6 @@
 import { connectDB } from "@/lib/db";
 import { accessFor, type Audit, type Organization } from "@/lib/organization";
+import Project from "@/models/Project";
 import type { IUser } from "@/models/User";
 
 export async function organizationStore() {
@@ -15,14 +16,28 @@ export async function organizationStore() {
 export async function loadAccess(user: IUser) {
   const { company } = await organizationStore();
   const state = await company.findOne({ _id: "company" }, { projection: { pending: 0 } });
-  if (state) user.organization = accessFor(state.positions, String(user._id), user.role, user.activePosition || "");
+  if (state) {
+    const holder = String(user._id);
+    const access: import("./organization").Access = accessFor(state.positions, holder, user.role, user.activePosition || "");
+    if (access.mode === "waiting" || (access.mode === "special" && !access.current?.projectRole)) {
+      const key = access.current?.id || holder;
+      const member = !access.current && await Project.exists({ members: holder, memberPositions: holder });
+      const guest = !member && await Project.exists({ shares: { $elemMatch: { position: key, holder, role: "Guest" } } });
+      if (member || guest) {
+        access.mode = "special";
+        access.selected = key;
+        access.projectRole = member ? "Project member" : "Guest";
+      }
+    }
+    user.organization = access;
+  }
   return user;
 }
 
 export function sessionAccess(user: IUser) {
   const access = user.organization;
   if (!access) return {};
-  return { access: { mode: access.mode, projectRole: access.current?.projectRole, choices: access.choices, selected: access.selected, approvals: access.approvals } };
+  return { access: { mode: access.mode, projectRole: access.current?.projectRole || access.projectRole, choices: access.choices, selected: access.selected, approvals: access.approvals } };
 }
 
 export async function positionHolder(id: string) {

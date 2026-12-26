@@ -202,10 +202,10 @@ function WorkspaceContent() {
           {work.full && <Link href="/dashboard" className="ml-4 text-orange-700">Dashboard</Link>}
         </div>}
         {work.projects.length > 0 && (area === "tasks" || area === "overview") && <section className={panel}>
-          <h2 className="font-semibold mb-3">Project tasks</h2>
-          <div className="flex flex-wrap gap-3">{work.projects.map(p => <Link key={p._id} href={"/dashboard/projects/" + p._id + "?tab=Tasks"} className={button}>{p.name}</Link>)}</div>
+          <h2 className="font-semibold mb-3">Project milestones</h2>
+          <div className="flex flex-wrap gap-3">{work.projects.map(p => <Link key={p._id} href={"/dashboard/projects/" + p._id + "?tab=Milestones"} className={button}>{p.name}</Link>)}</div>
         </section>}
-        {team?.project && <p className={panel}>{project ? <Link href={"/dashboard/projects/" + project._id + "?tab=Tasks"} className={button}>Open {project.name} tasks</Link> : "This project is unavailable."}</p>}
+        {team?.project && <p className={panel}>{project ? <Link href={"/dashboard/projects/" + project._id + "?tab=Milestones"} className={button}>Open {project.name} milestones</Link> : "This project is unavailable."}</p>}
         <fieldset disabled={busy} className="space-y-5">
           {!team?.project && (taskArea || area === "overview" && (team || tasks.length)) && <section className={panel}>
             <div className="flex items-center justify-between">

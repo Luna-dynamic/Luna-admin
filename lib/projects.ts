@@ -1,16 +1,20 @@
 export const statuses = ["Draft", "Planning", "Active", "On Hold", "Completed", "Archived"] as const;
 export type Status = typeof statuses[number];
-export type Member = { rank?: number; id: string; positionId?: string; title?: string; name: string; pfNumber?: string };
+export type Member = { projectRole?: string; responsibilities?: string; rank?: number; id: string; positionId?: string; title?: string; name: string; pfNumber?: string };
 export type Milestone = {
   id: string; title: string; due: string; done: boolean; inReview?: boolean; blocked?: boolean; start?: string; lead?: string;
-  acceptance?: string; dependsOn?: string[]; checklist?: string[]; checked?: number[];
+  responsible?: string[]; files?: Attachment[]; createdBy?: string; createdAt?: string; acceptance?: string; dependsOn?: string[]; checklist?: string[]; checked?: number[];
   finishedAt?: string; signedBy?: string; evidence?: string;
 };
+export type Attachment = { id: string; name: string; size: number };
+export type MilestoneComment = { id: string; milestone: string; author: string; at: string; message: string; files: Attachment[] };
+export type ProjectAssignment = { key: string; title: string; responsibilities: string };
+export type UpdateLink = { label: string; url: string };
 export type UpdatePost = {
   id: string; project: string; title: string; message: string; at: string; author: string; role: string;
-  audience: "management" | "team"; milestone?: string; nextSteps?: string;
-  kind: "Progress" | "Decision" | "Risk" | "Handover"; links: string[];
-  files: { id: string; name: string; size: number }[];
+  audience?: "management" | "team"; audiences?: string[]; recipients?: string[]; milestone?: string; nextSteps?: string;
+  kind: "Progress" | "Decision" | "Risk" | "Handover"; links: (string | UpdateLink)[];
+  files: Attachment[];
 };
 export type ProjectPlan = Pick<Project, "name" | "description" | "category" | "start" | "end" | "budget" | "milestones">;
 export type ShareholderPolicy = "full" | "selected" | "hidden";
@@ -20,7 +24,7 @@ export type Project = {
   update?: string; cancelled?: boolean; pending?: number;
   avatar?: string;
   budget?: number; budgetCurrency?: string; openTasks?: number; overdueTasks?: number;
-  ownerPosition?: string; memberPositions?: string[];
+  ownerPosition?: string; memberPositions?: string[]; assignments?: ProjectAssignment[];
   ownerName?: string;
   id: string; name: string; description: string; category: string; owner: string; members: string[];
   start: string; end: string; objectives: string; milestones: Milestone[]; status: Status;
@@ -74,7 +78,7 @@ export type ProjectDetail = {
   project: Project; people: Member[]; tasks: ProjectTask[]; documents: ProjectDoc[];
   selected?: string; userId: string; admin: boolean; rights: ProjectRights;
   decisions: Decision[]; blockers: Blocker[]; ledger: LedgerRow[]; shares: Share[];
-  posts: UpdatePost[]; shareholderPolicy?: ShareholderPolicy; externalPeople: Member[]; audit: ProjectAudit[]; shared?: Pick<Share, "terms" | "value" | "currency">;
+  posts: UpdatePost[]; comments: MilestoneComment[]; member: boolean; shareholderPolicy?: ShareholderPolicy; externalPeople: Member[]; audit: ProjectAudit[]; shared?: Pick<Share, "terms" | "value" | "currency">;
 };
 export type Portfolio = { projects: Project[]; people: Member[]; admin: boolean; rights: ProjectRights;
   inbox: { project: string; name: string; title: string; tab: string }[] };

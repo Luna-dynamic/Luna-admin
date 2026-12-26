@@ -63,7 +63,7 @@ async function create(request: Request) {
     if (recipientId !== String(user._id) || target?.id !== user.organization?.selected) {
       await Notification.create([{ type: "task_assigned", title: "New task", message: user.name + " assigned you a task.",
         actor: ref(user), recipient: ref(recipient), metadata: { position: target?.id },
-        task: { title, taskId: task._id }, actionUrl: "/dashboard/projects/" + project + "?tab=Tasks" }], { session });
+        task: { title, taskId: task._id }, actionUrl: "/dashboard/projects/" + project + "?tab=Milestones" }], { session });
     }
     return { description: "Assigned " + title + " to " + recipient.name, result: { taskId: String(task._id) } };
   }

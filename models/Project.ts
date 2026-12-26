@@ -3,6 +3,8 @@ import { statuses } from "@/lib/projects";
 
 const milestone = new Schema({
   id: String, title: String, due: String, done: Boolean, start: String, lead: String, acceptance: String,
+  responsible: { type: [String], default: undefined }, files: { type: [Schema.Types.Mixed], default: undefined },
+  createdBy: String, createdAt: String,
   dependsOn: { type: [String], default: undefined }, checklist: { type: [String], default: undefined },
   checked: { type: [Number], default: undefined }, finishedAt: String, signedBy: String, evidence: String,
 }, { _id: false });
@@ -11,6 +13,7 @@ const event = new Schema({
 }, { _id: false });
 const schema = new Schema({
   workstreams: { type: [{ position: String, milestone: String, _id: false }], default: undefined },
+  assignments: { type: [Schema.Types.Mixed], default: undefined },
   phase: { type: Number, min: 1, max: 5 }, department: String, leadPosition: String,
   definition: Schema.Types.Mixed, baseline: Schema.Types.Mixed, update: String, cancelled: Boolean,
   decisions: { type: [Schema.Types.Mixed], default: undefined },
@@ -31,4 +34,5 @@ const schema = new Schema({
 schema.index({ memberPositions: 1 });
 schema.index({ department: 1 });
 schema.index({ "shares.position": 1 });
+schema.index({ "shares.holder": 1 });
 export default mongoose.models.Project || mongoose.model("Project", schema);

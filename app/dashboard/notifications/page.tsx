@@ -20,7 +20,7 @@ import Link from 'next/link';
 // Types
 interface Notification {
   _id: string;
-  type: 'role_changed' | 'task_assigned' | 'task_completed' | 'task_status_changed' | 'task_comment' | 'task_overdue' | 'task_due_soon';
+  type: 'project_milestone' | 'role_changed' | 'task_assigned' | 'task_completed' | 'task_status_changed' | 'task_comment' | 'task_overdue' | 'task_due_soon';
   title: string;
   message: string;
   recipient: {
@@ -221,6 +221,7 @@ const FilterBar = ({
             className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
           >
             <option value="">All Types</option>
+            <option value="project_milestone">Project milestones</option>
             <option value="task_assigned">Task Assigned</option>
             <option value="task_comment">Comments</option>
             <option value="task_status_changed">Status Changes</option>

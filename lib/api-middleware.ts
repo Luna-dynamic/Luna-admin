@@ -24,8 +24,10 @@ export function withAuth(handler: Function, options?: { roles?: string[]; setup?
       const path = request.nextUrl.pathname;
       const systemRoute = /^\/api\/(users|logs|user|sessions|system)(\/|$)/.test(path) ||
         (path === "/api/organization" && request.method === "GET");
-      const projectOnly = mode === "special" && authResult.user?.organization?.current?.projectRole &&
-        /^\/api\/projects(\/|$)/.test(path);
+      const access = authResult.user?.organization;
+      const projectOnly = mode === "special" && (access?.current?.projectRole || access?.projectRole) &&
+        (/^\/api\/projects(\/|$)/.test(path) ||
+          (access.projectRole === "Project member" && /^\/api\/notifications(\/|$)/.test(path)));
       if (mode && mode !== "position" && !projectOnly && !(mode === "system" && systemRoute) &&
           !(mode === "choose" && path === "/api/user/photo")) {
         return returnError({ message: "Select an authorized position.", status: 403 });

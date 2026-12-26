@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withAuth } from "@/lib/api-middleware";
 import { connectDB } from "@/lib/db";
 import { allowedFile } from "@/lib/privateFiles";
-import { getProject, rightsFor } from "@/lib/projectAccess";
+import { getProject, projectShare, rightsFor } from "@/lib/projectAccess";
 import { changeProject, requireProject } from "@/lib/projectMutation";
 import { openProject } from "@/lib/projects";
 import type { IUser } from "@/models/User";
@@ -19,9 +19,7 @@ async function documents(request: Request) {
   if (request.method === "GET") {
     const id = request.nextUrl.searchParams.get("id");
     if (!id) return fail("Document unavailable.", 404);
-    if (rightsFor(request.user, pathway).tier === 5 && !pathway.shares?.some(s =>
-      s.position === request.user.organization?.selected && s.holder === String(request.user._id) &&
-      s.role === request.user.organization?.current?.projectRole && s.documents.includes(id))) {
+    if (rightsFor(request.user, pathway).tier === 5 && !projectShare(request.user, pathway)?.documents.includes(id)) {
       return fail("Document unavailable.", 404);
     }
     const file = await files.findOne({ project, id, ...(rightsFor(request.user, pathway).tier === 4 ? { technical: true } : {}) });

@@ -41,7 +41,7 @@ async function reconcileWork(user: IUser, state: Organization, event: Audit, per
   if (event.before.holder === event.after.holder) return;
   const byPosition = new Map(state.positions.map(p => [p.id, p.holder]));
   for (const project of await Project.find(projects).session(session)) {
-    const members = project.memberPositions.map((id: string) => byPosition.get(id));
+    const members = project.memberPositions.map((id: string) => byPosition.get(id) ?? (/^[0-9a-f]{24}$/i.test(id) ? id : undefined));
     if (members.some((id: string | undefined) => !id)) throw new PolicyError("Review project membership before this handover.");
     await recordProjectAction(session, user, String(project._id), project.revision + 1, "Position handover to " + person.name);
     await Project.updateOne({ _id: project._id }, {

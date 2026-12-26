@@ -9,7 +9,7 @@ import Link from 'next/link';
 // Types
 interface Notification {
   _id: string;
-  type: 'task_assigned' | 'task_completed' | 'task_status_changed' | 'task_comment' | 'task_overdue' | 'task_due_soon';
+  type: 'project_milestone' | 'task_assigned' | 'task_completed' | 'task_status_changed' | 'task_comment' | 'task_overdue' | 'task_due_soon';
   title: string;
   message: string;
   recipient: {

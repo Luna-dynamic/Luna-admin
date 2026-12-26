@@ -4,6 +4,7 @@ import { withAuth } from "@/lib/api-middleware";
 import { connectDB } from "@/lib/db";
 import { openProject, projectProgress, statuses } from "@/lib/projects";
 import { canManageProjects, projectPeople, event, getProject, rightsFor, type StoredProject } from "@/lib/projectAccess";
+import { candidates } from "@/lib/projectDirectory";
 import { milestoneInput, validatePlan } from "@/lib/projectMilestones";
 import { portfolio, projectDetail } from "@/lib/projectViews";
 import { changeProject, requireProject, projectFailure, recordProjectAction } from "@/lib/projectMutation";
@@ -19,7 +20,7 @@ const schema = z.object({
   avatar: z.union([z.literal(""), z.string().max(100000).regex(/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/=]+$/)]).optional(),
   name: z.string().trim().min(1).max(150), description: z.string().trim().max(4000),
   category: z.string().trim().max(100), owner: id, members: z.array(id).max(1000),
-  ownerPosition: z.string().uuid().optional(), memberPositions: z.array(z.string().uuid()).max(1000).optional(),
+  ownerPosition: z.string().uuid().optional(), memberPositions: z.array(z.union([z.string().uuid(), id])).max(1000).optional(),
   budget: z.number().min(0).max(1e12).optional(), budgetCurrency: z.string().regex(/^[A-Z]{3}$/).optional(),
   start: date, end: date, objectives: z.string().trim().max(5000),
   milestones: z.array(milestoneInput).max(250),
@@ -71,13 +72,16 @@ async function save(request: Request) {
     let removedPositions: string[] = [];
     if (user.organization) {
       const positions = (await projectPeople(user, session)).filter(p => p.rank < 8);
+      const retained = (await candidates(session, existing?.memberPositions || [])).staff;
       const select = (holder: string) => positions.find(p => p.holder === holder && existing?.memberPositions?.includes(p.id)) ??
         positions.find(p => p.holder === holder && p.id === user.organization!.selected) ??
         (positions.filter(p => p.holder === holder).length === 1 ? positions.find(p => p.holder === holder) : undefined);
       const owner = ownerPosition ? positions.find(p => p.id === ownerPosition && p.holder === fields.owner) : select(fields.owner);
-      const chosen = memberPositions ? [...new Set([owner?.id, ...memberPositions])].map(id => positions.find(p => p.id === id))
+      requireProject(owner, "Choose a permitted project owner.");
+      const chosen = memberPositions ? [...new Set([owner.id, ...memberPositions])].map(id => positions.find(p => p.id === id) ||
+        (existing?.memberPositions?.includes(id) ? retained.filter(p => p.positionId === id).map(p => ({ id, holder: p.id }))[0] : undefined))
         : fields.members.map(select);
-      requireProject(owner && !chosen.some(p => !p) && fields.members.every(id => chosen.some(p => p?.holder === id)) &&
+      requireProject(!chosen.some(p => !p) && fields.members.every(id => chosen.some(p => p?.holder === id)) &&
         chosen.every(p => fields.members.includes(p!.holder)), "Choose a permitted position for each member.");
       const positionIds = chosen.map(p => p!.id);
       removedPositions = existing?.memberPositions?.filter(id => !positionIds.includes(id)) || [];
@@ -100,7 +104,7 @@ async function save(request: Request) {
       requireProject(!active, "Reassign open work before removing members or milestones.", 409);
     }
     fields.progress = projectProgress(fields);
-    return { ...fields, ...membership };
+    return { ...fields, ...membership, assignments: existing?.assignments?.filter(a => !removedPositions.includes(a.key)) };
   }
   if (id) return changeProject(user, id, revision, async (existing, session) => {
     const update = await prepare(session, existing);

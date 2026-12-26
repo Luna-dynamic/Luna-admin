@@ -43,8 +43,8 @@ const getNotifications = async (request: NextRequest) => {
       filters.isArchived = false;
     }
 
-    if (type && ['task_assigned', 'task_completed', 'task_status_changed', 'task_comment', 'task_overdue', 'task_due_soon', 'role_changed'].includes(type)) {
-      filters.type = type;
+    if (type && ['project_milestone', 'task_assigned', 'task_completed', 'task_status_changed', 'task_comment', 'task_overdue', 'task_due_soon', 'role_changed'].includes(type)) {
+      if (user.organization?.projectRole !== "Project member") filters.type = type;
     }
 
     // Calculate skip for pagination

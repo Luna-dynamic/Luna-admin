@@ -4,14 +4,17 @@ import type { ClientSession } from "mongoose";
 import type { IUser } from "@/models/User";
 import Task from "@/models/Task";
 import { requireProject, type Mutation } from "./projectMutation";
-import { rightsFor, visibleWorkstreams, type StoredProject } from "./projectAccess";
+import { rightsFor, projectMember, type StoredProject } from "./projectAccess";
 import type { Decision, Milestone, ProjectPlan } from "./projects";
 
 const id = z.string().uuid();
 const date = z.union([z.string().date(), z.literal("")]);
 export const milestoneInput = z.object({
   id, title: z.string().trim().min(1).max(200), due: date, done: z.boolean(),
-  start: date.optional(), lead: z.union([id, z.literal("")]).optional(),
+  start: date.optional(), lead: z.union([id, z.string().regex(/^[0-9a-f]{24}$/i), z.literal("")]).optional(),
+  responsible: z.array(z.union([id, z.string().regex(/^[0-9a-f]{24}$/i)])).max(100).optional(),
+  files: z.array(z.object({ id, name: z.string(), size: z.number() })).max(5).optional(),
+  createdBy: z.string().optional(), createdAt: z.string().optional(),
   acceptance: z.string().trim().max(1500).optional(), dependsOn: z.array(id).max(50).optional(),
   checklist: z.array(z.string().trim().min(1).max(300)).max(30).optional(),
   checked: z.array(z.number().int().min(0).max(29)).max(30).optional(),
@@ -23,7 +26,7 @@ export const planInput = z.object({
   budget: z.number().min(0).max(1e12).optional(), milestones: z.array(milestoneInput).max(250),
 });
 
-export function validatePlan(plan: ProjectPlan, positions: string[], existing?: StoredProject) {
+export function validatePlan(plan: ProjectPlan, positions: string[], existing?: StoredProject, allowNewFiles = false) {
   const milestones = new Map(plan.milestones.map(m => [m.id, m]));
   requireProject(milestones.size === plan.milestones.length, "Each milestone needs a unique ID.", 400);
   const visited = new Set<string>();
@@ -52,6 +55,16 @@ export function validatePlan(plan: ProjectPlan, positions: string[], existing?: 
     requireProject(new Set(m.checklist).size === (m.checklist?.length || 0), "Remove duplicate checklist items.", 400);
     visit(m);
     const old = existing?.milestones.find(a => a.id === m.id);
+    requireProject(m.done || (m.responsible || []).every(key => positions.includes(key)), "Keep responsible people on the project.", 400);
+    if (old) {
+      m.files = old.files;
+      m.createdBy = old.createdBy;
+      m.createdAt = old.createdAt;
+    } else if (!allowNewFiles) {
+      m.files = undefined;
+      m.createdBy = undefined;
+      m.createdAt = undefined;
+    }
     requireProject(!!old?.done === m.done, "Use the Milestones tab to record completion.", 409);
     if (old?.done) {
       requireProject(JSON.stringify(milestoneInput.parse(old)) === JSON.stringify(m), "Completed milestones are locked.", 409);
@@ -84,9 +97,9 @@ export async function milestoneAction(user: IUser, p: StoredProject, session: Cl
   const rights = rightsFor(user, p);
   const m = p.milestones.find(m => m.id === input.id);
   const selected = user.organization?.selected;
-  const streams = visibleWorkstreams(user, p);
-  requireProject(m && rights.execute && (rights.manage || (m.lead === selected && (!streams || streams.includes(m.id)))),
-    "Only the milestone lead or project management can update this milestone.");
+  const assigned = !!selected && (m?.lead === selected || m?.responsible?.includes(selected));
+  requireProject(m && (rights.manage || projectMember(user, p) && assigned),
+    "Only the lead, assigned people or project management can update this milestone.");
   requireProject(!p.decisions?.some(d => d.state === "Pending" &&
     (d.kind === "gate" || d.kind === "plan" || d.kind === "milestone" && d.target === m.id)),
     "This milestone is awaiting a decision.", 409);

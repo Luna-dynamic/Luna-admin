@@ -2,14 +2,16 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { businessDate, milestoneProgress, type Milestone } from "@/lib/projects";
+import { Conversation } from "./ProjectPeople";
+import { Attachments } from "./Attachments";
+import { businessDate, openProject, milestoneProgress, type Milestone } from "@/lib/projects";
 import { type Actions, NoteForm } from "./ProjectGovernance";
 import { field, panel, dates, mainButton, plainButton, Progress } from "./ProjectForms";
 import { PostCard } from "./ProjectUpdates";
 
-type Props = Actions & { selected?: string; edit: (id?: string) => void; task: (id: string) => void; post: (id: string) => void };
+type Props = Actions & { selected?: string; edit: (id?: string) => void; create: () => void; comment: (form: FormData) => Promise<boolean>; post: (id: string) => void };
 
-export function Milestones({ data, busy, send, edit, task, post, selected }: Props) {
+export function Milestones({ data, busy, send, edit, create, comment, post, selected }: Props) {
   const { project: p, rights, tasks, decisions } = data;
   const [focus, setFocus] = useState(selected || "");
   const [filter, setFilter] = useState("");
@@ -32,7 +34,10 @@ export function Milestones({ data, busy, send, edit, task, post, selected }: Pro
   return <section className={panel + " space-y-5"}>
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="font-semibold text-lg">{external ? "Shared milestones" : "Milestone plan"}</h2>
-      {canEdit && !gate && <button className={mainButton} onClick={() => edit()}>{list.length ? "Edit plan" : "Add milestones"}</button>}
+      <div className="flex flex-wrap gap-2">
+        {canEdit && !gate && <button className={plainButton} onClick={() => edit()}>Edit plan</button>}
+        {(data.member || rights.manage) && openProject(p) && !gate && <button className={mainButton} onClick={create}>New milestone</button>}
+      </div>
     </header>
     <Progress value={p.progress}/>
     <div className="flex flex-wrap gap-2">
@@ -55,7 +60,8 @@ export function Milestones({ data, busy, send, edit, task, post, selected }: Pro
       const ready = !linked.some(t => t.status !== "completed" || !t.confirmed) &&
         (m.checklist?.length || 0) === (m.checked?.length || 0);
       const lead = m.lead && data.people.find(person => person.positionId === m.lead);
-      const editable = rights.execute && (rights.manage || m.lead === data.selected) && !gate && !m.done &&
+      const responsible = data.people.filter(person => m.responsible?.includes(person.positionId || person.id));
+      const editable = openProject(p) && (rights.manage || data.member && (m.lead === data.selected || !!data.selected && m.responsible?.includes(data.selected))) && !gate && !m.done &&
         state !== "In review" && state !== "Blocked";
       const baseline = p.baseline?.milestones.find(n => n.id === m.id);
       const delta = baseline?.due && m.due ? (Date.parse(m.due) - Date.parse(baseline.due)) / 86400000 : 0;
@@ -77,7 +83,8 @@ export function Milestones({ data, busy, send, edit, task, post, selected }: Pro
           {today >= p.start && today <= p.end && <span className="absolute -top-1 h-4 border-l-2 border-slate-700" style={{ left: offset(today) + "%" }} title="Today"/>}
         </div>}
         {!external && <div className="flex flex-wrap gap-3 items-center text-xs text-slate-600">
-          <span>{progress}% of work</span><span>{linked.filter(t => t.status === "completed").length}/{linked.length} tasks</span>
+          <span>{progress}% of work</span><span>{data.comments.filter(c => c.milestone === m.id).length} comments</span>
+          {responsible.length > 0 && <span>Responsible · {responsible.map(a => a.name).join(", ")}</span>}
           {!!m.checklist?.length && <span>{m.checked?.length || 0}/{m.checklist.length} checks</span>}
           {!!delta && <span className="font-medium">{delta > 0 ? "+" : ""}{delta} days vs baseline</span>}
         </div>}
@@ -94,23 +101,24 @@ export function Milestones({ data, busy, send, edit, task, post, selected }: Pro
           {m.checklist?.map((text, index) => <label className="flex gap-2 items-start text-sm" key={index}>
             <input className="mt-1" type="checkbox" checked={m.checked?.includes(index) || false} disabled={!editable || busy}
               onChange={e => send({ action: "milestone", id: m.id, index, checked: e.target.checked })}/>{text}</label>)}
-          {linked.map(t => <Link key={t._id} href={"?tab=Tasks&milestone=" + m.id} className="flex justify-between gap-2 text-sm hover:text-orange-700">
-            <span>{t.title} · {t.assignedTo.name}</span><span>{t.confirmed ? "Confirmed" : t.status.replace("_", " ")}</span>
-          </Link>)}
+          {m.createdBy && <p className="text-sm text-slate-600">Created by {m.createdBy} · {dates(m.createdAt || "")}</p>}
+          {lead && <p className="text-sm">Lead · {lead.name} · {lead.title}</p>}
+          {responsible.map(a => <p key={a.positionId || a.id} className="text-sm">Responsible · {a.name} · {a.title}</p>)}
+          {m.files?.length ? <Attachments project={p.id} files={m.files} milestone/> : null}
           {m.finishedAt && <p>Signed by {m.signedBy} · {dates(m.finishedAt)}</p>}
           {m.evidence && <p className="text-sm whitespace-pre-wrap">{m.evidence}</p>}
           {posts.map(entry => <PostCard key={entry.id} post={entry} data={data}/>)}
           <div className="flex flex-wrap gap-2">
             {canEdit && !m.done && !gate && !m.inReview && <button className={plainButton} onClick={() => edit(m.id)}>Edit milestone</button>}
-            {editable && rights.manage && <button className={plainButton} onClick={() => task(m.id)}>Add task</button>}
-            {(rights.canRequest || rights.tier === 4 && rights.execute) && <button className={plainButton} onClick={() => post(m.id)}>Post an update</button>}
+            {(rights.canRequest || data.member && openProject(p)) && <button className={plainButton} onClick={() => post(m.id)}>Post an update</button>}
             {state === "In review" && rights.finance && <Link href="?tab=Governance" className={plainButton}>View review</Link>}
-            {rights.manage && rights.execute && m.done && !gate && <button className={plainButton} disabled={busy}
+            {rights.manage && openProject(p) && m.done && !gate && <button className={plainButton} disabled={busy}
               onClick={() => confirm("Reopen this milestone?") && send({ action: "milestone", id: m.id, done: false })}>Reopen</button>}
           </div>
           {editable && (ready ? <NoteForm title="Submit for review" button="Request sign-off" busy={busy}
             submit={evidence => send({ action: "milestone", id: m.id, done: true, evidence })}>Completion evidence</NoteForm> :
-            <p className="text-sm text-slate-600">Finish the checklist and confirm linked tasks before requesting sign-off.</p>)}
+            <p className="text-sm text-slate-600">Finish the checklist and confirm any existing work before requesting sign-off.</p>)}
+          {(data.member || rights.manage) && <Conversation data={data} milestone={m} publish={comment}/>}
         </div>}
       </article>;
     })}
