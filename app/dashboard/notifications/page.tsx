@@ -15,12 +15,14 @@ import {
   ArrowLeft
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { ProjectAvatar } from "@/components/projects/ProjectForms";
 import Link from 'next/link';
 
 // Types
 interface Notification {
   _id: string;
   type: 'project_milestone' | 'role_changed' | 'task_assigned' | 'task_completed' | 'task_status_changed' | 'task_comment' | 'task_overdue' | 'task_due_soon';
+  project?: { name: string; avatar?: string };
   title: string;
   message: string;
   recipient: {
@@ -112,12 +114,13 @@ const NotificationCard = ({
     >
       <div className="flex items-start gap-4">
         <div className="flex-shrink-0 mt-1">
-          <NotificationIcon type={notification.type} />
+          {notification.project ? <ProjectAvatar project={notification.project} compact/> : <NotificationIcon type={notification.type} />}
         </div>
         
         <div className="flex-1 min-w-0">
           <div className="flex items-start justify-between">
             <div className="flex-1">
+              {notification.project && <p className="text-sm font-medium text-slate-500 break-words">{notification.project.name}</p>}
               <div className="flex items-center gap-2 mb-2">
                 <h3 className="text-lg font-semibold text-gray-900">
                   {notification.title}

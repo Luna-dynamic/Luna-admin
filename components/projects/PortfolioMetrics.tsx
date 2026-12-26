@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { phases, type Health, type Portfolio, type Project } from "@/lib/projects";
-import { panel } from "./ProjectForms";
+import { panel, ProjectAvatar } from "./ProjectForms";
 
 export const money = (value: number, currency: string) => (currency ? currency + " " : "") +
   value.toLocaleString("en-GB", { maximumFractionDigits: 2 });
@@ -70,7 +70,7 @@ export function Rollup({ data }: { data: Portfolio }) {
       <h2 className="font-semibold">Governance & escalation inbox</h2>
       {!data.inbox.length && <p className="text-sm text-slate-600">No decisions or escalations awaiting your review.</p>}
       {data.inbox.map((item, index) => <Link key={index} className="flex flex-wrap gap-2 justify-between border-t pt-3 hover:text-orange-700"
-        href={"/dashboard/projects/" + item.project + "?tab=" + item.tab}><span>{item.name}</span><b>{item.title}</b></Link>)}
+        href={"/dashboard/projects/" + item.project + "?tab=" + item.tab}><span className="flex gap-3 items-center"><ProjectAvatar project={item} compact/>{item.name}</span><b>{item.title}</b></Link>)}
     </section>}
   </>;
 }

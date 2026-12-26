@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { X, Plus, Trash2 } from "lucide-react";
-import { type Member, type Project, type Milestone } from "@/lib/projects";
+import { X, Plus, Trash2, Layers3 } from "lucide-react";
+import { type Member, type Project, type Milestone, type ProjectDepartment } from "@/lib/projects";
 
 export const field = "w-full rounded-lg border border-slate-300 px-3 py-2.5 bg-white text-sm text-slate-900 focus:outline-2 focus:outline-orange-500";
 export const mainButton = "inline-flex items-center justify-center gap-2 bg-orange-600 text-white hover:bg-orange-700 font-medium rounded-lg px-4 py-2.5 disabled:opacity-50";
@@ -15,10 +15,14 @@ const colors = {
   Active: "bg-emerald-50 text-emerald-700", "On Hold": "bg-amber-50 text-amber-800",
   Completed: "bg-indigo-50 text-indigo-700", Archived: "bg-slate-200 text-slate-700",
 };
-export function ProjectAvatar({ project }: { project: Pick<Project, "name" | "avatar"> }) {
+export function ProjectAvatar({ project, compact = false }: { project: Pick<Project, "name" | "avatar">; compact?: boolean }) {
+  const initials = project.name.trim().split(/\s+/).slice(0, 2).map(word => word.charAt(0)).join("").toUpperCase();
+  const frame = "shrink-0 ring-1 ring-black/5 shadow-sm " + (compact ? "h-9 w-9 rounded-xl text-xs" : "h-16 w-16 rounded-2xl text-xl");
   return project.avatar
-    ? <img className="h-14 w-14 rounded-xl object-cover shrink-0" src={project.avatar} alt="" />
-    : <span className="h-14 w-14 shrink-0 flex items-center justify-center rounded-xl bg-orange-50 text-orange-700 font-bold text-xl">{project.name.trim().slice(0, 1).toUpperCase() || "P"}</span>;
+    ? <img className={frame + " object-cover bg-white"} src={project.avatar} alt="" />
+    : <span aria-hidden className={frame + " grid place-items-center bg-gradient-to-br from-orange-100 to-amber-50 text-orange-900 font-bold"}>
+      {initials || <Layers3 size={24}/>}
+    </span>;
 }
 
 async function thumbnail(file: File) {
@@ -100,7 +104,8 @@ export function ProjectForm({ people, close, saved, project, admin, initialTab, 
     budget: p.budget, milestones: p.milestones,
   });
   const planChanged = !!project && JSON.stringify(plan(project)) !== JSON.stringify(plan(value));
-  const teamChanged = !!project && (JSON.stringify(value.memberPositions) !== JSON.stringify(project.memberPositions) ||
+  const teamChanged = !!project && (value.leadPosition !== project.leadPosition ||
+    JSON.stringify(value.departments) !== JSON.stringify(project.departments) || JSON.stringify(value.memberPositions) !== JSON.stringify(project.memberPositions) ||
     JSON.stringify(value.members) !== JSON.stringify(project.members) || value.avatar !== project.avatar);
   const invalid = !value.name?.trim() ? "Enter a project name." : !value.owner ? "Select a project owner." :
     value.start && value.end && value.end < value.start ? "Check the project dates." :
@@ -114,6 +119,8 @@ export function ProjectForm({ people, close, saved, project, admin, initialTab, 
       owner: lead?.id || (ownerKey === owner ? value.owner : ""), ownerPosition: lead?.positionId || (ownerKey === owner ? value.ownerPosition : undefined),
       members: [...new Set([...selected.map(p => p.id), ...(value.members || []).filter(id => !people.some(p => p.id === id))])],
       memberPositions: people.some(p => p.positionId) ? chosen : undefined,
+      leadPosition: value.leadPosition && chosen.includes(value.leadPosition) && value.leadPosition !== ownerKey ? value.leadPosition : "",
+      departments: value.departments?.map(d => ({ ...d, members: d.members.filter(k => chosen.includes(k) && k !== ownerKey) })),
     });
   }
   async function submit() {
@@ -179,10 +186,18 @@ export function ProjectForm({ people, close, saved, project, admin, initialTab, 
           {owner && !people.some(p => key(p) === owner) && <option value={owner}>{project?.ownerName || "Current owner"}</option>}
           {people.map(p => <option key={key(p)} value={key(p)}>{label(p)}</option>)}
         </select></label>
+        <label className="block">Chief Specialist<select className={field} value={value.leadPosition || ""} onChange={e => {
+          const chief = e.target.value;
+          change({ leadPosition: chief, departments: value.departments?.map(d => ({ ...d, members: d.members.filter(k => k !== chief) })) });
+        }}>
+          <option value="">Select a team member</option>
+          {memberChoices.filter(p => key(p) !== owner).map(p => <option value={key(p)} key={key(p)}>{label(p)}</option>)}
+        </select></label>
+        <p className="text-xs text-slate-600">Add someone to the team below to make them available as Chief Specialist.</p>
         <fieldset className="space-y-2">
           <legend className="font-semibold">Assigned members ({members.length})</legend>
           <input className={field} type="search" placeholder="Find staff by name or PF number" value={search} onChange={e => setSearch(e.target.value)}/>
-          <div className="max-h-72 overflow-y-auto divide-y">
+          <div className="max-h-48 overflow-y-auto divide-y">
             {people.filter(p => label(p).toLowerCase().includes(search.toLowerCase())).map(p =>
               <label key={key(p)} className="flex items-center gap-2 py-2">
                 <input type="checkbox" disabled={owner === key(p)} checked={owner === key(p) || members.includes(key(p))}
@@ -191,6 +206,8 @@ export function ProjectForm({ people, close, saved, project, admin, initialTab, 
               </label>)}
           </div>
         </fieldset>
+        <Departments departments={value.departments || []} people={memberChoices.filter(p => key(p) !== owner && key(p) !== value.leadPosition)}
+          change={departments => change({ departments })}/>
       </>}
       {tab === "Milestones" && <>
         <div className="flex justify-between items-center">
@@ -233,7 +250,9 @@ export function ProjectForm({ people, close, saved, project, admin, initialTab, 
         </div>)}
       </>}
       {tab === "Review" && <div className="space-y-3">
-        <h3 className="text-lg font-semibold">{value.name || "Untitled project"}</h3>
+        <div className="flex items-center gap-3"><ProjectAvatar project={{ name: value.name || "", avatar: value.avatar }}/>
+          <h3 className="text-lg font-semibold">{value.name || "Untitled project"}</h3>
+        </div>
         <p>{value.category} · {dates(value.start || "")} to {dates(value.end || "")}</p>
         <p>{value.budgetCurrency} {value.budget?.toLocaleString() || "—"}</p>
         <p>{memberChoices.find(p => key(p) === owner)?.name || project?.ownerName} · {members.length} members</p>
@@ -248,6 +267,40 @@ export function ProjectForm({ people, close, saved, project, admin, initialTab, 
       </div>
     </form>
   </Drawer>;
+}
+
+function Departments({ departments, people, change }: {
+  departments: ProjectDepartment[]; people: Member[]; change: (departments: ProjectDepartment[]) => void;
+}) {
+  const move = (key: string, department: string) => change(departments.map(d => ({
+    ...d, members: [...d.members.filter(k => k !== key), ...(d.id === department ? [key] : [])],
+  })));
+  return <fieldset className="space-y-3 border-t pt-4">
+    <div className="flex flex-wrap gap-2 justify-between items-center">
+      <legend className="font-semibold">Departments</legend>
+      <button type="button" className={plainButton} disabled={departments.length >= 100}
+        onClick={() => change([...departments, { id: crypto.randomUUID(), name: "", members: [] }])}>
+        <Plus size={16}/>Add department
+      </button>
+    </div>
+    {departments.map((d, index) => <div key={d.id} className="flex gap-2 items-center">
+      <input aria-label={"Department name " + (index + 1)} className={field} value={d.name} required maxLength={100}
+        placeholder="Department name" onChange={e => change(departments.map(a => a.id === d.id ? { ...a, name: e.target.value } : a))}/>
+      <button type="button" className="p-2 text-slate-500 hover:text-red-700" aria-label={"Remove " + (d.name || "department")}
+        onClick={() => change(departments.filter(a => a.id !== d.id))}><Trash2 size={16}/></button>
+    </div>)}
+    {departments.length > 0 && people.map(person => {
+      const key = person.positionId || person.id;
+      return <label key={key} className="grid sm:grid-cols-2 gap-2 items-center text-sm">
+        <span>{person.name} <span className="text-xs text-slate-500">{person.title}</span></span>
+        <select className={field} aria-label={"Department for " + person.name}
+          value={departments.find(d => d.members.includes(key))?.id || ""} onChange={e => move(key, e.target.value)}>
+          <option value="">Unassigned</option>
+          {departments.map(d => <option key={d.id} value={d.id}>{d.name || "New department"}</option>)}
+        </select>
+      </label>;
+    })}
+  </fieldset>;
 }
 
 export function TaskForm({ people, close, saved, project, milestones, initialMilestone }: Props & { project?: string; milestones?: Milestone[]; initialMilestone?: string }) {

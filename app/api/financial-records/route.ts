@@ -81,7 +81,7 @@ async function createFinancialRecordHandler(request: NextRequest) {
     if (body.project && (typeof body.project !== "string" || !await financialProject(user, body.project, true))) {
       return NextResponse.json({ error: "Choose an open project you can access." }, { status: 403 });
     }
-    const files = privateAttachments(body.attachments);
+    const files = privateAttachments(body.attachments, !!body.project);
     if (!files || typeof body.title !== "string" || !body.title.trim() || body.title.length > 200 ||
         !["income", "expenditure"].includes(body.type) || !Number.isFinite(Number(body.amount)) ||
         Number(body.amount) <= 0 || Number(body.amount) > 1e12 || !/^[A-Z]{3}$/.test(body.currency || "USD") ||

@@ -37,9 +37,9 @@ export default function ProjectFinance({ project }: { project: Project }) {
     if (busy) return;
     setBusy(true);
     try {
-      const validation = validateFiles(files);
+      const validation = validateFiles(files, true);
       if (files.length && !validation.valid) throw new Error(validation.errors.join(" "));
-      const attachments = files.length ? await prepareAttachments(files) : [];
+      const attachments = files.length ? await prepareAttachments(files, true) : [];
       await createFinancialRecord({ ...data, project: project.id, attachments });
       back();
     } catch (error) { setMessage((error as Error).message); }
@@ -51,7 +51,7 @@ export default function ProjectFinance({ project }: { project: Project }) {
       <button type="button" className={plainButton} disabled={busy} onClick={back}><ArrowLeft size={16}/>Back to project expenditure</button>
       {action === "invoice" || action === "claim" ?
         <DocumentGenerator kind={action} project={project.id}/> :
-        <ExpenseForm type={action} onSubmit={submit} onCancel={back} isSubmitting={busy}/>}
+        <ExpenseForm projectFiles type={action} onSubmit={submit} onCancel={back} isSubmitting={busy}/>}
     </> : <>
       <div className="flex flex-wrap justify-between items-center gap-3">
         <h2 className="font-semibold text-lg">Project expenditure & income</h2>

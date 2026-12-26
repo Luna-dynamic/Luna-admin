@@ -6,7 +6,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { Plus, Search, Users, CalendarDays, FolderKanban, CircleCheck, Clock3, Activity, ArrowUpRight } from "lucide-react";
 import { HealthBar, Rollup } from "@/components/projects/PortfolioMetrics";
-import { isLate, statuses, type Project, type Portfolio } from "@/lib/projects";
+import { businessDate, isLate, statuses, type Project, type Portfolio } from "@/lib/projects";
 import { Badge, Progress, ProjectAvatar, ProjectForm, TaskForm, request, field, panel, dates, mainButton, plainButton } from "@/components/projects/ProjectForms";
 
 export default function ProjectsPage() {
@@ -85,7 +85,9 @@ export default function ProjectsPage() {
           {!p.sharedView && <div className="flex flex-wrap gap-3 justify-between text-sm"><span>{owner(p)}</span><span className="flex gap-1 items-center"><Users size={16}/>{p.members.length} members</span></div>}
           <HealthBar project={p}/>
           <Progress value={p.progress}/>
-          {!p.sharedView && <p className="text-sm">{p.openTasks || 0} open tasks {isLate(p) && <strong className="text-red-700">· Overdue</strong>}</p>}
+          <p className="text-sm">{p.milestones.filter(m => m.done).length} of {p.milestones.length} milestones complete
+            {p.milestones.some(m => !m.done && m.due && m.due < businessDate()) && <strong className="text-red-700"> · Overdue</strong>}
+          </p>
           <div className="border-t border-slate-100 pt-3 text-sm text-slate-600 space-y-2">
             {!p.sharedView && <p className="flex gap-2 items-center"><CalendarDays size={15}/>{dates(p.start)} to {dates(p.end)}</p>}
             <p className="text-xs text-slate-500">Updated {dates(p.updatedAt)}</p>

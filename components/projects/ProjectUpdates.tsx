@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ExternalLink, MessageSquarePlus, X } from "lucide-react";
-import { openProject, type ProjectDetail, type UpdatePost } from "@/lib/projects";
+import { sharesMilestone, openProject, type ProjectDetail, type UpdatePost } from "@/lib/projects";
 import { Drawer, field, panel, plainButton, mainButton } from "./ProjectForms";
 
 import { Attachments, FilePicker } from "./Attachments";
@@ -78,7 +78,7 @@ export function UpdateComposer({ data, close, publish, milestone, errorMessage }
   const [target, setTarget] = useState(milestone || "");
   const { rights, project } = data;
   const [id] = useState(() => crypto.randomUUID());
-  const shares = data.shares.filter(s => !target || s.milestones.includes(target));
+  const shares = data.shares.filter(s => !target || sharesMilestone(s, target));
   return <Drawer title="Post an update" close={close}>
     <form className="space-y-4 text-sm" onSubmit={async e => {
       e.preventDefault();
@@ -106,6 +106,9 @@ export function UpdateComposer({ data, close, publish, milestone, errorMessage }
           {shares.map(s => <label className="block" key={s.position}><input name="recipients" type="checkbox" value={s.position}/>
             {" "}{data.externalPeople.find(a => a.positionId === s.position)?.name || s.label} · {s.role}</label>)}
         </div>}
+        {data.autoTeamUpdates && <p className="rounded-lg bg-amber-50 p-3 text-amber-900">
+          Team-only updates and their attachments are shared automatically with recipients who follow this project.
+        </p>}
       </fieldset>
       <label className="block">Milestone<select className={field} name="milestone" value={target} onChange={e => setTarget(e.target.value)}>
         <option value="">Whole project</option>{project.milestones.map(m => <option value={m.id} key={m.id}>{m.title}</option>)}
@@ -125,7 +128,7 @@ export function UpdateComposer({ data, close, publish, milestone, errorMessage }
         </div>)}
         {links.length < 8 && <button type="button" className="text-orange-700" onClick={() => setLinks([...links, { label: "", url: "" }])}>Add link</button>}
       </fieldset>
-      <p className="text-slate-600">Partners and stakeholders receive updates only when an authorized person shares them.</p>
+
       {errorMessage && <p role="alert" className="text-red-700">{errorMessage}</p>}
       <button className={mainButton} disabled={busy}>{busy ? "Publishing…" : "Publish update"}</button>
     </form>

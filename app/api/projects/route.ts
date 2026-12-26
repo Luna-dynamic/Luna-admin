@@ -15,12 +15,17 @@ import Task from "@/models/Task";
 
 type Request = NextRequest & { user: IUser };
 const id = z.string().regex(/^[a-f0-9]{24}$/i);
+const memberKey = z.union([z.string().uuid(), id]);
 const date = z.union([z.string().date(), z.literal("")]);
 const schema = z.object({
   avatar: z.union([z.literal(""), z.string().max(100000).regex(/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/=]+$/)]).optional(),
   name: z.string().trim().min(1).max(150), description: z.string().trim().max(4000),
   category: z.string().trim().max(100), owner: id, members: z.array(id).max(1000),
-  ownerPosition: z.string().uuid().optional(), memberPositions: z.array(z.union([z.string().uuid(), id])).max(1000).optional(),
+  ownerPosition: z.string().uuid().optional(), memberPositions: z.array(memberKey).max(1000).optional(),
+  leadPosition: z.union([memberKey, z.literal("")]).optional(),
+  departments: z.array(z.object({
+    id: z.string().uuid(), name: z.string().trim().min(1).max(100), members: z.array(memberKey).max(1000),
+  })).max(100).optional(),
   budget: z.number().min(0).max(1e12).optional(), budgetCurrency: z.string().regex(/^[A-Z]{3}$/).optional(),
   start: date, end: date, objectives: z.string().trim().max(5000),
   milestones: z.array(milestoneInput).max(250),
@@ -40,7 +45,7 @@ async function save(request: Request) {
   const { user } = request;
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return fail("Check " + parsed.error.issues[0].path.join(" · ") + " and try again.");
-  const { id, revision, ownerPosition, memberPositions, ...fields } = parsed.data;
+  const { id, revision, ownerPosition, memberPositions, departments, leadPosition, ...fields } = parsed.data;
   if (!canManageProjects(user)) return fail("Project manager access required.", 403);
   if (id && revision === undefined) return fail("Reload the project before saving.", 409);
   if (fields.start && fields.end && fields.start > fields.end) return fail("Completion must follow the start date.");
@@ -85,9 +90,23 @@ async function save(request: Request) {
         chosen.every(p => fields.members.includes(p!.holder)), "Choose a permitted position for each member.");
       const positionIds = chosen.map(p => p!.id);
       removedPositions = existing?.memberPositions?.filter(id => !positionIds.includes(id)) || [];
-      requireProject(!existing?.leadPosition || positionIds.includes(existing.leadPosition), "Reassign the team lead first.", 409);
       membership = { ownerPosition: owner.id, memberPositions: positionIds, department: owner.department,
         workstreams: existing?.workstreams?.filter(w => positionIds.includes(w.position) && fields.milestones.some(m => m.id === w.milestone)) };
+    }
+    const positions = membership.memberPositions || fields.members;
+    const owner = membership.ownerPosition || fields.owner;
+    const chief = leadPosition ?? existing?.leadPosition;
+    requireProject(!chief || positions.includes(chief) && chief !== owner, "Choose a project member other than the owner as Chief Specialist.");
+    const teams = departments ?? existing?.departments?.map(d => ({
+      ...d, members: d.members.filter(key => positions.includes(key) && key !== chief && key !== owner),
+    }));
+    if (teams) {
+      const assigned = teams.flatMap(d => d.members);
+      requireProject(new Set(teams.map(d => d.id)).size === teams.length &&
+        new Set(teams.map(d => d.name.toLowerCase())).size === teams.length, "Give each department a unique name.", 400);
+      requireProject(new Set(assigned).size === assigned.length &&
+        assigned.every(key => positions.includes(key) && key !== chief && key !== owner),
+        "Assign each member to one department below the Chief Specialist.", 400);
     }
     validatePlan(fields, membership.memberPositions || [], existing);
     if (existing) {
@@ -104,7 +123,7 @@ async function save(request: Request) {
       requireProject(!active, "Reassign open work before removing members or milestones.", 409);
     }
     fields.progress = projectProgress(fields);
-    return { ...fields, ...membership, assignments: existing?.assignments?.filter(a => !removedPositions.includes(a.key)) };
+    return { ...fields, ...membership, departments: teams, leadPosition: chief, assignments: existing?.assignments?.filter(a => !removedPositions.includes(a.key)) };
   }
   if (id) return changeProject(user, id, revision, async (existing, session) => {
     const update = await prepare(session, existing);

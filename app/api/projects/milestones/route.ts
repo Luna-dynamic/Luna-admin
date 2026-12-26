@@ -17,7 +17,7 @@ type Request = NextRequest & { user: IUser };
 const unavailable = () => NextResponse.json({ message: "Attachment unavailable." }, { status: 404 });
 const input = milestoneInput.pick({ title: true, start: true, due: true, lead: true, responsible: true,
   acceptance: true, dependsOn: true, checklist: true });
-const comment = z.object({ milestone: z.string().uuid(), message: z.string().trim().max(4000) });
+const comment = z.object({ milestone: z.string().uuid(), parentId: z.string().uuid().optional(), message: z.string().trim().max(4000) });
 
 export const GET = withAuth(async ({ user, nextUrl }: Request) => {
   await connectDB();
@@ -49,14 +49,19 @@ export const POST = withAuth(async (request: Request) => {
       if (action === "comment") {
         const parsed = comment.safeParse(Object.fromEntries(form));
         requireProject(parsed.success && (parsed.data.message || uploads.length), "Write a comment or attach a file.", 400);
-        const { milestone, message } = parsed.data;
+        const { milestone, message, parentId } = parsed.data;
         requireProject(p.milestones.some(m => m.id === milestone), "Milestone unavailable.", 404);
+        const comments = Project.db.collection("milestone_comments");
+        if (parentId) {
+          requireProject(await comments.findOne({ project, milestone, id: parentId }, { session, projection: { _id: 1 } }),
+            "The original comment is unavailable on this milestone.", 404);
+        }
         const id = randomUUID();
         const files = await storeFiles(project, { milestone, comment: id }, uploads, session);
-        await Project.db.collection("milestone_comments").insertOne({
-          id, project, milestone, files, message, author: user.name, at: new Date().toISOString(), userId: String(user._id),
+        await comments.insertOne({
+          id, project, milestone, parentId, files, message, author: user.name, at: new Date().toISOString(), userId: String(user._id),
         }, { session });
-        return { description: "Added a milestone comment", evidence: { milestone, comment: id },
+        return { description: parentId ? "Replied to a milestone comment" : "Added a milestone comment", evidence: { milestone, comment: id, parentId },
           milestoneEvents: [milestone], result: { commentId: id } };
       }
       requireProject(!p.decisions?.some(d => d.state === "Pending" && ["gate", "plan"].includes(d.kind)),

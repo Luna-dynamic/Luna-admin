@@ -5,7 +5,6 @@ import { ChevronLeft, ChevronRight, Download, FilePlus2, FileText, Pause, Play, 
 import { type Attachment } from "@/lib/projects";
 import { plainButton } from "./ProjectForms";
 
-const allowed = ".pdf,.docx,.xlsx,.csv,.txt,.jpg,.jpeg,.png,.webp";
 const size = (n: number) => n < 1024 * 1024 ? Math.ceil(n / 1024) + " KB" : (n / 1024 / 1024).toFixed(1) + " MB";
 
 export function FilePicker({ files, change }: { files: File[]; change: (files: File[]) => void }) {
@@ -14,7 +13,7 @@ export function FilePicker({ files, change }: { files: File[]; change: (files: F
   return <fieldset className="space-y-2">
     <legend className="font-medium">Attachments</legend>
     <label className={plainButton + " cursor-pointer"}><FilePlus2 size={16}/>Add files
-      <input className="sr-only" type="file" accept={allowed} multiple onChange={e => {
+      <input className="sr-only" type="file" multiple onChange={e => {
         const next = [...files, ...Array.from(e.target.files || [])];
         e.target.value = "";
         if (next.length > 5 || next.reduce((n, f) => n + f.size, 0) > 4 * 1024 * 1024) {
@@ -23,7 +22,7 @@ export function FilePicker({ files, change }: { files: File[]; change: (files: F
         change(next); setError("");
       }}/>
     </label>
-    <p className="text-slate-600 text-xs">PDF, Word, Excel, CSV, TXT and photos · {size(bytes)} of 4 MB</p>
+    <p className="text-slate-600 text-xs">Any file type · Up to 5 files · {size(bytes)} of 4 MB</p>
     {files.map((f, i) => <div key={i} className="flex justify-between items-center gap-2">
       <span className="break-all">{f.name} · {size(f.size)}</span>
       <button type="button" aria-label={"Remove " + f.name} onClick={() => change(files.filter((_, j) => j !== i))}><X size={16}/></button>
@@ -143,15 +142,22 @@ function Preview({ file, href, full }: { file: Attachment; href: string; full: b
       const bytes = await response.arrayBuffer();
       if (controller.signal.aborted) return;
       if (/\.(png|jpe?g|webp)$/i.test(file.name)) {
-        imageUrl = URL.createObjectURL(new Blob([bytes]));
+        const header = new Uint8Array(bytes, 0, Math.min(12, bytes.byteLength));
+        const type = header[0] === 0xff && header[1] === 0xd8 ? "image/jpeg" :
+          header[0] === 0x89 && header[1] === 0x50 ? "image/png" :
+          String.fromCharCode(...header.slice(8)) === "WEBP" ? "image/webp" : "";
+        if (!type) throw new Error("Unsupported image");
+        imageUrl = URL.createObjectURL(new Blob([bytes], { type }));
         setContent({ image: imageUrl });
       } else if (/\.pdf$/i.test(file.name)) {
         const preview = await renderPage(bytes, page);
         if (!controller.signal.aborted) setContent(preview);
-      } else {
-        const text = /\.xlsx?$/i.test(file.name) || /\.docx$/i.test(file.name) ?
+      } else if (/\.(xlsx|docx|txt|csv|md|log|json|tsv)$/i.test(file.name)) {
+        const text = /\.(xlsx|docx)$/i.test(file.name) ?
           await officeText(bytes, /\.xlsx$/i.test(file.name)) : new TextDecoder().decode(bytes.slice(0, 12000));
-        if (!controller.signal.aborted) setContent(text ? { text: text.slice(0, 12000) } : { failed: true });
+        if (!controller.signal.aborted) setContent(text && !text.includes("\0") ? { text: text.slice(0, 12000) } : { failed: true });
+      } else {
+        setContent({ failed: true });
       }
     }
     read().catch(() => { if (!controller.signal.aborted) setContent({ failed: true }); });
@@ -176,13 +182,22 @@ export function Attachments({ project, files, milestone }: { project: string; fi
   const [paused, setPaused] = useState(false);
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  const frame = useRef<HTMLButtonElement>(null);
+  const [visible, setVisible] = useState(false);
   const file = files[index] || files[0];
-  const href = "/api/projects/" + (milestone ? "milestones" : "updates") + "?project=" + project + "&file=" + file?.id;
+  const path = "/api/projects/" + (milestone ? "milestones" : "updates") + "?project=" + project + "&file=";
+  const href = path + file?.id;
   useEffect(() => {
-    if (paused || open || files.length < 2 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const timer = window.setInterval(() => setIndex(i => (i + 1) % files.length), 6500);
+    if (!frame.current) return;
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting));
+    observer.observe(frame.current);
+    return () => observer.disconnect();
+  }, [files.length]);
+  useEffect(() => {
+    if (!visible || paused || open || files.length < 2 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const timer = window.setInterval(() => setIndex(i => (i + 1) % files.length), 2000);
     return () => clearInterval(timer);
-  }, [paused, open, files.length]);
+  }, [paused, open, files.length, visible]);
   if (!file) return null;
   const controls = <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
     <span className="min-w-0 break-all font-medium">{file.name} · {size(file.size)}</span>
@@ -198,9 +213,13 @@ export function Attachments({ project, files, milestone }: { project: string; fi
     </div>
   </div>;
   return <section className="space-y-2 rounded-lg border p-3">
-    <button className="w-full rounded-md bg-slate-100 overflow-hidden" aria-label={"Open " + file.name}
+    <button ref={frame} className="relative block h-48 w-full rounded-lg bg-slate-100 overflow-hidden" aria-label={"Open " + file.name}
       onClick={() => { setOpen(true); dialog.current?.showModal(); }}>
-      {!open && <Preview key={file.id} file={file} href={href} full={false}/>}
+      {visible && !open && files.map((f, i) => <span key={f.id} aria-hidden={i !== index}
+        className={"absolute inset-0 motion-safe:transition-opacity motion-safe:duration-700 ease-in-out " +
+          (i === index ? "opacity-100" : "opacity-0 invisible motion-safe:visible")}>
+        <Preview file={f} href={path + f.id} full={false}/>
+      </span>)}
     </button>
     {!open && controls}
     <dialog ref={dialog} onClose={() => setOpen(false)} aria-label="Attachment viewer"

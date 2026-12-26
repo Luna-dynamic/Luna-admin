@@ -4,7 +4,7 @@ import type { IUser } from "@/models/User";
 import Project from "@/models/Project";
 import { rightsFor, projectMember, projectShare, type StoredProject } from "./projectAccess";
 import { requireProject, type Mutation } from "./projectMutation";
-import type { UpdatePost } from "./projects";
+import { sharesMilestone, type Share, type UpdatePost } from "./projects";
 
 export const updateInput = z.object({
   id: z.string().uuid(), title: z.string().trim().min(1).max(150),
@@ -22,12 +22,28 @@ export const updateInput = z.object({
 export const updateFiles = () => Project.db.collection("project_update_files");
 export const updates = () => Project.db.collection<UpdatePost & { revision: number }>("project_updates");
 
+export function sharedPosts(p: StoredProject, share: Share) {
+  const explicit = { id: { $in: share.updates || [] } };
+  const visible = p.milestones.filter(m => sharesMilestone(share, m.id)).map(m => m.id);
+  const automatic = {
+    $and: [
+      { $or: [{ audiences: "team" }, { audience: "team" as const, audiences: { $exists: false } }] },
+      { audiences: { $nin: ["management", "guests"] }, audience: { $ne: "management" as const }, "recipients.0": { $exists: false } },
+    ],
+  };
+  return {
+    project: String(p._id), revision: { $lte: p.revision ?? 0 },
+    $or: [{ milestone: null }, { milestone: { $in: visible } }],
+    ...(share.automatic?.updates ? { $and: [{ $or: [explicit, automatic] }] } : explicit),
+  };
+}
+
 export function postFilter(user: IUser, p: StoredProject) {
   const rights = rightsFor(user, p);
   const base = { project: String(p._id), revision: { $lte: p.revision ?? 0 } };
   if (rights.tier === 5) {
     const share = projectShare(user, p);
-    return { ...base, id: { $in: share?.updates || [] } };
+    return share ? sharedPosts(p, share) : { ...base, id: { $in: [] } };
   }
   if (!rights.finance) return { ...base, $or: [{ audience: "team" as const }, { audiences: "team" }] };
   return base;
@@ -57,7 +73,7 @@ export async function postUpdate(user: IUser, p: StoredProject, session: ClientS
   requireProject(!input.milestone || p.milestones.some(m => m.id === input.milestone), "Select a project milestone.", 400);
   const guests = audiences.includes("guests");
   requireProject(guests ? rights.share && recipients.length > 0 && recipients.every(key =>
-    p.shares?.some(s => s.position === key && (!input.milestone || s.milestones.includes(input.milestone)))) : !recipients.length,
+    p.shares?.some(s => s.position === key && (!input.milestone || sharesMilestone(s, input.milestone)))) : !recipients.length,
     "Choose named recipients with access to this project and milestone.");
   const project = String(p._id);
   const post = { ...input, audiences, recipients, project, author: user.name, role: rights.role, at: new Date().toISOString(),
@@ -71,21 +87,4 @@ export async function postUpdate(user: IUser, p: StoredProject, session: ClientS
     fields: shares ? { shares } : undefined,
     milestoneEvents: input.milestone && audiences.includes("team") ? [input.milestone] : [],
     evidence: { post: input.id, audiences, recipients, milestone: input.milestone } };
-}
-
-export function validUpdateFile(name: string, bytes: Buffer) {
-  if (!bytes.length || bytes.length > 4 * 1024 * 1024) return false;
-  const extension = name.split(".").pop()?.toLowerCase();
-  const magic = bytes.subarray(0, 8).toString("hex");
-  if (extension === "pdf") return bytes.subarray(0, 5).toString() === "%PDF-";
-  if (extension === "png") return magic === "89504e470d0a1a0a";
-  if (extension === "jpg" || extension === "jpeg") return magic.startsWith("ffd8ff");
-  if (extension === "webp") return bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP";
-  if (extension === "txt" || extension === "csv") return !bytes.includes(0) && !bytes.toString("utf8").includes("\uFFFD");
-  if (extension === "docx" || extension === "xlsx") {
-    const content = extension === "docx" ? "word/document.xml" : "xl/workbook.xml";
-    return magic.startsWith("504b0304") && bytes.includes("[Content_Types].xml") &&
-      bytes.includes(content) && !bytes.includes("vbaProject.bin");
-  }
-  return false;
 }

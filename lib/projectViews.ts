@@ -1,7 +1,7 @@
 import { postHistory } from "./projectUpdates";
 import type { IUser } from "@/models/User";
 import type { Project, Member, ProjectTask, ProjectDetail, ProjectDoc, Portfolio, ProjectRights, ProjectAudit } from "@/lib/projects";
-import { phaseOf, projectProgress } from "@/lib/projects";
+import { phaseOf, projectProgress, sharesMilestone } from "@/lib/projects";
 import { projectMember, projectShare, visibleWorkstreams, projectFilter, projectPeople, rightsFor, canDecideProject, type StoredProject } from "@/lib/projectAccess";
 import { actuals, financials, projectHealth } from "@/lib/projectMetrics";
 import ProjectModel from "@/models/Project";
@@ -11,9 +11,9 @@ import { candidates } from "./projectDirectory";
 
 function publicProject(p: StoredProject, user: IUser): Project {
   const share = projectShare(user, p)!;
-  const milestones = p.milestones.filter(m => share.milestones.includes(m.id));
+  const milestones = p.milestones.filter(m => sharesMilestone(share, m.id));
   return { id: String(p._id), revision: p.revision ?? 0, updatedAt: p.updatedAt, managed: false,
-    sharedView: true, name: share.label, description: "", category: "", owner: "", members: [], start: "", end: "", objectives: "",
+    sharedView: true, avatar: p.avatar, name: share.label, description: "", category: "", owner: "", members: [], start: "", end: "", objectives: "",
     status: p.status, milestones: milestones.map(({ id, title, due, done }) => ({ id, title, due, done })), progress: milestones.length ? Math.round(100 * milestones.filter(m => m.done).length / milestones.length) : 0 };
 }
 
@@ -104,10 +104,10 @@ export async function portfolio(user: IUser): Promise<Portfolio> {
   const projects = rows.map(row => {
     const p = serialize(row, user, records, names.get(row.owner), byProject.get(String(row._id)));
     for (const d of row.decisions || []) {
-      if (canDecideProject(user, row, d)) inbox.push({ project: p.id, name: p.name, title: d.title, tab: "Governance" });
+      if (canDecideProject(user, row, d)) inbox.push({ project: p.id, avatar: p.avatar, name: p.name, title: d.title, tab: "Governance" });
     }
     if (rights.executive && p.managed) for (const b of row.blockers || []) {
-      if (b.escalated && !b.resolved) inbox.push({ project: p.id, name: p.name, title: b.title, tab: "Overview" });
+      if (b.escalated && !b.resolved) inbox.push({ project: p.id, avatar: p.avatar, name: p.name, title: b.title, tab: "Overview" });
     }
     return p;
   });
@@ -134,7 +134,7 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
     blockers: [], ledger: [], shares: [], externalPeople: [], audit: [], posts, member, comments: [] };
   if (rights.tier === 5) {
     const share = projectShare(user, p)!;
-    const documents = await files.find({ project: id, id: { $in: share.documents } })
+    const documents = await files.find({ project: id, ...(!share.automatic?.documents && { id: { $in: share.documents } }) })
       .project<ProjectDoc>({ _id: 0, id: 1, name: 1, size: 1, date: 1 }).toArray();
     const decisions = (p.decisions || []).filter(d => !rights.readOnly && d.kind === "acceptance" && d.target === selected)
       .map(d => ({ id: d.id, kind: d.kind, title: d.title, phase: d.phase, state: d.state, at: d.at,
@@ -152,7 +152,7 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
       .sort({ date: -1 }).toArray(),
     rights.finance ? auditLog(p) : [],
     candidates(undefined, [...(p.memberPositions || []), ...p.members, ...(rights.share ? (p.shares || []).map(s => s.position) : [])]),
-    member || rights.manage ? ProjectModel.db.collection("milestone_comments").find({ project: id }).sort({ at: 1 })
+    member || rights.manage ? ProjectModel.db.collection("milestone_comments").find({ project: id }).sort({ at: 1, _id: 1 })
       .project<import("./projects").MilestoneComment>({ _id: 0, project: 0 }).toArray() : [],
   ]);
   for (const account of roster.staff) {
@@ -166,7 +166,9 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
     .map(d => ({ ...d, canDecide: canDecideProject(user, p, d) })) : [];
   const ledger = rights.finance ? (p.ledger || []).filter(row => rights.tier <= 2 || row.kind !== "Labor") : [];
   project.assignments = p.assignments;
+  project.departments = p.departments;
   return { ...common, project, people, externalPeople, documents, audit, decisions, ledger, comments,
+    autoTeamUpdates: p.shares?.some(s => s.automatic?.updates), autoDocuments: p.shares?.some(s => s.automatic?.documents),
     shareholderPolicy: rights.share ? p.shareholderPolicy || "full" : undefined,
     shares: rights.share ? p.shares || [] : [], blockers: (p.blockers || []).filter(b => !streams || !b.task || tasks.some(t => String(t._id) === b.task)),
     tasks: tasks.map(t => ({ ...t, canUpdate: rights.execute && (rights.manage || (String(t.assignedTo.userId) === userId &&

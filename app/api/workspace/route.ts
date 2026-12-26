@@ -40,7 +40,7 @@ async function list(request: Request) {
   await connectDB();
   const assignments = activeAssignments(user);
   const { teams, personal } = workspaceTeams(user);
-  const projects = await Project.find(user.organization ? projectFilter(user) : { members: String(user._id) }).select("name status").lean<{ _id: string; name: string; status: string }[]>();
+  const projects = await Project.find(user.organization ? projectFilter(user) : { members: String(user._id) }).select("name status avatar").lean<{ _id: string; name: string; avatar?: string; status: string }[]>();
   const filters = user.organization ? [positionTasks(user)] : [
     { "assignedTo.userId": user._id, department: { $exists: false } },
     ...assignments.filter(a => !a.project).map(a => taskScope(a, user)),

@@ -7,7 +7,7 @@ export function allowedFile(type: string, data: Buffer) {
   return type === "image/jpeg" && data.subarray(0, 3).toString("hex") === "ffd8ff";
 }
 
-export function privateAttachments(input: unknown = []) {
+export function privateAttachments(input: unknown = [], project = false) {
   if (!Array.isArray(input) || input.length > 5) return null;
   const attachments = [];
   const privateFiles = [];
@@ -17,9 +17,9 @@ export function privateAttachments(input: unknown = []) {
         typeof file.data !== "string" || file.data.length > 4 * 1024 * 1024) return null;
     const data = Buffer.from(file.data, "base64");
     bytes += data.length;
-    if (bytes > 3 * 1024 * 1024 || !allowedFile(file.type, data)) return null;
+    if (!data.length || bytes > 3 * 1024 * 1024 || !project && !allowedFile(file.type, data)) return null;
     const id = randomUUID();
-    privateFiles.push({ id, type: file.type, data });
+    privateFiles.push({ id, type: project ? "application/octet-stream" : file.type, data });
     attachments.push({ filename: file.filename, url: "/api/financial-records/attachment?id=" + id, uploadedAt: new Date() });
   }
   return { attachments, privateFiles };

@@ -1,6 +1,8 @@
 // app/api/notifications/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import { notificationScope } from "@/lib/notificationScope";
+import Project from "@/models/Project";
+import { projectFilter } from "@/lib/projectAccess";
 import Notification from '@/models/Notification';
 import { fullAdmin } from "@/lib/access";
 import { withAuth } from '@/lib/api-middleware';
@@ -66,6 +68,11 @@ const getNotifications = async (request: NextRequest) => {
       })
     ]);
 
+    const ids = notifications.map(entry => entry.metadata?.project).filter(id => typeof id === "string" && /^[a-f0-9]{24}$/i.test(id));
+    const projects = ids.length ? await Project.find({ ...projectFilter(user), _id: { $in: ids } })
+      .select("name avatar").lean<{ _id: string; name: string; avatar?: string }[]>() : [];
+    const byId = new Map(projects.map(({ _id, name, avatar }) => [String(_id), { name, avatar }]));
+
     // Calculate pagination info
     const totalPages = Math.ceil(totalNotifications / limit);
     const hasNextPage = page < totalPages;
@@ -75,6 +82,7 @@ const getNotifications = async (request: NextRequest) => {
       message: 'Notifications retrieved successfully',
       data: {
         notifications: notifications.map((entry: any) => ({ ...entry,
+          project: byId.get(entry.metadata?.project),
           actionUrl: entry.task?.taskId && !fullAdmin(user) && !entry.actionUrl?.startsWith("/dashboard/projects/") ? (user.organization ? "/dashboard/tasks/" : "/dashboard/workspace?area=tasks&item=") + entry.task.taskId : entry.actionUrl,
         })),
         pagination: {

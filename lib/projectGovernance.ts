@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import type { ClientSession } from "mongoose";
-import { postUpdate } from "@/lib/projectUpdates";
+import { postUpdate, sharedPosts, updates } from "@/lib/projectUpdates";
 import { candidates, memberFields } from "@/lib/projectDirectory";
 import { checkPlan, planInput, milestoneAction } from "@/lib/projectMilestones";
 import { canDecideProject, projectPeople, rightsFor, type StoredProject } from "@/lib/projectAccess";
 import { requireProject, type Mutation } from "@/lib/projectMutation";
-import { openProject, phaseOf, phases, type Decision, type Share, type Charter } from "@/lib/projects";
+import { openProject, phaseOf, phases, sharesMilestone, type Decision, type Share, type Charter } from "@/lib/projects";
 import Task from "@/models/Task";
 import type { IUser } from "@/models/User";
 
@@ -39,9 +39,11 @@ export const projectAction = z.object({
       title: reason, vendor: z.string().trim().max(150).optional(), amount: amount.positive(), date: z.string().date() }),
     z.object({ action: z.literal("forecast"), revenue: amount, direct: amount, operating: amount,
       depreciation: amount, interest: amount, tax: amount }),
-    z.object({ action: z.literal("member"), key: z.union([uuid, z.string().regex(/^[0-9a-f]{24}$/i)]), title: z.string().trim().min(1).max(120), responsibilities: z.string().trim().min(1).max(1500) }),
+    z.object({ action: z.literal("member"), departmentId: z.union([uuid, z.literal("")]).optional(), key: z.union([uuid, z.string().regex(/^[0-9a-f]{24}$/i)]), title: z.string().trim().min(1).max(120), responsibilities: z.string().trim().min(1).max(1500) }),
     z.object({ action: z.literal("share"), position: z.union([uuid, z.string().regex(/^[0-9a-f]{24}$/i)]), milestones: z.array(uuid).max(250),
-      documents: z.array(uuid).max(250), updates: z.array(uuid).max(250).optional(), label: z.string().trim().min(1).max(150),
+      documents: z.array(uuid).max(250), updates: z.array(uuid).max(250).optional(),
+      automatic: z.object({ milestones: z.boolean(), documents: z.boolean(), updates: z.boolean() }).optional(),
+      label: z.string().trim().min(1).max(150),
       terms: z.enum(["none", "revenue", "billing"]), value: amount.optional() }),
     z.object({ action: z.literal("revoke"), position: z.union([uuid, z.string().regex(/^[0-9a-f]{24}$/i)]) }),
     z.object({ action: z.literal("lead"), position: uuid }),
@@ -79,7 +81,7 @@ async function gate(p: StoredProject, session: ClientSession) {
       confirmed: { $exists: false } }).session(session), "Complete the technical and management reviews first.", 409);
   }
   if (phase === 5) {
-    requireProject((p.shares || []).filter(share => share.role !== "Shareholder" && share.milestones.length).every(share => p.decisions?.some(d => d.kind === "acceptance" &&
+    requireProject((p.shares || []).filter(share => share.role !== "Shareholder" && p.milestones.some(m => sharesMilestone(share, m.id))).every(share => p.decisions?.some(d => d.kind === "acceptance" &&
       d.target === share.position && d.state === "Approved" && d.phase === phase)),
       "Receive acceptance from each shared partner or stakeholder before closeout.", 409);
   }
@@ -140,10 +142,20 @@ async function submit(user: IUser, p: StoredProject, session: ClientSession,
   }
   if (input.action === "acceptance") {
     const share = p.shares?.find(s => s.position === target);
-    requireProject(phase === 5 && share && share.role !== "Shareholder" && share.holder !== d.requester && share.milestones.length &&
+    requireProject(phase === 5 && share && share.role !== "Shareholder" && share.holder !== d.requester && p.milestones.some(m => sharesMilestone(share, m.id)) &&
       !p.decisions?.some(a => a.target === target && a.kind === "acceptance" && a.state === "Approved"),
       "Select a shared recipient with published milestones awaiting handover.");
     d.title = "Handover acceptance";
+    // A signature covers the exact items the recipient could see at handover.
+    if (share.automatic) {
+      const milestones = p.milestones.filter(m => sharesMilestone(share, m.id)).map(m => m.id);
+      const documents = share.automatic.documents ? await Task.db.collection("project_documents")
+        .distinct("id", { project: String(p._id) }, { session }) : share.documents;
+      const posts = await updates().distinct("id", sharedPosts(p, share), { session });
+      const snapshot = { ...share, milestones, documents, updates: posts, automatic: undefined };
+      return { fields: { decisions: [...(p.decisions || []), d], shares: p.shares!.map(s => s === share ? snapshot : s) },
+        description: "Requested " + d.title, evidence: { decision: d, share: snapshot } };
+    }
   }
   const fields = { decisions: [...(p.decisions || []), d] };
   return { fields, description: "Requested " + d.title, evidence: d };
@@ -179,15 +191,15 @@ async function publish(user: IUser, p: StoredProject, session: ClientSession,
   requireProject(files === new Set(input.documents).size, "Check the selected deliverables.", 400);
   const posts = await Task.db.collection("project_updates").countDocuments({
     project: String(p._id), id: { $in: input.updates || [] },
-    $or: [{ milestone: { $exists: false } }, { milestone: { $in: input.milestones } }],
+    $or: [{ milestone: null }, { milestone: { $in: input.automatic?.milestones ? p.milestones.map(m => m.id) : input.milestones } }],
   }, { session });
   requireProject(posts === new Set(input.updates).size, "Include the milestone for every shared update.", 400);
   requireProject(input.terms === "none" || (input.value && (input.terms === "billing" || input.value <= 100)),
     "Enter agreed milestone billing or a revenue percentage up to 100.", 400);
   const share: Share = { position: recipient.positionId, holder: recipient.id, role: recipient.guestRole, label: input.label,
-    milestones: input.milestones, documents: input.documents, updates: input.updates || [], terms: input.terms,
+    automatic: input.automatic, milestones: input.milestones, documents: input.documents, updates: input.updates || [], terms: input.terms,
     ...(input.terms === "none" ? {} : { value: input.value, currency: input.terms === "billing" ? p.budgetCurrency : undefined }) };
-  return { fields: { shares: [...remaining, share] }, description: "Published shared milestones and files for " + share.label,
+  return { fields: { shares: [...remaining, share] }, description: "Updated project visibility for " + share.label,
     evidence: share };
 }
 
@@ -245,6 +257,14 @@ export async function govern(user: IUser, p: StoredProject, session: ClientSessi
   if (action === "member") {
     const { key, title, responsibilities } = input;
     const fields = await memberFields(p, [key], session, [{ key, title, responsibilities }]);
+    const { departmentId } = input;
+    if (departmentId !== undefined) {
+      requireProject(!departmentId || (p.departments?.some(d => d.id === departmentId) &&
+        key !== (p.ownerPosition || p.owner) && key !== p.leadPosition), "Choose a department for a team member.");
+      return { fields: { ...fields, departments: (p.departments || []).map(d => ({
+        ...d, members: [...d.members.filter(k => k !== key), ...(d.id === departmentId ? [key] : [])],
+      })) }, description: "Assigned project role · " + title, evidence: input };
+    }
     return { fields, description: "Assigned project role · " + title, evidence: input };
   }
   if (action === "resolve") {
@@ -272,7 +292,9 @@ export async function govern(user: IUser, p: StoredProject, session: ClientSessi
   if (action === "lead") {
     requireProject(p.memberPositions?.includes(input.position) && (await projectPeople(user, session))
       .some(position => position.id === input.position && position.rank <= 6), "Choose an eligible project member.");
-    return { fields: { leadPosition: input.position }, description: "Assigned team lead", evidence: input };
+    requireProject(input.position !== p.ownerPosition, "Choose someone other than the project owner.");
+    const departments = p.departments?.map(d => ({ ...d, members: d.members.filter(key => key !== input.position) }));
+    return { fields: { leadPosition: input.position, departments }, description: "Assigned Chief Specialist", evidence: input };
   }
   if (action === "update") return postUpdate(user, p, session, { id: randomUUID(), title: "Status update", message: input.message,
     kind: "Progress", audience: "management", links: [] }, []);

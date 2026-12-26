@@ -34,14 +34,14 @@ async function receipt(request: Request) {
   const form = await request.formData().catch(() => null);
   const file = form?.get("receipt");
   if (!(file instanceof File) || !file.size || file.size > 3 * 1024 * 1024 ||
-      !["application/pdf", "image/png", "image/jpeg"].includes(file.type)) {
-    return NextResponse.json({ message: "Choose a PDF, PNG or JPEG up to 3 MB." }, { status: 400 });
+      !record.project && !["application/pdf", "image/png", "image/jpeg"].includes(file.type)) {
+    return NextResponse.json({ message: record.project ? "Choose a non-empty file up to 3 MB." : "Choose a PDF, PNG or JPEG up to 3 MB." }, { status: 400 });
   }
   const bytes = Buffer.from(await file.arrayBuffer());
-  if (!allowedFile(file.type, bytes)) return denied();
+  if (!record.project && !allowedFile(file.type, bytes)) return denied();
   const result = await FinancialRecord.updateOne(
     { _id: id, status: "draft", ...financialScope(user, true) },
-    { $set: { receipt: { data: bytes, type: file.type }, hasReceipt: true } },
+    { $set: { receipt: { data: bytes, type: record.project ? "application/octet-stream" : file.type }, hasReceipt: true } },
   );
   return result.matchedCount ? NextResponse.json({ message: "Receipt saved." }) : denied();
 }

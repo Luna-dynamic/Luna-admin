@@ -4,12 +4,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Bell, Check, Archive, X, MessageCircle, CheckCircle, Clock, AlertTriangle } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { ProjectAvatar } from "@/components/projects/ProjectForms";
 import Link from 'next/link';
 
 // Types
 interface Notification {
   _id: string;
   type: 'project_milestone' | 'task_assigned' | 'task_completed' | 'task_status_changed' | 'task_comment' | 'task_overdue' | 'task_due_soon';
+  project?: { name: string; avatar?: string };
   title: string;
   message: string;
   recipient: {
@@ -99,12 +101,13 @@ const NotificationItem = ({
     >
       <div className="flex items-start gap-3">
         <div className="flex-shrink-0 mt-0.5">
-          <NotificationIcon type={notification.type} />
+          {notification.project ? <ProjectAvatar project={notification.project} compact/> : <NotificationIcon type={notification.type} />}
         </div>
         
         <div className="flex-1 min-w-0">
           <div className="flex items-start justify-between">
             <div className="flex-1">
+              {notification.project && <p className="text-xs font-medium text-slate-500 truncate">{notification.project.name}</p>}
               <h4 className="text-sm font-medium text-gray-900 line-clamp-1">
                 {notification.title}
               </h4>

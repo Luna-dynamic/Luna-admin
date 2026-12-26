@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { ClipboardList, Download } from "lucide-react";
 import { rights, type Assignment, type Right } from "@/lib/access";
 import { WorkNavigation, workLabel } from "@/components/admin/WorkNavigation";
+import { ProjectAvatar } from "@/components/projects/ProjectForms";
 import { useAuth } from "@/context/AuthContext";
 
 type Team = Assignment & { rights: Right[] };
@@ -14,7 +15,7 @@ type Task = { _id: string; positionId?: string; title: string; description: stri
   dueDate?: string; priority: string; comments: { userName: string; message: string; createdAt: string }[] };
 type RecordRow = { _id: string; title: string; description: string; type: string; amount: number;
   hasReceipt?: boolean; status: string; submittedBy: string; project: string; documentNumber: string; assignedTo?: string; currency: string };
-type Work = { rank?: string; unread: number; decisions: number; openTasks: number; overdue: number; projects: { _id: string; name: string; status: string }[]; personal: boolean; id: string; name: string; full: boolean; teams: Team[]; tasks: Task[]; records: RecordRow[];
+type Work = { rank?: string; unread: number; decisions: number; openTasks: number; overdue: number; projects: { _id: string; name: string; avatar?: string; status: string }[]; personal: boolean; id: string; name: string; full: boolean; teams: Team[]; tasks: Task[]; records: RecordRow[];
   people: { id: string; name: string; teams: number[] }[] };
 const input = "border border-gray-300 rounded-lg px-3 py-2 w-full bg-white text-sm";
 const button = "text-orange-700 font-semibold text-sm hover:underline disabled:opacity-50";
@@ -186,10 +187,15 @@ function WorkspaceContent() {
         </section>}
         {!item && <nav className="flex flex-wrap gap-2" aria-label="Assignments">
           {area === "tasks" && <button className={button} aria-pressed={choice === undefined} onClick={() => setChoice(undefined)}>All my tasks</button>}
-          {choices.map(({ team: a, index: i }) => <button key={i} onClick={() => select(i)} aria-pressed={i === selected}
+          {choices.map(({ team: a, index: i }) => {
+            const item = work.projects.find(p => p._id === a.project);
+            return <button key={i} onClick={() => select(i)} aria-pressed={i === selected}
             className={i === selected ? "bg-orange-600 text-white rounded-lg px-4 py-2" : "bg-white border rounded-lg px-4 py-2"}>
-            {a.department}{a.project && " / " + (work.projects.find(p => p._id === a.project)?.name || "Unavailable")}
-          </button>)}
+            <span className="inline-flex items-center gap-2">{item && <ProjectAvatar project={item} compact/>}
+              {a.department}{a.project && " / " + (item?.name || "Unavailable")}
+            </span>
+          </button>;
+          })}
           {area === "tasks" && work.tasks.some(t => !t.department) && <button className="bg-white border rounded-lg px-4 py-2" onClick={() => select(-1)}>Other assigned tasks</button>}
         </nav>}
         {team && <div className={panel}>
@@ -203,9 +209,9 @@ function WorkspaceContent() {
         </div>}
         {work.projects.length > 0 && (area === "tasks" || area === "overview") && <section className={panel}>
           <h2 className="font-semibold mb-3">Project milestones</h2>
-          <div className="flex flex-wrap gap-3">{work.projects.map(p => <Link key={p._id} href={"/dashboard/projects/" + p._id + "?tab=Milestones"} className={button}>{p.name}</Link>)}</div>
+          <div className="flex flex-wrap gap-3">{work.projects.map(p => <Link key={p._id} href={"/dashboard/projects/" + p._id + "?tab=Milestones"} className={button + " inline-flex items-center gap-2"}><ProjectAvatar project={p} compact/>{p.name}</Link>)}</div>
         </section>}
-        {team?.project && <p className={panel}>{project ? <Link href={"/dashboard/projects/" + project._id + "?tab=Milestones"} className={button}>Open {project.name} milestones</Link> : "This project is unavailable."}</p>}
+        {team?.project && <p className={panel}>{project ? <Link href={"/dashboard/projects/" + project._id + "?tab=Milestones"} className={button + " inline-flex items-center gap-2"}><ProjectAvatar project={project} compact/>Open {project.name} milestones</Link> : "This project is unavailable."}</p>}
         <fieldset disabled={busy} className="space-y-5">
           {!team?.project && (taskArea || area === "overview" && (team || tasks.length)) && <section className={panel}>
             <div className="flex items-center justify-between">

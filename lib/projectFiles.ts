@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ClientSession } from "mongoose";
 import { requireProject } from "./projectMutation";
-import { validUpdateFile, updateFiles } from "./projectUpdates";
+import { updateFiles } from "./projectUpdates";
 
 export type Upload = { id: string; name: string; bytes: Buffer };
 export async function readFiles(form: FormData) {
@@ -13,7 +13,7 @@ export async function readFiles(form: FormData) {
   for (const file of files as File[]) {
     const bytes = Buffer.from(await file.arrayBuffer());
     const name = file.name.replace(/[\/\\\x00-\x1f]/g, "_");
-    requireProject(name && name.length <= 180 && validUpdateFile(name, bytes), "Check " + name + ". Use PDF, DOCX, XLSX, CSV, TXT, JPG, PNG or WebP files.", 400);
+    requireProject(name.trim() && name.length <= 180 && bytes.length, "Choose a non-empty file with a name up to 180 characters.", 400);
     uploads.push({ id: randomUUID(), name, bytes });
   }
   return uploads;
@@ -26,7 +26,7 @@ export async function storeFiles(project: string, ref: { milestone: string; comm
 
 export function download(file: { bytes: { buffer: Uint8Array }; name: string }) {
   return new Response(new Uint8Array(file.bytes.buffer), { headers: {
-    "Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename*=UTF-8''" + encodeURIComponent(file.name),
+    "Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename*=UTF-8''" + encodeURIComponent(file.name).replace(/['()*]/g, c => "%" + c.charCodeAt(0).toString(16)),
     "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store",
   } });
 }

@@ -7,12 +7,13 @@ export type Milestone = {
   finishedAt?: string; signedBy?: string; evidence?: string;
 };
 export type Attachment = { id: string; name: string; size: number };
-export type MilestoneComment = { id: string; milestone: string; author: string; at: string; message: string; files: Attachment[] };
+export type MilestoneComment = { id: string; parentId?: string; milestone: string; author: string; at: string; message: string; files: Attachment[] };
+export type ProjectDepartment = { id: string; name: string; members: string[] };
 export type ProjectAssignment = { key: string; title: string; responsibilities: string };
 export type UpdateLink = { label: string; url: string };
 export type UpdatePost = {
   id: string; project: string; title: string; message: string; at: string; author: string; role: string;
-  audience?: "management" | "team"; audiences?: string[]; recipients?: string[]; milestone?: string; nextSteps?: string;
+  audience?: "management" | "team"; audiences?: string[]; recipients?: string[]; milestone?: string | null; nextSteps?: string;
   kind: "Progress" | "Decision" | "Risk" | "Handover"; links: (string | UpdateLink)[];
   files: Attachment[];
 };
@@ -24,7 +25,7 @@ export type Project = {
   update?: string; cancelled?: boolean; pending?: number;
   avatar?: string;
   budget?: number; budgetCurrency?: string; openTasks?: number; overdueTasks?: number;
-  ownerPosition?: string; memberPositions?: string[]; assignments?: ProjectAssignment[];
+  ownerPosition?: string; memberPositions?: string[]; assignments?: ProjectAssignment[]; departments?: ProjectDepartment[];
   ownerName?: string;
   id: string; name: string; description: string; category: string; owner: string; members: string[];
   start: string; end: string; objectives: string; milestones: Milestone[]; status: Status;
@@ -49,8 +50,13 @@ export const charterFields = {
 export type Charter = Record<keyof typeof charterFields, string>;
 export type Baseline = { definition: Charter; start: string; end: string; budget: number; currency: string;
   milestones: Milestone[]; approvedAt: string };
-export type Share = { position: string; holder: string; role: string; label: string; milestones: string[];
+export type AutomaticSharing = { milestones: boolean; documents: boolean; updates: boolean };
+export type Share = { automatic?: AutomaticSharing; position: string; holder: string; role: string; label: string; milestones: string[];
   documents: string[]; updates?: string[]; terms: "none" | "revenue" | "billing"; value?: number; currency?: string };
+export function sharesMilestone(share: Share, id: string) {
+  return share.automatic?.milestones || share.milestones.includes(id);
+}
+
 export type LedgerRow = { id: string; kind: "CapEx" | "OpEx" | "Labor" | "Quote" | "PO";
   title: string; amount: number; date: string; department: string; vendor?: string };
 export type Forecast = { revenue: number; direct: number; operating: number; depreciation: number;
@@ -78,10 +84,10 @@ export type ProjectDetail = {
   project: Project; people: Member[]; tasks: ProjectTask[]; documents: ProjectDoc[];
   selected?: string; userId: string; admin: boolean; rights: ProjectRights;
   decisions: Decision[]; blockers: Blocker[]; ledger: LedgerRow[]; shares: Share[];
-  posts: UpdatePost[]; comments: MilestoneComment[]; member: boolean; shareholderPolicy?: ShareholderPolicy; externalPeople: Member[]; audit: ProjectAudit[]; shared?: Pick<Share, "terms" | "value" | "currency">;
+  posts: UpdatePost[]; autoTeamUpdates?: boolean; autoDocuments?: boolean; comments: MilestoneComment[]; member: boolean; shareholderPolicy?: ShareholderPolicy; externalPeople: Member[]; audit: ProjectAudit[]; shared?: Pick<Share, "terms" | "value" | "currency">;
 };
 export type Portfolio = { projects: Project[]; people: Member[]; admin: boolean; rights: ProjectRights;
-  inbox: { project: string; name: string; title: string; tab: string }[] };
+  inbox: { project: string; avatar?: string; name: string; title: string; tab: string }[] };
 export function phaseOf(p: Pick<Project, "status" | "phase">) {
   if (p.phase) return p.phase;
   if (p.status === "Completed" || p.status === "Archived") return 5;

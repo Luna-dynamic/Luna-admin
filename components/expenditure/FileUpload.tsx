@@ -43,7 +43,7 @@ export default function FileUpload({
 
       // Check file type
       const extension = '.' + file.name.split('.').pop()?.toLowerCase();
-      if (!acceptedTypes.includes(extension || '')) {
+      if (acceptedTypes.length && !acceptedTypes.includes(extension || '')) {
         alert(`File type ${extension} is not allowed`);
         continue;
       }
@@ -99,7 +99,7 @@ export default function FileUpload({
           Drag & drop files here, or click to select
         </p>
         <p className="text-xs text-gray-500 mb-4">
-          PDF, JPEG or PNG · {maxFiles} files, {maxSize} MB total
+          {acceptedTypes.length ? "PDF, JPEG or PNG" : "Any file type"} · {maxFiles} files, {maxSize} MB total
         </p>
         <button
           type="button"

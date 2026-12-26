@@ -8,7 +8,7 @@ import { businessDate, openProject, type ProjectDetail } from "@/lib/projects";
 import { Badge, Progress, ProjectAvatar, ProjectForm, request, field, panel, dates, mainButton, plainButton } from "@/components/projects/ProjectForms";
 import { HealthBar, money } from "@/components/projects/PortfolioMetrics";
 import { CharterPanel, GovernancePanel, NoteForm, Sharing, type Actions } from "@/components/projects/ProjectGovernance";
-import { MemberEditor, MilestoneComposer } from "@/components/projects/ProjectPeople";
+import { MemberEditor, MilestoneComposer, ProjectTeam } from "@/components/projects/ProjectPeople";
 import { Milestones } from "@/components/projects/ProjectMilestones";
 import { UpdateComposer, Updates } from "@/components/projects/ProjectUpdates";
 import { Ledger } from "@/components/projects/ProjectLedger";
@@ -34,7 +34,7 @@ function Details() {
   useEffect(() => { setData(undefined); setDrawer(""); setMessage(""); void load(); }, [id]);
   const refresh = () => { setDrawer(""); setTarget(""); void load(); };
   useEffect(() => {
-    if (drawer || busy || search.get("tab") !== "Milestones") return;
+    if (drawer || busy || !["Milestones", "Updates", "Documents"].includes(search.get("tab") || "")) return;
     const timer = window.setInterval(() => {
       if (!document.hidden) void load();
     }, 15000);
@@ -52,8 +52,6 @@ function Details() {
   const { project: p, people, rights, documents, shared } = data;
   const send = (command: object) => save("/governance", { project: p.id, revision: p.revision, command });
   const actions = { data, send, busy };
-  const members = people.filter(person => p.memberPositions && person.positionId ?
-    p.memberPositions.includes(person.positionId) : p.members.includes(person.id));
   const external = rights.tier === 5;
   const open = openProject(p);
   const manage = rights.manage && open;
@@ -133,32 +131,23 @@ function Details() {
       create={() => { setMessage(""); setDrawer("milestone"); }} post={compose}
       comment={form => save("/milestones", form)}/>}
     {tab === "Expenditure" && <Ledger {...actions}/>}
-    {tab === "Members" && <section className={panel + " space-y-4"}>
-      <div className="flex justify-between items-center"><h2 className="font-semibold">{members.length} members</h2>
-        {manage && <button className={mainButton} onClick={() => { setTarget(""); setDrawer("member"); }}>Add member</button>}
-        {manage && !data.decisions.some(d => d.state === "Pending") && <button className={plainButton} onClick={() => openEditor("Team")}>Manage team</button>}</div>
-      {members.map(m => <div key={m.positionId || m.id} className="flex flex-wrap justify-between gap-2 border-t pt-3">
-        <span>{m.name} {m.title} <span className="text-sm text-slate-500">{m.pfNumber}</span></span>
-        <span className="font-medium">{(p.ownerPosition ? m.positionId === p.ownerPosition : m.id === p.owner) ? "Owner" : "Member"}
-          {m.positionId && p.leadPosition === m.positionId && " · Team lead"}</span>
-        {p.assignments?.filter(a => a.key === (m.positionId || m.id)).map(a =>
-          <div key={a.key} className="w-full text-sm"><b>{a.title}</b><p className="whitespace-pre-wrap break-words">{a.responsibilities}</p></div>)}
-        {manage && <button className="text-orange-700 text-sm" onClick={() => { setTarget(m.positionId || m.id); setDrawer("member"); }}>Edit project role</button>}
-        {manage && m.positionId && m.rank !== undefined && m.rank !== 7 && m.positionId !== p.leadPosition && <button className="text-orange-700 text-sm" disabled={busy}
-          onClick={() => send({ action: "lead", position: m.positionId })}>Assign lead</button>}
-      </div>)}
-    </section>}
+    {tab === "Members" && <ProjectTeam data={data} manage={manage} configure={() => openEditor("Team")}
+      add={() => { setTarget(""); setDrawer("member"); }}
+      edit={key => { setTarget(key); setDrawer("member"); }}/>}
     {tab === "Documents" && <section className={panel + " space-y-4"}>
       <div className="flex flex-wrap justify-between gap-2"><h2 className="font-semibold">{external ? "Shared deliverables" : "Documents"}</h2>
         {manage && <label className="text-sm"><input type="checkbox" checked={technical} onChange={e => setTechnical(e.target.checked)}/> Share with technical team</label>}
         {(manage || rights.execute) && <label className={plainButton + " cursor-pointer"}><Upload size={16}/>Upload file
-          <input type="file" accept=".pdf,.png,.jpg,.jpeg" className="sr-only" disabled={busy} onChange={e => {
+          <input type="file" className="sr-only" disabled={busy} onChange={e => {
             const file = e.target.files?.[0];
             if (file) { const form = new FormData(); form.set("file", file); form.set("technical", String(technical)); void save(documentPath, form); }
             e.target.value = "";
           }}/>
         </label>}
       </div>
+      {data.autoDocuments && (manage || rights.execute) && <p className="text-sm text-amber-900 bg-amber-50 rounded-lg p-3">
+        New documents are shared automatically with recipients who follow this project’s documents.
+      </p>}
       {!documents.length && <p>No documents available.</p>}
       {documents.map(d => <a key={d.id} className="flex items-center justify-between gap-3 border-t pt-3 hover:text-orange-700" href={"/api/projects" + documentPath + "&id=" + d.id}>
         <div className="min-w-0"><p className="font-medium break-words">{d.name}</p>

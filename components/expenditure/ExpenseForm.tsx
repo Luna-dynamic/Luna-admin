@@ -11,6 +11,7 @@ interface ExpenseFormProps {
   onCancel: () => void;
   isSubmitting?: boolean;
   availableBudget?: number;
+  projectFiles?: boolean;
 }
 
 // Income categories
@@ -51,7 +52,8 @@ export default function ExpenseForm({
   onSubmit, 
   onCancel, 
   isSubmitting = false,
-  availableBudget 
+  availableBudget,
+  projectFiles = false
 }: ExpenseFormProps) {
   const [formData, setFormData] = useState({
     title: record?.title || "",
@@ -282,7 +284,7 @@ export default function ExpenseForm({
             <label className="block text-sm font-medium text-gray-700 mb-2">
               Attachments (Optional)
             </label>
-            <FileUpload onFilesChange={handleFilesChange} />
+            <FileUpload onFilesChange={handleFilesChange} acceptedTypes={projectFiles ? [] : undefined} />
           </div>
         </div>
 

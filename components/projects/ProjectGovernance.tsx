@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { charterFields, phases, type ProjectDetail, type Decision, type Charter } from "@/lib/projects";
+import { charterFields, phases, sharesMilestone, type AutomaticSharing, type ProjectDetail, type Decision, type Charter } from "@/lib/projects";
 import { mainButton, field, panel, plainButton, dates } from "./ProjectForms";
 import { money } from "./PortfolioMetrics";
 import { useDirectory } from "./ProjectPeople";
@@ -177,11 +177,10 @@ export function GovernancePanel(props: Actions) {
 }
 
 export function Sharing({ data, busy, send }: Actions) {
-  const { project: p, externalPeople, documents, shares, posts, shareholderPolicy } = data;
+  const { project: p, externalPeople, shares, shareholderPolicy } = data;
   const [selection, select] = useState("");
   const [filter, setFilter] = useState("");
   const directory = useDirectory(p.id, true);
-  const share = shares.find(s => s.position === selection);
   const shareholder = directory.people.find(a => a.positionId === selection)?.guestRole === "Shareholder";
   return <section className={panel + " space-y-4"}>
     <h2 className="text-lg font-semibold">Project visibility</h2>
@@ -201,15 +200,15 @@ export function Sharing({ data, busy, send }: Actions) {
       </label>
     </div>
     <h3 className="font-semibold">Individual access</h3>
-    <p className="text-sm text-slate-600">Only the items selected below are visible to each recipient. Sharing an update includes its attachments and links.</p>
+    <p className="text-sm text-slate-600">Choose who can follow this project and which items appear automatically.</p>
     {shares.map(s => <div key={s.position} className={item}>
       <p className="font-medium">{s.label} · {externalPeople.find(a => a.positionId === s.position)?.name || s.role}</p>
-      <p className="text-sm">{s.milestones.length} milestones · {s.documents.length} documents · {s.updates?.length || 0} updates</p>
+      <p className="text-sm">{s.automatic?.milestones ? "All" : s.milestones.length} milestones · {s.automatic?.documents ? "All" : s.documents.length} documents · {s.automatic?.updates ? "Automatic team" : s.updates?.length || 0} updates</p>
       <div className="flex gap-3">
         <button className={requestButton} onClick={() => select(s.position)}>Edit share</button>
         <button className={requestButton} disabled={busy} onClick={() => confirm("Revoke access?") && send({ action: "revoke", position: s.position })}>Revoke</button>
       </div>
-      {s.role !== "Shareholder" && s.milestones.length > 0 && p.phase === 5 && data.rights.manage && <NoteForm title="Request acceptance" button="Send for signature" busy={busy}
+      {s.role !== "Shareholder" && p.milestones.some(m => sharesMilestone(s, m.id)) && p.phase === 5 && data.rights.manage && <NoteForm title="Request acceptance" button="Send for signature" busy={busy}
         submit={reason => send({ action: "acceptance", target: s.position, reason })}>Acceptance terms visible to recipient</NoteForm>}
     </div>)}
     {directory.error && <p role="alert">{directory.error}</p>}
@@ -220,31 +219,79 @@ export function Sharing({ data, busy, send }: Actions) {
           (a.positionId === selection || [a.name, a.title, a.guestRole].join(" ").toLowerCase().includes(filter.trim().toLowerCase())))
           .map(a => <option key={a.positionId} value={a.positionId}>{a.name} · {a.guestRole} · {a.title}</option>)}
       </select></label>
-      {selection && <form key={selection} className="space-y-4" onSubmit={async e => {
-        e.preventDefault();
-        const form = new FormData(e.currentTarget);
-        if (await send({ action: "share", position: selection, label: form.get("label"), milestones: form.getAll("milestones"),
-          documents: form.getAll("documents"), updates: form.getAll("updates"), terms: shareholder ? "none" : form.get("terms"), value: Number(form.get("value")) })) select("");
-      }}>
-        <label className={label}>Public project name<input className={field} required name="label" maxLength={150} defaultValue={share?.label || p.name}/></label>
-        <fieldset className="space-y-2"><legend className="font-semibold">Approved milestones</legend>
-          {p.milestones.map(m => <label key={m.id} className="block"><input type="checkbox" name="milestones" value={m.id}
-            defaultChecked={share?.milestones.includes(m.id)}/> {m.title}</label>)}
-        </fieldset>
-        <fieldset className="space-y-2"><legend className="font-semibold">Deliverables to publish</legend>
-          {documents.map(d => <label key={d.id} className="block"><input type="checkbox" name="documents" value={d.id}
-            defaultChecked={share?.documents.includes(d.id)}/> {d.name}</label>)}
-        </fieldset>
-        {posts.length > 0 && <fieldset className="space-y-2"><legend className="font-semibold">Updates and attachments</legend>
-          {posts.map(post => <label key={post.id} className="block"><input type="checkbox" name="updates" value={post.id}
-            defaultChecked={share?.updates?.includes(post.id)}/> {post.title} · {dates(post.at)} · {post.files.length} files</label>)}
-        </fieldset>}
-        {!shareholder && <><label className={label}>Agreed terms<select className={field} name="terms" defaultValue={share?.terms}>
-          <option value="none">No financial access</option><option value="revenue">Revenue share (%)</option>
-          <option value="billing">Milestone billing ({p.budgetCurrency})</option>
-        </select></label>
-        <label className={label}>Agreed value<input className={field} name="value" type="number" step="0.01" min="0" defaultValue={share?.value}/></label></>}
-        <button className={mainButton} disabled={busy}>Publish selected items</button>
-      </form>}
+      {selection && <ShareEditor key={selection} data={data} position={selection} shareholder={shareholder} busy={busy}
+        save={async command => { if (await send(command)) select(""); }}/>}
   </section>;
+}
+
+function ShareEditor({ data, position, shareholder, busy, save }: {
+  data: ProjectDetail; position: string; shareholder: boolean; busy: boolean; save: (command: object) => Promise<void>;
+}) {
+  const { project: p, documents, posts } = data;
+  const share = data.shares.find(s => s.position === position);
+  const [automatic, setAutomatic] = useState<AutomaticSharing>(share?.automatic || {
+    milestones: !share, documents: false, updates: false,
+  });
+  const [milestones, setMilestones] = useState(share?.milestones || []);
+  const followsAll = automatic.milestones && automatic.documents && automatic.updates;
+  const visiblePosts = posts.filter(post => !post.milestone || automatic.milestones || milestones.includes(post.milestone));
+  const options = [
+    { key: "milestones", name: "Milestones", description: "All milestone names, dates and progress. Discussions stay private." },
+    { key: "documents", name: "Documents", description: "Every file in Documents, including technical files." },
+    { key: "updates", name: "Team updates", description: "Team-only posts and attachments for visible milestones and the whole project." },
+  ] as const;
+  return <form className="space-y-4 rounded-2xl border border-slate-200 p-4 sm:p-5" onSubmit={async e => {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    await save({ action: "share", position, automatic, label: form.get("label"),
+      milestones: automatic.milestones ? [] : milestones,
+      documents: form.getAll("documents"), updates: form.getAll("updates"),
+      terms: shareholder ? "none" : form.get("terms"), value: Number(form.get("value")) });
+  }}>
+    <label className={label}>Public project name<input className={field} required name="label" maxLength={150} defaultValue={share?.label || p.name}/></label>
+    <fieldset className="space-y-3">
+      <legend className="font-semibold">Automatic sharing</legend>
+      <div className="flex flex-wrap gap-2 justify-between items-center">
+        <p className="text-sm text-slate-600">Include current and future items for this person.</p>
+        <button type="button" className={requestButton} onClick={() =>
+          setAutomatic({ milestones: !followsAll, documents: !followsAll, updates: !followsAll })}>
+          {followsAll ? "Choose items manually" : "Follow all three"}
+        </button>
+      </div>
+      <div className="grid gap-2 md:grid-cols-3">
+        {options.map(({ key, name, description }) => <label key={key} className={"cursor-pointer rounded-xl border p-3 space-y-1 " +
+          (automatic[key] ? "border-orange-300 bg-orange-50" : "border-slate-200")}>
+          <span className="flex items-center gap-2 font-semibold text-sm">
+            <input type="checkbox" checked={automatic[key]} onChange={e => setAutomatic({ ...automatic, [key]: e.target.checked })}/>{name}
+          </span>
+          <span className="block text-sm text-slate-600">{description}</span>
+        </label>)}
+      </div>
+      <p className="text-xs text-slate-600">Management posts and updates addressed to specific guests require explicit sharing.</p>
+    </fieldset>
+    {!automatic.milestones && <details open className={item}>
+      <summary className="cursor-pointer font-semibold">Choose milestones ({milestones.length})</summary>
+      {p.milestones.map(m => <label key={m.id} className="block text-sm"><input type="checkbox" checked={milestones.includes(m.id)}
+        onChange={e => setMilestones(e.target.checked ? [...milestones, m.id] : milestones.filter(id => id !== m.id))}/> {m.title}</label>)}
+    </details>}
+    {!automatic.documents && documents.length > 0 && <details className={item}>
+      <summary className="cursor-pointer font-semibold">Choose documents</summary>
+      {documents.map(d => <label key={d.id} className="block text-sm"><input type="checkbox" name="documents" value={d.id}
+        defaultChecked={share?.documents.includes(d.id)}/> {d.name}</label>)}
+    </details>}
+    {visiblePosts.length > 0 && <details className={item}>
+      <summary className="cursor-pointer font-semibold">{automatic.updates ? "Additional updates" : "Choose updates and attachments"}</summary>
+      {visiblePosts.filter(post => !automatic.updates || post.audiences?.some(a => a !== "team")).map(post =>
+        <label key={post.id} className="block text-sm"><input type="checkbox" name="updates" value={post.id}
+          defaultChecked={share?.updates?.includes(post.id)}/> {post.title} · {dates(post.at)} · {post.files.length} files</label>)}
+    </details>}
+    {!shareholder && <div className="grid gap-3 sm:grid-cols-2">
+      <label className={label}>Agreed terms<select className={field} name="terms" defaultValue={share?.terms}>
+        <option value="none">No financial access</option><option value="revenue">Revenue share (%)</option>
+        <option value="billing">Milestone billing ({p.budgetCurrency})</option>
+      </select></label>
+      <label className={label}>Agreed value<input className={field} name="value" type="number" step="0.01" min="0" defaultValue={share?.value}/></label>
+    </div>}
+    <button className={mainButton} disabled={busy}>Save visibility</button>
+  </form>;
 }
