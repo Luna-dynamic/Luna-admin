@@ -66,6 +66,7 @@ export async function middleware(request: NextRequest) {
           pathname === "/dashboard/notifications") return NextResponse.next();
       return createRedirectResponse(request, "/dashboard/projects");
     }
+    if (mode === "waiting" && pathname === "/profile") return NextResponse.next();
     if (mode && ["special", "choose", "waiting"].includes(mode)) {
       return pathname === "/dashboard/position" ? NextResponse.next() : createRedirectResponse(request, "/dashboard/position");
     }

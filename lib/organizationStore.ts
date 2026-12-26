@@ -29,6 +29,8 @@ export async function loadAccess(user: IUser) {
         access.projectRole = member ? "Project member" : "Guest";
       }
     }
+    access.registrations = access.mode === "system" || access.mode === "position" && !!access.current &&
+      (access.current.rank <= 2 || !!state.registrations?.some(r => r.supervisor === access.selected && r.supervisorHolder === holder));
     user.organization = access;
   }
   return user;
@@ -37,7 +39,7 @@ export async function loadAccess(user: IUser) {
 export function sessionAccess(user: IUser) {
   const access = user.organization;
   if (!access) return {};
-  return { access: { mode: access.mode, projectRole: access.current?.projectRole || access.projectRole, choices: access.choices, selected: access.selected, approvals: access.approvals } };
+  return { access: { mode: access.mode, projectRole: access.current?.projectRole || access.projectRole, choices: access.choices, selected: access.selected, approvals: access.approvals, registrations: access.registrations } };
 }
 
 export async function positionHolder(id: string) {

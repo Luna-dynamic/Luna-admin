@@ -75,11 +75,12 @@ const Sidebar: React.FC<SidebarProps> = ({
     { id: "subscribers", label: "Subscribers", icon: Mail, description: "Email subscriptions", href: "/subscribers" },
   ];
   const system = { id: "system", label: "System overview", icon: ShieldCheck, description: "Account and sign-in activity", href: "/system" };
+  const registrations = { id: "registrations", label: "Registrations", icon: Users, description: "Verified accounts and supervisor assignments", href: "/organization?tab=Registrations" };
   const visibleItems = user?.access?.mode === "special" ? [workGroup] : user?.access?.mode === "system"
-    ? [system, ...sidebarItems.filter(item => ["users", "logs"].includes(item.id)), structure]
+    ? [system, ...(user.access.registrations ? [registrations] : []), ...sidebarItems.filter(item => ["users", "logs"].includes(item.id)), structure]
     : user?.fullAdmin
     ? [system, structure, ...sidebarItems, relations[1], workGroup, staff, work]
-    : [work, ...(user?.access ? [structure] : []), workGroup, finance, ...(nav?.relations ? relations : []), ...actions.filter(item => item.show), ...(user?.canManageStaff ? [staff] : [])];
+    : [work, ...(user?.access?.registrations ? [registrations] : []), ...(user?.access ? [structure] : []), workGroup, finance, ...(nav?.relations ? relations : []), ...actions.filter(item => item.show), ...(user?.canManageStaff ? [staff] : [])];
 
   const profileMenuItems = [
     ...(user?.access?.mode === "special" ? [] : [{
@@ -112,7 +113,7 @@ const Sidebar: React.FC<SidebarProps> = ({
     setFilter("");
     const task = pathname.split("/")[3];
     const taskTab = { "assigned-to-me": "tasks", "assigned-by-me": "assignedBy", new: "assign" }[task];
-    const current = section === "workspace" ? query.get("area") || "workspace" : section === "tasks" ? taskTab || "taskDashboard" : section;
+    const current = section === "organization" && query.get("tab") === "Registrations" ? "registrations" : section === "workspace" ? query.get("area") || "workspace" : section === "tasks" ? taskTab || "taskDashboard" : section;
     setActiveTab(current);
     setWorkOpen(["projects", "taskDashboard", "tasks", "assignedBy", "assign", "review"].includes(current));
     onCloseSidebar();

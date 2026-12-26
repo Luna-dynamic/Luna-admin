@@ -48,6 +48,9 @@ export default function SystemOverview() {
         <button disabled={loading} onClick={load} className="inline-flex items-center gap-2 border rounded-lg bg-white px-4 py-2">
           <RefreshCw size={16}/> Refresh
         </button>
+        {data?.structure && <Link href="/dashboard/organization?tab=Registrations" className="inline-flex items-center gap-2 border rounded-lg bg-white px-4 py-2">
+          Registrations
+        </Link>}
         <Link href="/dashboard/users/new" className="inline-flex items-center gap-2 rounded-lg bg-orange-700 px-4 py-2 text-white">
           <UserPlus size={16}/> Create user
         </Link>

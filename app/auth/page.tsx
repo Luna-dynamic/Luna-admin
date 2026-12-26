@@ -211,7 +211,7 @@ export default function AuthPage() {
 
       if (data.success) {
         if (signInCode) return window.location.assign("/dashboard");
-        setMessage({ type: 'success', text: 'Email verified. Sign in to open your workspace.' });
+        setMessage({ type: 'success', text: 'Email verified. Sign in to complete your profile and check your assignment.' });
         setTimeout(() => {
           setShowVerification(false);
           handleSetLoginState('login');

@@ -2,10 +2,12 @@
 import UsersTable from "@/components/admin/UserTable";
 import Link from "next/link";
 import React, { Suspense } from "react";
+import { useAuth } from "@/context/AuthContext";
 import { Plus } from "lucide-react";
 
 
 const Subs = () => {
+  const { user } = useAuth();
  
   return (
     <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
@@ -17,7 +19,8 @@ const Subs = () => {
           </p>
         </div>
 
-        <div className="flex items-center">
+        <div className="flex flex-wrap gap-2 items-center">
+          {user?.access?.registrations && <Link href="/dashboard/organization?tab=Registrations" className="text-sm px-3 py-2 rounded-lg border text-blue-800">Registrations</Link>}
           <Link
             href={"/dashboard/users/new"}
             className="cursor-pointer flex items-center text-sm gap-2 border rounded-sm

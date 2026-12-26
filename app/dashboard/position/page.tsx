@@ -35,7 +35,13 @@ export default function PositionPage() {
       </div>
       <h1 className="text-2xl font-bold">{access?.mode === "waiting" ? "Awaiting a position" :
         access?.mode === "special" ? selected?.label : "Choose your access level"}</h1>
-      {access?.mode === "waiting" && <p>Your account is active. Your supervisor can assign you a company position.</p>}
+      {access?.mode === "waiting" && <>
+        <p>Your email is verified. A company supervisor can now assign your position.</p>
+        <div className="flex flex-wrap gap-2">
+          <a href="/profile" className={plainButton}>{user.profileComplete ? "My profile" : "Complete your profile"}</a>
+          <button className={plainButton} onClick={() => window.location.replace("/dashboard")}>Check assignment</button>
+        </div>
+      </>}
       {access?.projectRole && <a href="/dashboard/projects" className={plainButton}>Open Projects</a>}
       {access?.mode === "special" && !access.projectRole && <p>You’re signed in. This position currently has sign-in access only.</p>}
       {access && access.choices.length > 1 && <div className="space-y-2">

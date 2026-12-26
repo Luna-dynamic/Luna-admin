@@ -21,13 +21,22 @@ export async function ensurePF(user: IUser): Promise<string> {
     }
     try {
       const assigned = await User.findOneAndUpdate(
-        { _id: user._id, pfNumber: { $exists: false } }, { $set: { pfNumber } }, { new: true },
+        { _id: user._id, pfNumber: { $in: [null, ""] } }, { $set: { pfNumber } }, { new: true },
       ).select("pfNumber");
       if (assigned) return assigned.pfNumber;
       const current = await User.findById(user._id).select("pfNumber");
       if (current?.pfNumber) return current.pfNumber;
     } catch (error) {
       if ((error as { code?: number }).code !== 11000 || isCompany(user)) throw error;
+      // Older installations may have staff numbers without a matching counter.
+      const [existing] = await User.aggregate<{ last: number }>([
+        { $match: { pfNumber: /^LD[0-9]{4,9}$/ } },
+        { $group: { _id: null, last: { $max: { $toInt: { $substrBytes: ["$pfNumber", 2, 9] } } } } },
+      ]);
+      if (existing) {
+        const issued = existing.last - 1010;
+        await counters.updateOne({ _id: "pf" }, { $max: { value: issued - Math.floor(issued / 10) } });
+      }
     }
   }
   throw new Error("Unable to assign a staff number.");

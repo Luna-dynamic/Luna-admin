@@ -50,7 +50,7 @@ const page = () => {
       if (data.success) {
         setMessage({
           type: "success",
-          text: "Email verified. Sign in to open your workspace.",
+          text: "Email verified. Sign in to complete your profile and check your assignment.",
         });
       } else {
         setMessage({

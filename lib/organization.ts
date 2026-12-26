@@ -59,7 +59,7 @@ export type Proposal = {
   bypassed: string[];
   requestedAt: string;
 };
-export type Organization = { revision: number; positions: Position[]; pending: Proposal[] };
+export type Organization = { revision: number; positions: Position[]; pending: Proposal[]; registrations?: import("./registrations").Registration[] };
 export type Audit = {
   at: string; by: string; actor: string; actorId?: string; action: string; subject: string;
   position: string; request?: string; reason?: string; before?: Position; after?: Position;
@@ -75,6 +75,7 @@ export type Access = {
   branch: Position[];
   legacyHolders: string[];
   approvals: boolean;
+  registrations?: boolean;
 };
 
 export function ancestors(positions: Position[], position: Position) {

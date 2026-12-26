@@ -4,6 +4,7 @@ import { withAuth } from "@/lib/api-middleware";
 import { canReservePF, companyEmail } from "@/lib/staffNumber";
 import { fullAdmin } from "@/lib/access";
 import { inTerm, command, branchOf, canCreate, canDecide, type Organization, type Audit } from "@/lib/organization";
+import { canCompleteRegistration, awaitingAssignments } from "@/lib/registrations";
 import { organizationStore } from "@/lib/organizationStore";
 import { applyCommand, establish, PolicyError } from "@/lib/positionWorkflow";
 import User, { type IUser } from "@/models/User";
@@ -16,7 +17,7 @@ import type { ClientSession } from "mongoose";
 
 type Request = NextRequest & { user: IUser };
 const fail = (message: string, status = 403) => NextResponse.json({ message }, { status });
-const input = z.object({ revision: z.number().int().nonnegative(), action: command }).strict();
+const input = z.object({ revision: z.number().int().nonnegative(), action: command, registration: z.boolean().optional() }).strict();
 const directory = () => User.find({ isActive: true, isEmailVerified: true })
   .select("name pfNumber email").sort({ name: 1 }).lean<IUser[]>();
 
@@ -112,9 +113,20 @@ async function update(request: Request) {
       } else {
         const actor = current?.positions.find(p => p.id === user.organization?.selected && p.holder === String(user._id));
         if (!current || !actor || !inTerm(actor)) throw new PolicyError("Select an active position.");
+        if (result.data.registration) {
+          if (action.action !== "create" || !canCompleteRegistration(current, actor, action.details.holder)) {
+            throw new PolicyError("This registration is no longer assigned to you. Refresh the list.");
+          }
+          const person = await User.exists({ _id: action.details.holder, role: "normal", isActive: true, isEmailVerified: true }).session(session);
+          if (!person) throw new PolicyError("Select an active, verified registration.");
+        }
         state = { revision: current.revision, positions: current.positions, pending: current.pending };
         audit = applyCommand(state, actor, action);
         state.revision++;
+        if (current.registrations?.length) {
+          const assigned = awaitingAssignments(state);
+          state.registrations = current.registrations.filter(r => !assigned.has(r.holder));
+        }
         const addedPosition = audit.some(event => (event.action === "Created" || event.action === "Changed") &&
           event.after?.holder === actor.holder && event.before?.holder !== actor.holder);
         if (addedPosition && user.organization?.choices.length === 1) {
