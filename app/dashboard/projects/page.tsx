@@ -5,6 +5,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { Plus, Search, Users, CalendarDays, FolderKanban, CircleCheck, Clock3, Activity, ArrowUpRight } from "lucide-react";
+import ProjectLogo from "@/components/projects/ProjectLogo";
 import { HealthBar, Rollup } from "@/components/projects/PortfolioMetrics";
 import { businessDate, isLate, statuses, type Project, type Portfolio } from "@/lib/projects";
 import { Badge, Progress, ProjectAvatar, ProjectForm, TaskForm, request, field, panel, dates, mainButton, plainButton } from "@/components/projects/ProjectForms";
@@ -74,7 +75,13 @@ export default function ProjectsPage() {
       <div className="grid lg:grid-cols-2 2xl:grid-cols-3 gap-4">
         {filtered.map(p => <Link key={p.id} href={"/dashboard/projects/" + p.id}
           className={panel + " flex flex-col gap-4 hover:shadow-md hover:border-blue-300 transition-all border-t-4 border-t-blue-600"}>
-          <div className="flex items-start justify-between gap-3"><span className="text-xs uppercase text-slate-500 font-medium">{p.sharedView ? "Shared project" : p.category || "Uncategorized"}</span><Badge status={p.status}/></div>
+          <div className="flex items-start gap-2">
+            <span className="min-w-0 flex-1 break-words text-xs uppercase text-slate-500 font-medium">
+              {p.sharedView ? "Shared project" : p.category || "Uncategorized"}
+            </span>
+            <ProjectLogo name={p.name} className="w-[30%] min-w-20 max-w-36 -my-2"/>
+            <Badge status={p.status}/>
+          </div>
           <div className="flex items-start gap-3 flex-1">
             <ProjectAvatar project={p}/>
             <div className="min-w-0 flex-1">

@@ -9,6 +9,7 @@ import { Badge, Progress, ProjectAvatar, ProjectForm, request, field, panel, dat
 import { HealthBar, money } from "@/components/projects/PortfolioMetrics";
 import { CharterPanel, GovernancePanel, NoteForm, Sharing, type Actions } from "@/components/projects/ProjectGovernance";
 import { MemberEditor, MilestoneComposer, ProjectTeam } from "@/components/projects/ProjectPeople";
+import ProjectLogo from "@/components/projects/ProjectLogo";
 import { Conversation } from "@/components/projects/ProjectDiscussion";
 import { Milestones } from "@/components/projects/ProjectMilestones";
 import { UpdateComposer, Updates } from "@/components/projects/ProjectUpdates";
@@ -65,15 +66,19 @@ function Details() {
   const documentPath = "/documents?project=" + p.id;
   return <main className="max-w-6xl mx-auto space-y-5 text-blue-950">
     <Link href="/dashboard/projects" className="flex gap-2 items-center text-sm text-slate-600"><ArrowLeft size={18}/>Pathways / Projects</Link>
-    <header className="rounded-2xl border border-blue-200 bg-gradient-to-r from-sky-50 via-white to-blue-50 p-5 flex flex-wrap items-center justify-between gap-3">
-      <div className="flex gap-3 items-center min-w-0"><ProjectAvatar project={p}/><div className="min-w-0">
-        <p className="text-sm text-slate-500">{external ? "Shared project" : p.category}</p>
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-blue-950 break-words">{p.name}</h1>
-      </div></div>
-      <div className="flex flex-wrap gap-2 items-center">
+    <header className="rounded-2xl border border-blue-200 bg-gradient-to-r from-sky-50 via-white to-blue-50 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex gap-3 items-center min-w-0 flex-1 basis-80">
+        <ProjectAvatar project={p}/>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm text-slate-500">{external ? "Shared project" : p.category}</p>
+          <h1 className="text-xl sm:text-3xl font-bold tracking-tight text-blue-950 break-words">{p.name}</h1>
+        </div>
+        <ProjectLogo name={p.name} className="w-20 sm:w-[7.75rem]"/>
+      </div>
+      <div className="flex flex-wrap gap-2 items-center max-sm:text-sm">
         {p.cancelled ? <span className="text-red-700">Cancelled</span> : <Badge status={p.status}/>}
-        {rights.share && <Link href="?tab=Sharing" className={plainButton}>Project visibility</Link>}
-        {manage && !data.decisions.some(d => d.state === "Pending") && <button className={plainButton} onClick={() => openEditor("Details")}><Pencil size={16}/>Edit project</button>}
+        {rights.share && <Link href="?tab=Sharing" className={plainButton + " max-sm:px-2"}>Project visibility</Link>}
+        {manage && !data.decisions.some(d => d.state === "Pending") && <button className={plainButton + " max-sm:px-2"} onClick={() => openEditor("Details")}><Pencil size={16}/>Edit project</button>}
       </div>
     </header>
     <nav className="flex flex-wrap gap-x-4 gap-y-1 border-b border-blue-200" aria-label="Project sections">
