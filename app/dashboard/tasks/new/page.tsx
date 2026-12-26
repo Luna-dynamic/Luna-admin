@@ -63,6 +63,7 @@ export default function CreateTaskPage() {
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [showUserDropdown, setShowUserDropdown] = useState(false);
 
@@ -100,7 +101,7 @@ export default function CreateTaskPage() {
           setTaskMetadata(metadataResponse.metadata);
         }
       } catch (error) {
-        console.error("Failed to load data:", error);
+        setLoadError(error instanceof Error ? error.message : "Unable to load the task form.");
       } finally {
         setIsLoading(false);
       }
@@ -132,9 +133,8 @@ export default function CreateTaskPage() {
     if (isHtmlEmpty(formData.description)) {
       newErrors.description = "Description is required";
     } else {
-      const strippedDescription = stripHtmlTags(formData.description);
-      if (strippedDescription.length > 5000) {
-        newErrors.description = "Description is too long (max 5000 characters)";
+      if (formData.description.length > 2000) {
+        newErrors.description = "Description is too long (max 2000 characters)";
       }
     }
 
@@ -173,7 +173,7 @@ export default function CreateTaskPage() {
           assignedToUserId: formData.assignedToUsers[0]._id,
           priority: formData.priority,
           category: formData.category,
-          dueDate: formData.dueDate || undefined,
+          dueDate: formData.dueDate ? new Date(formData.dueDate).toISOString() : undefined,
           attachments: formData.attachments,
         };
 
@@ -194,13 +194,17 @@ export default function CreateTaskPage() {
           description: formData.description, // Now contains rich HTML content
           priority: formData.priority,
           category: formData.category,
-          dueDate: formData.dueDate || undefined,
+          dueDate: formData.dueDate ? new Date(formData.dueDate).toISOString() : undefined,
           attachments: formData.attachments,
         };
 
         const response = await tasksApi.createMultipleTasks(taskData, formData.assignedToUsers);
         
-        if (response.successful > 0) {
+        if (response.failed && response.successful) {
+          const failed = new Set(response.errors.map(error => error.user));
+          setFormData(prev => ({ ...prev, assignedToUsers: prev.assignedToUsers.filter(user => failed.has(user.name)) }));
+          setErrors({ assignedToUsers: `${response.successful} tasks created. Check the remaining assignees and retry.` });
+        } else if (response.successful > 0) {
           setShowSuccess(true);
           setTimeout(() => {
             router.push("/dashboard/tasks");
@@ -210,8 +214,7 @@ export default function CreateTaskPage() {
         }
       }
     } catch (error) {
-      console.error("Failed to create tasks:", error);
-      setErrors({ title: "Failed to create tasks. Please try again." });
+      setErrors({ title: error instanceof Error ? error.message : "Failed to create tasks. Please try again." });
     } finally {
       setIsSubmitting(false);
     }
@@ -328,6 +331,7 @@ export default function CreateTaskPage() {
       </AnimatePresence>
 
       <div className="container mx-auto px-4 py-6 max-w-4xl">
+        {loadError && <p role="alert" className="text-red-700">{loadError}</p>}
         {/* Header */}
         <motion.div
           variants={containerVariants}
@@ -409,7 +413,7 @@ export default function CreateTaskPage() {
                 <div className="mt-2 text-xs text-gray-500">
                   <p>• Rich text formatting: <strong>Bold</strong>, <em>Italic</em>, Lists, etc.</p>
                   <p>• Images: Drag & drop, paste, or click the image button to upload</p>
-                  <p>• Character count: {stripHtmlTags(formData.description).length}/5000</p>
+                  <p>• Character count: {formData.description.length}/2000</p>
                 </div>
               </motion.div>
 
@@ -659,7 +663,7 @@ export default function CreateTaskPage() {
                   onChange={(e) =>
                     handleInputChange("dueDate", e.target.value)
                   }
-                  min={new Date().toISOString().slice(0, 16)}
+                  min={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)}
                   className={`w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-transparent transition-all ${
                     errors.dueDate
                       ? "border-red-300 bg-red-50"

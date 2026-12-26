@@ -12,6 +12,8 @@ import {
   INTERNAL_SERVER_ERROR,
 } from "@/constants/http";
 import mongoose from "mongoose";
+import { taskAccess, taskScope } from "@/lib/taskAccess";
+import { navigation } from "@/lib/access";
 import NotificationService from "@/lib/notificationService";
 
 // GET /api/tasks/[id] - Get a specific task
@@ -40,7 +42,8 @@ const getTask = async (
       });
     }
 
-    const task = await Task.findOne({ _id: id, pathwayId: { $exists: false } }).lean();
+    if (!taskAccess(user)) return returnError({ status: 403, message: "Access denied" });
+    const task = await Task.findOne({ _id: id, ...taskScope(user) });
     if (!task) {
       return returnError({
         message: "Task not found",
@@ -48,21 +51,14 @@ const getTask = async (
       });
     }
 
-    // Check if user can access this task
-    if (
-      user.role !== "super_admin" &&
-      task.assignedTo.userId.toString() !== user._id &&
-      task.assignedBy.userId.toString() !== user._id
-    ) {
-      return returnError({
-        message: "Access denied",
-        status: FORBIDDEN,
-      });
-    }
-
+    const assignedToMe = await Task.exists({ _id: id, ...taskScope(user, "to") });
+    const assignedByMe = await Task.exists({ _id: id, ...taskScope(user, "by") });
+    const canUpdate = !user.organization || (!!assignedToMe && ["pending", "in_progress"].includes(task.status));
+    const canReview = !!user.organization && navigation(user).review && task.status === "completed" &&
+      !task.reviewedBy && String(task.assignedTo.userId) !== String(user._id);
     return returnSuccess({
       message: "Task retrieved successfully",
-      data: task,
+      data: { ...task.toJSON(), assignedToMe: !!assignedToMe, assignedByMe: !!assignedByMe, canUpdate, canReview },
       status: 200,
     });
   } catch (error: any) {
@@ -100,6 +96,22 @@ const updateTask = async (
       });
     }
 
+    if (!taskAccess(user)) return returnError({ status: 403, message: "Access denied" });
+    if (user.organization) {
+      const body = await request.json().catch(() => null);
+      const review = body?.review === true;
+      if (review ? !navigation(user).review : !["completed", "in_progress"].includes(body?.status)) {
+        return returnError({ status: 403, message: "This action is unavailable." });
+      }
+      const match = review
+        ? { ...taskScope(user), status: "completed", "assignedTo.userId": { $ne: user._id }, reviewedBy: { $exists: false } }
+        : { ...taskScope(user, "to"), status: { $in: ["pending", "in_progress"] } };
+      const patch = review ? { reviewedBy: String(user._id) }
+        : { status: body.status, completedAt: body.status === "completed" ? new Date() : null };
+      const updated = await Task.findOneAndUpdate({ _id: id, ...match }, { $set: patch }, { new: true });
+      if (!updated) return returnError({ status: 403, message: "This task is unavailable or already closed." });
+      return returnSuccess({ data: updated.toJSON() });
+    }
     const task = await Task.findOne({ _id: id, pathwayId: { $exists: false } });
     if (!task) {
       return returnError({
@@ -375,6 +387,6 @@ const deleteTask = async (
   }
 };
 
-export const GET = withAuth(getTask, { roles: ["admin", "super_admin"] });
-export const PUT = withAuth(updateTask, { roles: ["admin", "super_admin"] });
+export const GET = withAuth(getTask);
+export const PUT = withAuth(updateTask);
 export const DELETE = withAuth(deleteTask, { roles: ["admin", "super_admin"] });

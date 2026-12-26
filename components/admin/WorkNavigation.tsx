@@ -11,12 +11,18 @@ export function workLinks(user: User) {
   const links = [
     { id: "projects", label: "Pathways / Projects", href: "/dashboard/projects", description: "Projects and milestones" },
   ];
-  if (user.fullAdmin) {
+  const nav = user.navigation;
+  const dashboard = user.fullAdmin || user.access?.mode === "position";
+  if (dashboard) {
     links.push({ id: "taskDashboard", label: "Task dashboard", href: "/dashboard/tasks", description: "Manage tasks" });
   }
-  const nav = user.navigation;
-  if (nav?.tasks) links.push({ id: "tasks", label: "My tasks", href: "/dashboard/workspace?area=tasks", description: "Start and complete work" });
-  if (nav?.assign) links.push({ id: "assign", label: "Assign tasks", href: "/dashboard/workspace?area=assign", description: "Delegate work" });
+  if (nav?.tasks) links.push({ id: "tasks", label: "My tasks", href: dashboard ? "/dashboard/tasks/assigned-to-me" : "/dashboard/workspace?area=tasks", description: "Start and complete work" });
+  if (dashboard && (nav?.assign || user.fullAdmin)) {
+    links.push({ id: "assignedBy", label: "Assigned by Me", href: "/dashboard/tasks/assigned-by-me", description: "Track delegated tasks" });
+    links.push({ id: "assign", label: "New Task", href: "/dashboard/tasks/new", description: "Delegate work" });
+  } else if (nav?.assign) {
+    links.push({ id: "assign", label: "Assign tasks", href: "/dashboard/workspace?area=assign", description: "Delegate work" });
+  }
   if (nav?.review) links.push({ id: "review", label: "Task reviews", href: "/dashboard/workspace?area=review", description: "Review completed tasks" });
   return links;
 }

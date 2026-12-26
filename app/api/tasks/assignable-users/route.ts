@@ -1,4 +1,5 @@
 // app/api/tasks/assignable-users/route.ts
+import { canDelegate, taskTargets } from "@/lib/taskAccess";
 import { activeAssignments } from "@/lib/access";
 import { NextRequest, NextResponse } from 'next/server';
 import User from '@/models/User'; // Assuming you have a User model
@@ -23,7 +24,22 @@ const getAssignableUsers = async (request: NextRequest) => {
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search');
 
-    // Build query based on user role and permissions
+    if (!canDelegate(user)) return returnError({ status: 403, message: "You cannot assign tasks." });
+    if (user.organization) {
+      const targets = taskTargets(user);
+      const people = await User.find({
+        _id: { $in: targets.map(p => p.holder) }, isActive: true, isEmailVerified: true,
+      }).select("name email role").lean<import("@/models/User").IUser[]>();
+      const holders = new Map(people.map(person => [String(person._id), person]));
+      const users = targets.flatMap(p => {
+        const person = holders.get(p.holder);
+        if (!person) return [];
+        const name = person.name + " · " + p.title;
+        if (search && !(name + " " + person.email).toLowerCase().includes(search.toLowerCase())) return [];
+        return [{ _id: p.id, name, email: person.email, role: person.role, canAssignTo: true }];
+      });
+      return returnSuccess({ data: { users, totalCount: users.length } });
+    }
     let query: any = {
       _id: { $ne: user._id }, // Exclude current user
       role: { $in: ['normal', 'admin', 'super_admin', 'moderator'] },
@@ -81,4 +97,4 @@ const getAssignableUsers = async (request: NextRequest) => {
   }
 };
 
-export const GET = withAuth(getAssignableUsers, { roles: ['admin', 'super_admin'] });
+export const GET = withAuth(getAssignableUsers);

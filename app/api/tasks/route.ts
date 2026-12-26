@@ -16,127 +16,22 @@ import mongoose from "mongoose";
 import { NOtifyAdminuser, notifyMultipleUsers, stripHtmlTags } from "@/lib/email";
 import NotificationService from "@/lib/notificationService";
 
-// GET /api/tasks - Get all tasks for the user
-const getTasks = async (request: NextRequest) => {
-  try {
-    await connectDB();
+import { taskList } from "@/lib/taskList";
+import { canDelegate, taskTargets } from "@/lib/taskAccess";
+import { assignTask } from "@/lib/taskActions";
+import { deadline } from "@/lib/projects";
+import { z } from "zod";
 
-    const user = (request as any).user;
+const positionAssignment = z.object({
+  title: z.string().trim().min(1).max(200),
+  description: z.string().trim().min(1).max(2000),
+  priority: z.enum(["low", "medium", "high", "urgent"]).default("medium"),
+  category: z.enum(["user_management", "system_config", "content_review", "security_audit",
+    "data_analysis", "maintenance", "support", "other"]),
+  dueDate: z.union([z.string().date(), z.string().datetime({ offset: true })]).optional(),
+  assignedTo: z.object({ _id: z.string().uuid() }),
+});
 
-    if (!user) {
-      return returnError({
-        message: "Not authorized",
-        status: UNAUTHORIZED,
-      });
-    }
-
-    const { searchParams } = new URL(request.url);
-    const page = parseInt(searchParams.get("page") || "1");
-    const limit = parseInt(searchParams.get("limit") || "10");
-    const status = searchParams.get("status");
-    const priority = searchParams.get("priority");
-    const category = searchParams.get("category");
-    const assignedToMe = searchParams.get("assignedToMe") === "true";
-    const assignedByMe = searchParams.get("assignedByMe") === "true";
-    const search = searchParams.get("search");
-
-    // Build filter object
-    const filters: any = { pathwayId: { $exists: false } };
-
-    if (status) filters.status = status;
-    if (priority) filters.priority = priority;
-    if (category) filters.category = category;
-
-    // Search in title and description (search in plain text for better results)
-    if (search) {
-      filters.$or = [
-        { title: { $regex: search, $options: "i" } },
-        { description: { $regex: search, $options: "i" } },
-      ];
-    }
-
-    // Build query based on user role and filters
-    let query: any;
-
-    if (user.role === "super_admin") {
-      // Super admin can see all tasks
-      query = filters;
-    } else {
-      // Regular admin can only see tasks they're involved in
-      const userConditions = [];
-
-      if (assignedToMe && assignedByMe) {
-        // Both assigned to me and by me
-        userConditions.push(
-          { "assignedTo.userId": new mongoose.Types.ObjectId(user._id) },
-          { "assignedBy.userId": new mongoose.Types.ObjectId(user._id) }
-        );
-      } else if (assignedToMe) {
-        // Only assigned to me
-        userConditions.push({
-          "assignedTo.userId": new mongoose.Types.ObjectId(user._id),
-        });
-      } else if (assignedByMe) {
-        // Only assigned by me
-        userConditions.push({
-          "assignedBy.userId": new mongoose.Types.ObjectId(user._id),
-        });
-      } else {
-        // Default: tasks assigned to me or by me
-        userConditions.push(
-          { "assignedTo.userId": new mongoose.Types.ObjectId(user._id) },
-          { "assignedBy.userId": new mongoose.Types.ObjectId(user._id) }
-        );
-      }
-
-      query = {
-        ...filters,
-        $or: userConditions,
-      };
-    }
-
-    // Calculate pagination
-    const skip = (page - 1) * limit;
-
-    console.log(query);
-    // Get tasks with pagination
-    const tasks = await Task.find(query)
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean();
-
-    // Get total count for pagination
-    const totalTasks = await Task.countDocuments(query);
-    const totalPages = Math.ceil(totalTasks / limit);
-
-    return returnSuccess({
-      message: "Tasks retrieved successfully",
-      data: {
-        data: {
-          tasks,
-          pagination: {
-            currentPage: page,
-            totalPages,
-            totalTasks,
-            hasNextPage: page < totalPages,
-            hasPrevPage: page > 1,
-          },
-        },
-      },
-      status: 200,
-    });
-  } catch (error: any) {
-    console.log(error);
-    return returnError({
-      message: error.message || "Could not retrieve tasks",
-      error,
-      status: error.status || INTERNAL_SERVER_ERROR,
-    });
-  }
-};
-
-// POST /api/tasks - Create a new task with HTML content support
 const createTask = async (request: NextRequest) => {
   try {
     await connectDB();
@@ -149,7 +44,26 @@ const createTask = async (request: NextRequest) => {
       });
     }
 
-    const body = await request.json();
+    if (!canDelegate(user)) return returnError({ status: 403, message: "You cannot assign tasks." });
+    const body = await request.json().catch(() => null);
+    if (user.organization) {
+      const parsed = positionAssignment.safeParse(body);
+      if (!parsed.success || !stripHtmlTags(parsed.data.description).trim()) {
+        return returnError({ status: 400, message: "Check the assignee, title, description and deadline." });
+      }
+      const { assignedTo, dueDate, ...details } = parsed.data;
+      const target = taskTargets(user).find(p => p.id === assignedTo._id);
+      if (!target) return returnError({ status: 403, message: "Select a position under your supervision." });
+      const recipient = await User.findOne({ _id: target.holder, isActive: true, isEmailVerified: true });
+      if (!recipient) return returnError({ status: 403, message: "This position is unavailable." });
+      const due = dueDate?.includes("T") ? new Date(dueDate) : deadline(dueDate);
+      if (due && due < new Date()) return returnError({ status: 400, message: "Choose a future deadline." });
+      const task = await assignTask(user, recipient, {
+        ...details, positionId: target.id, department: target.department, project: "", dueDate: due,
+      });
+      return returnSuccess({ data: { task }, status: 201 });
+    }
+    if (!body) return returnError({ status: 400, message: "Check task details." });
     const {
       title,
       description,
@@ -506,5 +420,5 @@ const createMultipleTasks = async (request: NextRequest) => {
   }
 };
 
-export const GET = withAuth(getTasks, { roles: ["admin", "super_admin"] });
-export const POST = withAuth(createTask, { roles: ["admin", "super_admin"] });
+export const GET = taskList("all");
+export const POST = withAuth(createTask);

@@ -6,6 +6,7 @@ import { returnError, returnSuccess } from '@/lib/response';
 import { connectDB } from '@/lib/db';
 import { UNAUTHORIZED, INTERNAL_SERVER_ERROR } from '@/constants/http';
 import mongoose from 'mongoose';
+import { taskAccess, taskScope } from "@/lib/taskAccess";
 
 // GET /api/tasks/stats - Get task statistics
 const getTaskStats = async (request: NextRequest) => {
@@ -13,7 +14,6 @@ const getTaskStats = async (request: NextRequest) => {
     await connectDB();
 
     const user = (request as any).user;
-    console.log(user)
     if (!user) {
       return returnError({
         message: "Not authorized",
@@ -21,17 +21,8 @@ const getTaskStats = async (request: NextRequest) => {
       });
     }
 
-    // Build match query based on user role
-    const matchQuery = user.role === 'super_admin'
-      ? {}
-      : {
-          $or: [
-            { 'assignedTo.userId': new mongoose.Types.ObjectId(user._id) },
-            { 'assignedBy.userId': new mongoose.Types.ObjectId(user._id) }
-          ]
-        };
-
-    Object.assign(matchQuery, { pathwayId: { $exists: false } });
+    if (!taskAccess(user)) return returnError({ status: 403, message: "Access denied" });
+    const matchQuery = taskScope(user, user.organization ? "to" : "all");
     // Get overall statistics
     const overallStats = await Task.aggregate([
       { $match: matchQuery },
@@ -67,7 +58,7 @@ const getTaskStats = async (request: NextRequest) => {
 
     // Get tasks assigned to me vs assigned by me (for non-super admin)
     let assignmentStats = null;
-    if (user.role !== 'super_admin') {
+    if (!user.organization && user.role !== 'super_admin') {
       assignmentStats = await Task.aggregate([
         { $match: matchQuery },
         {
@@ -238,7 +229,6 @@ const getTaskStats = async (request: NextRequest) => {
 
   } catch (error: any) {
 
-    console.log(error)
     return returnError({
       message: error.message || "Could not retrieve task statistics",
       error,
@@ -247,4 +237,4 @@ const getTaskStats = async (request: NextRequest) => {
   }
 };
 
-export const GET = withAuth(getTaskStats, { roles: ['admin', 'super_admin'] });
+export const GET = withAuth(getTaskStats);

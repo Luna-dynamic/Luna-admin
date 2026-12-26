@@ -15,6 +15,8 @@ import { deadline } from "@/lib/projects";
 import { organizationStore } from "@/lib/organizationStore";
 import { notificationScope } from "@/lib/notificationScope";
 import Task from "@/models/Task";
+import { positionTasks, taskTargets } from "@/lib/taskAccess";
+import { assignTask } from "@/lib/taskActions";
 import Notification from "@/models/Notification";
 import FinancialRecord from "@/models/FinancialRecord";
 
@@ -27,15 +29,6 @@ const taskScope = (a: Assignment, user: IUser) => user.organization ? positionTa
   department: a.department, project: a.project,
   ...(a.scope === "team" ? {} : { $or: [{ "assignedTo.userId": user._id }, { "assignedBy.userId": user._id }] }),
 });
-function positionTasks(user: IUser, own = false) {
-  const access = user.organization!;
-  const branch = own ? access.branch.filter(p => p.id === access.selected) : access.branch;
-  return { $or: [
-    { positionId: { $in: branch.map(p => p.id) } },
-    { positionId: { $exists: false }, "assignedTo.userId": { $in: branch.filter(p =>
-      access.legacyHolders.includes(p.holder)).map(p => p.holder) } },
-  ] };
-}
 const financeScope = (a: Assignment, user: IUser) => ({
   project: a.project || { $in: ["", null] },
   ...(a.scope === "team" ? {} : { $or: [{ submittedBy: user._id }, { assignedTo: user._id }] }),
@@ -76,7 +69,7 @@ async function list(request: Request) {
     openTasks, overdue, unread, decisions,
     rank: user.organization?.current && ranks[user.organization.current.rank],
     id: String(user._id), name: user.name, full: fullAdmin(user), teams, tasks, records, personal, projects,
-    people: user.organization ? user.organization.branch.filter(p => inTerm(p) && p.rank !== 8 && p.rank !== 0 && p.id !== user.organization!.selected)
+    people: user.organization ? taskTargets(user)
       .map(p => ({ id: p.id, name: (people.find(person => String(person._id) === p.holder)?.name || "Unavailable") +
         " · " + p.title, teams: [0] })) : people.map(p => ({
       id: String(p._id), name: p.name,
@@ -163,30 +156,23 @@ async function change(request: Request) {
   const finance = !!user.organization || (team.department === "Finance & Accounts" && !external(user.role));
   if (data.action === "log") {
     if (!can("update") || (!user.organization && external(user.role))) return deny();
-    await Task.create({ ...scope, title: data.title, description: data.description, category: "other",
+    await Task.create({ ...scope, assignedByPositionId: user.organization?.selected, title: data.title, description: data.description, category: "other",
       priority: data.priority, dueDate: deadline(data.due),
       assignedBy: reference(user), assignedTo: reference(user), status: "in_progress" });
     return NextResponse.json({ message: "Work added." });
   }
   if (data.action === "assign" || data.action === "allocate") {
     if (!can("assign")) return deny();
-    const target = user.organization?.branch.find(p => p.id === data.to && inTerm(p) && p.rank < 8 && p.rank !== 0 &&
-      p.id !== user.organization?.selected);
+    const target = taskTargets(user).find(p => p.id === data.to);
     if (user.organization ? !target : !id.safeParse(data.to).success) return deny();
     const recipient = await User.findOne({ _id: target?.holder ?? data.to, isActive: true, isEmailVerified: true }) as IUser | null;
     if (!recipient || (!target && !activeAssignments(recipient).some(a => sameTeam(a, team)))) return deny();
     if (data.action === "assign") {
-      const task = await Task.create({
-        ...scope, department: target?.department ?? team.department, positionId: target?.id, title: data.title, description: data.description, category: "other",
-      priority: data.priority, dueDate: deadline(data.due),
-        assignedTo: reference(recipient), assignedBy: reference(user),
+      await assignTask(user, recipient, {
+        ...scope, department: target?.department ?? team.department, positionId: target?.id,
+        title: data.title, description: data.description, category: "other",
+        priority: data.priority, dueDate: deadline(data.due),
       });
-      if (String(user._id) !== String(recipient._id) || target?.id !== user.organization?.selected) {
-        await Notification.create({ type: "task_assigned", title: "New task",
-          message: user.name + " assigned you a task.", recipient: reference(recipient), actor: reference(user),
-          metadata: { position: target?.id }, task: { taskId: task._id, title: task.title }, actionUrl: "/dashboard/workspace?area=tasks&item=" + task._id,
-        }).catch(() => console.error("Could not send task notification"));
-      }
     } else {
       if (!finance || !isAdministrator(user.role) || external(recipient.role)) return deny();
       const result = await FinancialRecord.updateOne(

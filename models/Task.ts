@@ -22,6 +22,7 @@ export interface ITask extends Document {
   department?: string;
   pathwayId?: string;
   positionId?: string;
+  assignedByPositionId?: string;
   lastOverdueNotification?: Date;
   lastDueSoonNotification?: Date;
   project?: string;
@@ -95,6 +96,7 @@ const TaskSchema = new Schema<ITask>({
   department: { type: String, index: true },
   pathwayId: { type: String, index: true },
   positionId: { type: String, index: true },
+  assignedByPositionId: String,
   lastOverdueNotification: Date, lastDueSoonNotification: Date,
   project: { type: String },
   reviewedBy: { type: String },

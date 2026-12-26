@@ -1,6 +1,7 @@
 // app/api/tasks/[id]/comments/route.ts - Updated with notification integration
 import { NextRequest, NextResponse } from 'next/server';
 import Task from '@/models/Task';
+import { taskAccess, taskScope } from "@/lib/taskAccess";
 import { withAuth } from '@/lib/api-middleware';
 import { returnError, returnSuccess } from '@/lib/response';
 import { connectDB } from '@/lib/db';
@@ -31,25 +32,12 @@ const getTaskComments = async (request: NextRequest, { params }: { params: { id:
       });
     }
 
-    const task = await Task.findOne({ _id: id, pathwayId: { $exists: false } }).select('comments assignedTo assignedBy').lean();
+    if (!taskAccess(user)) return returnError({ status: 403, message: "Access denied" });
+    const task = await Task.findOne({ _id: id, ...taskScope(user) }).select('comments assignedTo assignedBy').lean();
     if (!task) {
       return returnError({
         message: "Task not found",
         status: NOT_FOUND
-      });
-    }
-
-    // Check if user can view this task
-    const canViewTask = (userRole: string, task: any, userId: string): boolean => {
-      if (userRole === 'super_admin') return true;
-      if (task.assignedTo.userId.toString() === userId || task.assignedBy.userId.toString() === userId) return true;
-      return false;
-    };
-
-    if (!canViewTask(user.role, task, user._id)) {
-      return returnError({
-        message: "Access Denied",
-        status: FORBIDDEN
       });
     }
 
@@ -120,14 +108,15 @@ const addCommentsToTask = async (request: NextRequest, { params }: { params: { i
 
     const { message } = await request.json();
 
-    if (!message || message.trim().length === 0) {
+    if (typeof message !== "string" || !message.trim() || message.length > 1000) {
       return returnError({
         message: 'Comment message is required',
         status: BAD_REQUEST
       });
     }
 
-    const task = await Task.findOne({ _id: id, pathwayId: { $exists: false } });
+    if (!taskAccess(user)) return returnError({ status: 403, message: "Access denied" });
+    const task = await Task.findOne({ _id: id, ...taskScope(user) });
     if (!task) {
       return returnError({
         message: "Task not found",
@@ -135,18 +124,11 @@ const addCommentsToTask = async (request: NextRequest, { params }: { params: { i
       });
     }
 
-    // Check if user can view/comment on this task
-    const canViewTask = (userRole: string, task: any, userId: string): boolean => {
-      if (userRole === 'super_admin') return true;
-      if (task.assignedTo.userId.toString() === userId || task.assignedBy.userId.toString() === userId) return true;
-      return false;
-    };
-
-    if (!canViewTask(user.role, task, user._id)) {
-      return returnError({
-        message: "Access Denied",
-        status: FORBIDDEN
-      });
+    if (user.organization) {
+      const comment = { userId: user._id, userName: user.name, message: message.trim(), createdAt: new Date() };
+      const result = await Task.updateOne({ _id: id, ...taskScope(user) }, { $push: { comments: comment } });
+      if (!result.modifiedCount) return returnError({ status: 403, message: "Access denied" });
+      return returnSuccess({ data: comment, status: 201 });
     }
 
     // Get existing commenters before adding the new comment
@@ -187,7 +169,7 @@ const addCommentsToTask = async (request: NextRequest, { params }: { params: { i
 
     return returnSuccess({
       message: 'Comment added successfully',
-      data: task.comments[task.comments.length - 1],
+      data: task.toObject().comments[task.comments.length - 1],
       status: 201
     });
 
@@ -201,5 +183,5 @@ const addCommentsToTask = async (request: NextRequest, { params }: { params: { i
   }
 };
 
-export const GET = withAuth(getTaskComments, { roles: ['admin', 'super_admin'] });
-export const POST = withAuth(addCommentsToTask, { roles: ['admin', 'super_admin'] });
+export const GET = withAuth(getTaskComments);
+export const POST = withAuth(addCommentsToTask);

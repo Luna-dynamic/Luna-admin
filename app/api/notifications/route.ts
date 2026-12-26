@@ -75,7 +75,7 @@ const getNotifications = async (request: NextRequest) => {
       message: 'Notifications retrieved successfully',
       data: {
         notifications: notifications.map((entry: any) => ({ ...entry,
-          actionUrl: entry.task?.taskId && !fullAdmin(user) && !entry.actionUrl?.startsWith("/dashboard/projects/") ? "/dashboard/workspace?area=tasks&item=" + entry.task.taskId : entry.actionUrl,
+          actionUrl: entry.task?.taskId && !fullAdmin(user) && !entry.actionUrl?.startsWith("/dashboard/projects/") ? (user.organization ? "/dashboard/tasks/" : "/dashboard/workspace?area=tasks&item=") + entry.task.taskId : entry.actionUrl,
         })),
         pagination: {
           currentPage: page,

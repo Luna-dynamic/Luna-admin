@@ -164,7 +164,7 @@ export interface ITaskMetadata {
 }
 
 // API Base Configuration
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || '';
+const API_BASE_URL = "/api";
 
 class TasksAPI {
   private async request<T>(

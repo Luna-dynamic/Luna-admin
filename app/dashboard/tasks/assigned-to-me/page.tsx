@@ -338,6 +338,7 @@ const AssignedToMePage = () => {
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState({
     status: 'all',
+    overdue: "false",
     priority: 'all',
     category: 'all',
     search: '',
@@ -346,7 +347,14 @@ const AssignedToMePage = () => {
   });
   const [currentPage, setCurrentPage] = useState(1);
 
-  const fetchTasks = useCallback(async () => {
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const status = params.get("status");
+    const overdue = params.get("overdue") === "true";
+    if (overdue || status) setFilters(prev => ({ ...prev, status: status || "all", overdue: String(overdue) }));
+  }, []);
+
+  const fetchTasks = useCallback(async (signal?: AbortSignal) => {
     try {
       setLoading(true);
       const params = new URLSearchParams({
@@ -356,6 +364,7 @@ const AssignedToMePage = () => {
       });
 
       const response = await fetch(`/api/tasks/assigned-to-me?${params}`, {
+        signal,
         headers: {
           'Content-Type': 'application/json',
         }
@@ -368,18 +377,20 @@ const AssignedToMePage = () => {
       const result = await response.json();
       setData(result);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load tasks');
+      if (!signal?.aborted) setError(err instanceof Error ? err.message : 'Failed to load tasks');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, [currentPage, filters]);
 
   useEffect(() => {
-    fetchTasks();
+    const controller = new AbortController();
+    fetchTasks(controller.signal);
+    return () => controller.abort();
   }, [fetchTasks]);
 
   const handleFilterChange = (key: string, value: string) => {
-    setFilters(prev => ({ ...prev, [key]: value }));
+    setFilters(prev => ({ ...prev, ...(key === "status" ? { overdue: "false" } : {}), [key]: value }));
     setCurrentPage(1);
   };
 
@@ -414,7 +425,7 @@ const AssignedToMePage = () => {
           <h2 className="text-xl font-semibold text-gray-900 mb-2">Error Loading Tasks</h2>
           <p className="text-gray-600 mb-4">{error}</p>
           <button 
-            onClick={fetchTasks}
+            onClick={() => { setError(null); fetchTasks(); }}
             className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors"
           >
             Retry
@@ -449,6 +460,10 @@ const AssignedToMePage = () => {
           </div>
         </motion.div>
 
+        {filters.overdue === "true" && (
+          <button className="mb-3 rounded-lg bg-red-100 px-3 py-2 text-sm text-red-800"
+            onClick={() => handleFilterChange("overdue", "false")}>Overdue only ×</button>
+        )}
         {/* Filters */}
         {data && (
           <FilterBar
@@ -474,7 +489,7 @@ const AssignedToMePage = () => {
             <CheckCircle className="w-12 h-12 text-gray-400 mx-auto mb-4" />
             <h3 className="text-lg font-medium text-gray-900 mb-2">No tasks found</h3>
             <p className="text-gray-600">
-              {filters.search || filters.status !== 'all' || filters.priority !== 'all' || filters.category !== 'all'
+              {filters.overdue === "true" || filters.search || filters.status !== 'all' || filters.priority !== 'all' || filters.category !== 'all'
                 ? 'Try adjusting your filters to see more tasks.'
                 : 'You have no tasks assigned to you at the moment.'}
             </p>

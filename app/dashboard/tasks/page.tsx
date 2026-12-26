@@ -16,7 +16,7 @@ import {
   User
 } from 'lucide-react';
 import { motion } from 'framer-motion';
-import { tasksApi, ITaskStats, ITask,  mockTasksResponse } from '@/lib/tasksApi';
+import { tasksApi, ITaskStats, ITask } from '@/lib/tasksApi';
 import Link from 'next/link';
 import { useAuth } from "@/context/AuthContext";
 import { WorkNavigation } from "@/components/admin/WorkNavigation";
@@ -81,7 +81,7 @@ const PriorityBadge = ({ priority }: { priority: string }) => {
 };
 
 // Recent Tasks Component
-const RecentTasks = ({ tasks }: { tasks: ITask[] }) => {
+const RecentTasks = ({ tasks, team }: { tasks: ITask[]; team: boolean }) => {
   // Helper function to strip HTML and get plain text preview
   const getPlainTextPreview = (html: string, maxLength: number = 80): string => {
     const temp = document.createElement('div');
@@ -97,7 +97,7 @@ const RecentTasks = ({ tasks }: { tasks: ITask[] }) => {
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-lg font-semibold text-gray-900">Recent Tasks</h3>
         <Link 
-          href="/dashboard/tasks/assigned-to-me"
+          href={team ? "/dashboard/workspace?area=tasks&team=true" : "/dashboard/tasks/assigned-to-me"}
           className="flex items-center gap-2 text-blue-600 hover:text-blue-700 text-sm font-medium transition-colors group"
         >
           View all
@@ -225,6 +225,7 @@ const CategoryChart = ({ data }: { data: ITaskStats['byCategory'] }) => {
 // Main Dashboard Component
 const TasksDashboard = () => {
   const { user } = useAuth();
+  const canAssign = user?.fullAdmin || user?.navigation?.assign;
   const [stats, setStats] = useState<ITaskStats | null>(null);
   const [recentTasks, setRecentTasks] = useState<ITask[]>([]);
   const [loading, setLoading] = useState(true);
@@ -235,24 +236,13 @@ const TasksDashboard = () => {
       try {
         setLoading(true);
         
-        // In development, use mock data
-        // Production API calls
-          const [statsResponse, tasksResponse] = await Promise.all([
-            tasksApi.getTaskStats(),
-            tasksApi.getTasks({ limit: 10, sortBy: 'createdAt', sortOrder: 'desc' })
-          ]);
-
-          if((statsResponse).success && statsResponse.stats){
-            setStats((statsResponse).stats);
-          }
-
-          if(tasksResponse.success && tasksResponse.data){
-            setRecentTasks(tasksResponse.data.tasks);
-          }
-          
+        const [statsResponse, tasksResponse] = await Promise.all([
+          tasksApi.getTaskStats(),
+          tasksApi.getTasks({ limit: 10, sortBy: 'createdAt', sortOrder: 'desc' })
+        ]);
+        setStats(statsResponse.stats);
+        setRecentTasks(tasksResponse.data.tasks);
       } catch (err) {
-        // setStats(mockTaskStats);
-          setRecentTasks(mockTasksResponse.tasks);
         setError(err instanceof Error ? err.message : 'Failed to load dashboard data');
       } finally {
         setLoading(false);
@@ -319,7 +309,7 @@ const TasksDashboard = () => {
               Welcome back! Here's an overview of your tasks.
             </p>
           </div>
-          <div className="flex gap-3 mt-4 sm:mt-0">
+          <div className="flex flex-wrap gap-3 mt-4 sm:mt-0">
             <Link
               href="/dashboard/tasks/assigned-to-me"
               className="flex items-center gap-2 px-4 py-2 text-gray-600 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
@@ -327,17 +317,19 @@ const TasksDashboard = () => {
               <User className="w-4 h-4" />
               Assigned to Me
             </Link>
-            <Link
-              href="/dashboard/tasks/assigned-by-me"
-              className="flex items-center gap-2 px-4 py-2 text-gray-600 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-            >
-              <Users className="w-4 h-4" />
-              Assigned by Me
-            </Link>
-            <Link href={'/dashboard/tasks/new'} className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">
-              <Plus className="w-4 h-4" />
-              New Task
-            </Link>
+            {canAssign && <>
+                <Link
+                  href="/dashboard/tasks/assigned-by-me"
+                  className="flex items-center gap-2 px-4 py-2 text-gray-600 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+                >
+                  <Users className="w-4 h-4" />
+                  Assigned by Me
+                </Link>
+                <Link href={'/dashboard/tasks/new'} className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">
+                  <Plus className="w-4 h-4" />
+                  New Task
+                </Link>
+            </>}
           </div>
         </motion.div>
 
@@ -387,7 +379,7 @@ const TasksDashboard = () => {
             transition={{ delay: 0.2 }}
             className="lg:col-span-2"
           >
-            <RecentTasks tasks={recentTasks} />
+            <RecentTasks tasks={recentTasks} team={!!user?.access && !!user.navigation?.review} />
           </motion.div>
 
           {/* Upcoming Deadlines */}
@@ -421,26 +413,31 @@ const TasksDashboard = () => {
           >
             <h3 className="text-lg font-semibold text-gray-900 mb-4">Quick Actions</h3>
             <div className="space-y-3">
-              <Link href={'/dashboard/tasks/new'} className="w-full flex items-center gap-3 p-3 text-left rounded-lg hover:bg-gray-50 transition-colors group">
-                <Plus className="w-5 h-5 text-blue-600" />
-                <span className="font-medium">Create New Task</span>
-                <ArrowRight className="w-4 h-4 text-gray-400 ml-auto opacity-0 group-hover:opacity-100 transition-opacity" />
-              </Link>
+              {canAssign && (
+                <Link href={'/dashboard/tasks/new'} className="w-full flex items-center gap-3 p-3 text-left rounded-lg hover:bg-gray-50 transition-colors group">
+                  <Plus className="w-5 h-5 text-blue-600" />
+                  <span className="font-medium">Create New Task</span>
+                  <ArrowRight className="w-4 h-4 text-gray-400 ml-auto opacity-0 group-hover:opacity-100 transition-opacity" />
+                </Link>
+              )}
               <Link href="/dashboard/tasks/assigned-to-me" className="w-full flex items-center gap-3 p-3 text-left rounded-lg hover:bg-gray-50 transition-colors group">
                 <User className="w-5 h-5 text-green-600" />
                 <span className="font-medium">Tasks Assigned to Me</span>
                 <ArrowRight className="w-4 h-4 text-gray-400 ml-auto opacity-0 group-hover:opacity-100 transition-opacity" />
               </Link>
-              <Link href="/dashboard/tasks/assigned-by-me" className="w-full flex items-center gap-3 p-3 text-left rounded-lg hover:bg-gray-50 transition-colors group">
-                <Users className="w-5 h-5 text-purple-600" />
-                <span className="font-medium">Tasks Assigned by Me</span>
-                <ArrowRight className="w-4 h-4 text-gray-400 ml-auto opacity-0 group-hover:opacity-100 transition-opacity" />
-              </Link>
-              <button className="w-full flex items-center gap-3 p-3 text-left rounded-lg hover:bg-gray-50 transition-colors group">
-                <Calendar className="w-5 h-5 text-orange-600" />
-                <span className="font-medium">View Calendar</span>
-                <ArrowRight className="w-4 h-4 text-gray-400 ml-auto opacity-0 group-hover:opacity-100 transition-opacity" />
-              </button>
+              {canAssign && (
+                <Link href="/dashboard/tasks/assigned-by-me" className="w-full flex items-center gap-3 p-3 text-left rounded-lg hover:bg-gray-50 transition-colors group">
+                  <Users className="w-5 h-5 text-purple-600" />
+                  <span className="font-medium">Tasks Assigned by Me</span>
+                  <ArrowRight className="w-4 h-4 text-gray-400 ml-auto opacity-0 group-hover:opacity-100 transition-opacity" />
+                </Link>
+              )}
+              {user?.navigation?.review && (
+                <Link href="/dashboard/workspace?area=tasks&team=true" className="flex items-center gap-3 p-3 rounded-lg hover:bg-gray-50">
+                  <Users className="w-5 h-5 text-orange-600" />
+                  <span className="font-medium">Team tasks</span>
+                </Link>
+              )}
             </div>
           </motion.div>
         </div>

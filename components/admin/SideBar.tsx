@@ -110,9 +110,11 @@ const Sidebar: React.FC<SidebarProps> = ({
   useEffect(() => {
     const section = pathname.split("/")[2] || "dashboard";
     setFilter("");
-    const current = section === "workspace" ? query.get("area") || "workspace" : section === "tasks" ? "taskDashboard" : section;
+    const task = pathname.split("/")[3];
+    const taskTab = { "assigned-to-me": "tasks", "assigned-by-me": "assignedBy", new: "assign" }[task];
+    const current = section === "workspace" ? query.get("area") || "workspace" : section === "tasks" ? taskTab || "taskDashboard" : section;
     setActiveTab(current);
-    setWorkOpen(["projects", "taskDashboard", "tasks", "assign", "review"].includes(current));
+    setWorkOpen(["projects", "taskDashboard", "tasks", "assignedBy", "assign", "review"].includes(current));
     onCloseSidebar();
   }, [pathname, query, setActiveTab]);
 

@@ -172,6 +172,11 @@ function checkRouteAccess(pathname: string, user?: AuthResult["user"]) {
     const nav = user.navigation;
     if (pathname.startsWith("/dashboard/tasks") && nav?.tasks) {
       const task = pathname.split("/")[3];
+      if (user.access?.mode === "position") {
+        if (!task || task === "assigned-to-me" || /^[a-f0-9]{24}$/i.test(task) ||
+            (nav.assign && ["new", "assigned-by-me"].includes(task))) return { allowed: true };
+        return { allowed: false, redirectTo: "/dashboard/tasks" };
+      }
       const area = task === "new" && nav.assign ? "assign" : "tasks";
       const item = /^[a-f0-9]{24}$/i.test(task) ? "&item=" + task : "";
       return { allowed: false, redirectTo: "/dashboard/workspace?area=" + area + item };

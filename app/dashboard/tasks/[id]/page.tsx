@@ -56,6 +56,11 @@ interface ITask {
   updatedAt: string;
   completedAt?: string;
   isOverdue: boolean;
+  assignedToMe: boolean;
+  assignedByMe: boolean;
+  canUpdate: boolean;
+  canReview: boolean;
+  reviewedBy?: string;
   ageInDays: number;
 }
 
@@ -177,8 +182,8 @@ const StatusUpdateForm = ({
     }
   };
 
-  const isAssignee = currentUser?.id === task.assignedTo.userId;
-  const isAssigner = currentUser?.id === task.assignedBy.userId;
+  const isAssignee = task.assignedToMe;
+  const isAssigner = task.assignedByMe;
 
   return (
     <div>
@@ -189,10 +194,10 @@ const StatusUpdateForm = ({
             onChange={(e) => setNewStatus(e.target.value)}
             className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
           >
-            <option value="pending">Pending</option>
+            <option value="pending" disabled={!!currentUser?.access}>Pending</option>
             <option value="in_progress">In Progress</option>
             <option value="completed">Completed</option>
-            <option value="cancelled">Cancelled</option>
+            {!currentUser?.access && <option value="cancelled">Cancelled</option>}
           </select>
         </div>
         {newStatus !== currentStatus && (
@@ -265,7 +270,7 @@ const TaskDetailPage = () => {
 
   // Auto-scroll to bottom of comments
   useEffect(() => {
-    commentsEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (task?.comments.length) commentsEndRef.current?.scrollIntoView({ behavior: 'smooth', block: "nearest" });
   }, [task?.comments]);
 
   // Send comment
@@ -285,7 +290,7 @@ const TaskDetailPage = () => {
         const result = await response.json();
         setTask(prev => prev ? {
           ...prev,
-          comments: [...prev.comments, result._doc]
+          comments: [...prev.comments, result]
         } : null);
         setNewComment('');
       } else {
@@ -299,8 +304,12 @@ const TaskDetailPage = () => {
     }
   };
 
-  const handleStatusUpdate = (newStatus: string) => {
-    setTask(prev => prev ? { ...prev, status: newStatus as any } : null);
+  const reviewTask = async () => {
+    const response = await fetch(`/api/tasks/${taskId}`, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ review: true }),
+    });
+    if (!response.ok) alert("This task could not be reviewed.");
+    await fetchTask();
   };
 
   if (loading) {
@@ -361,7 +370,7 @@ const TaskDetailPage = () => {
         <div className="max-w-4xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-4">
             <Link
-              href="/dashboard/tasks/assigned-to-me"
+              href={task.assignedByMe && !task.assignedToMe ? "/dashboard/tasks/assigned-by-me" : "/dashboard/tasks/assigned-to-me"}
               className="p-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
             >
               <ArrowLeft className="w-5 h-5" />
@@ -370,11 +379,7 @@ const TaskDetailPage = () => {
               <h1 className="text-2xl font-bold text-gray-900">Task Details</h1>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <button className="p-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors">
-              <MoreVertical className="w-5 h-5" />
-            </button>
-          </div>
+
         </div>
       </div>
 
@@ -404,8 +409,8 @@ const TaskDetailPage = () => {
 
               <div className="prose prose-sm max-w-none mb-6">
                 <div 
-                  className="text-gray-700 leading-relaxed rich-text-content"
-                  children={task.description.replace(/<[^>]+>/g, " ")}
+                  className="text-gray-700 leading-relaxed rich-text-content whitespace-pre-wrap"
+                  children={task.description.replace(/<\/?(?:div|p|li|br)\b[^>]*>/gi, "\n").replace(/<[^>]+>/g, "").trim()}
                   style={{
                     wordWrap: 'break-word',
                     overflowWrap: 'break-word'
@@ -439,17 +444,18 @@ const TaskDetailPage = () => {
                 </div>
               )}
 
-              {/* Status Update */}
-              <div className="border-t border-gray-200 pt-4">
+              {task.reviewedBy && <p className="text-sm text-green-700">Reviewed</p>}
+              {task.canReview && <button onClick={reviewTask} className="rounded-lg bg-blue-600 px-4 py-2 text-white">Mark reviewed</button>}
+              {task.canUpdate && <div className="border-t border-gray-200 pt-4">
                 <h4 className="text-sm font-medium text-gray-900 mb-3">Update Status</h4>
                 <StatusUpdateForm 
                   currentStatus={task.status}
                   taskId={task._id}
-                  onStatusUpdate={handleStatusUpdate}
+                  onStatusUpdate={fetchTask}
                   currentUser={currentUser}
                   task={task}
                 />
-              </div>
+              </div>}
             </motion.div>
 
             {/* Comments Section */}
@@ -489,6 +495,7 @@ const TaskDetailPage = () => {
                     </div>
                     <div className="flex-1">
                       <textarea
+                        maxLength={1000}
                         value={newComment}
                         onChange={(e) => setNewComment(e.target.value)}
                         placeholder="Add a comment..."
@@ -529,18 +536,18 @@ const TaskDetailPage = () => {
                   <User className="w-4 h-4 text-blue-600" />
                   <span className="text-sm font-medium text-blue-900">
                     Your Role: {
-                      currentUser?.id === task.assignedTo.userId 
+                      task.assignedToMe
                         ? 'Assignee' 
-                        : currentUser?.id === task.assignedBy.userId 
+                        : task.assignedByMe
                           ? 'Task Creator' 
                           : 'Viewer'
                     }
                   </span>
                 </div>
                 <p className="text-xs text-blue-700 mt-1">
-                  {currentUser?.id === task.assignedTo.userId && 'This task is assigned to you'}
-                  {currentUser?.id === task.assignedBy.userId && 'You created this task'}
-                  {currentUser?.id !== task.assignedTo.userId && currentUser?.id !== task.assignedBy.userId && 'You have access to view this task'}
+                  {task.assignedToMe && 'This task is assigned to you'}
+                  {task.assignedByMe && 'You created this task'}
+                  {!task.assignedToMe && !task.assignedByMe && 'You have access to view this task'}
                 </p>
               </div>
               
@@ -612,32 +619,7 @@ const TaskDetailPage = () => {
               </div>
             </motion.div>
 
-            {/* Quick Actions */}
-            <motion.div
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: 0.3 }}
-              className="bg-white rounded-lg shadow-sm border border-gray-200 p-6"
-            >
-              <h3 className="text-lg font-semibold text-gray-900 mb-4">Quick Actions</h3>
-              <div className="space-y-2">
-                <Link
-                  href={`/dashboard/tasks/${task._id}/edit`}
-                  className="w-full flex items-center gap-3 p-3 text-left rounded-lg hover:bg-gray-50 transition-colors text-sm"
-                >
-                  <Edit3 className="w-4 h-4 text-blue-600" />
-                  <span className="font-medium">Edit Task</span>
-                </Link>
-                <button className="w-full flex items-center gap-3 p-3 text-left rounded-lg hover:bg-gray-50 transition-colors text-sm">
-                  <Users className="w-4 h-4 text-green-600" />
-                  <span className="font-medium">Reassign Task</span>
-                </button>
-                <button className="w-full flex items-center gap-3 p-3 text-left rounded-lg hover:bg-gray-50 transition-colors text-sm text-red-600">
-                  <AlertTriangle className="w-4 h-4" />
-                  <span className="font-medium">Cancel Task</span>
-                </button>
-              </div>
-            </motion.div>
+
           </div>
         </div>
       </div>

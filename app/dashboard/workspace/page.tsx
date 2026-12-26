@@ -45,6 +45,7 @@ function WorkspaceContent() {
   const area = query.get("area") || "overview";
   const item = query.get("item");
   const { user, loading } = useAuth();
+  const showTeam = area === "tasks" && query.get("team") === "true" && user?.navigation?.review === true;
   const [work, setWork] = useState<Work>();
   const [choice, setChoice] = useState<number>();
   const [message, setMessage] = useState("");
@@ -65,12 +66,12 @@ function WorkspaceContent() {
   }
   useEffect(() => { load().catch(e => setMessage(e.message)); }, []);
   useEffect(() => {
-    setChoice(undefined);
+    setChoice(showTeam ? 0 : undefined);
 
     setAssigning(false);
     setLogging(false);
     setMessage("");
-  }, [area, item]);
+  }, [area, item, showTeam]);
   const financeArea = area === "export";
   const taskArea = ["tasks", "assign", "review"].includes(area);
   const choices = work?.teams.map((team, index) => ({ team, index })).filter(({ team }) => {
@@ -150,7 +151,7 @@ function WorkspaceContent() {
   return (
     <main className="max-w-5xl mx-auto space-y-5 text-gray-900">
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-3xl font-bold">{titles[area] || "My workspace"}</h1>
+        <h1 className="text-3xl font-bold">{showTeam && choice !== undefined ? "Team tasks" : titles[area] || "My workspace"}</h1>
         {user?.canManageStaff && <Link href="/dashboard/access" className={button}>Staff & Access</Link>}
       </header>
       {taskArea && permitted && <WorkNavigation user={user} active={area}/>}
@@ -240,7 +241,7 @@ function WorkspaceContent() {
             </div>}
             {!tasks.length && <p className="text-gray-500">{item ? "This task is unavailable in your current assignments." : area === "review" ? "No completed tasks awaiting review." : "No tasks in this view."}</p>}
             {tasks.map(t => <div key={t._id} className="border-t pt-3 space-y-1">
-              <h3 className="font-semibold"><Link href={"/dashboard/workspace?area=tasks&item=" + t._id} className="hover:underline">{t.title}</Link></h3>
+              <h3 className="font-semibold"><Link href={(user?.access || user?.fullAdmin ? "/dashboard/tasks/" : "/dashboard/workspace?area=tasks&item=") + t._id} className="hover:underline">{t.title}</Link></h3>
               <p className="text-sm text-gray-500">{t.department} {t.project} · {t.priority} {late(t) && <strong className="text-red-700"> · Overdue</strong>} {t.dueDate && " · Due " + new Date(t.dueDate).toLocaleDateString("en-GB", { timeZone: "Africa/Nairobi" })}</p>
               <p className="text-sm whitespace-pre-wrap">{t.description}</p>
               <p className="text-sm text-gray-500">{t.assignedTo.name} · {t.status.replace("_", " ")}{t.reviewedBy && " · Reviewed"}</p>
