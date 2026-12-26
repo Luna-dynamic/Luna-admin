@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
+import { sendMentionEmails } from "./projectMentionEmails";
 import type { ClientSession } from "mongoose";
 import { connectDB } from "@/lib/db";
 import { notifyProjectChange } from "./projectNotifications";
@@ -26,23 +27,25 @@ export async function recordProjectAction(session: ClientSession, user: IUser, i
   await Project.db.collection<typeof entry>("project_audit").insertOne(entry, { session });
 }
 
-export type Mutation = { description: string; fields?: object; evidence?: object; result?: object; milestoneEvents?: string[] };
+export type Mutation = { description: string; fields?: object; evidence?: object; result?: object; milestoneEvents?: string[]; mentionComment?: string };
 export async function changeProject(user: IUser, id: string, revision: number | undefined,
   apply: (project: StoredProject, session: ClientSession) => Promise<Mutation>, status = 200) {
   const { connection } = await connectDB();
   try {
-    return await connection.transaction(async session => {
+    const { response, mentionComment } = await connection.transaction(async session => {
       const project = await getProject(user, id, session);
       requireProject(project, "Project unavailable.", 404);
       const current = project.revision ?? 0;
       requireProject(revision === undefined || revision === current, "The project changed. Reload and try again.", 409);
-      const { fields, description, evidence, result, milestoneEvents } = await apply(project, session);
+      const { fields, description, evidence, result, milestoneEvents, mentionComment } = await apply(project, session);
       const saved = await Project.updateOne({ _id: id, revision: project.revision ?? { $exists: false } },
         { $set: fields || {}, $inc: { revision: 1 }, $push: { activity: event(user, description) } }, { session });
       requireProject(saved.modifiedCount, "The project changed. Reload and try again.", 409);
       await recordProjectAction(session, user, id, current + 1, description, evidence);
       await notifyProjectChange(session, user, project, fields || {}, description, milestoneEvents);
-      return NextResponse.json({ id, revision: current + 1, ...result }, { status });
+      return { response: NextResponse.json({ id, revision: current + 1, ...result }, { status }), mentionComment };
     });
+    if (mentionComment) after(() => sendMentionEmails(mentionComment));
+    return response;
   } catch (error) { return projectFailure(error); }
 }

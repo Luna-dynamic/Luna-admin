@@ -6,8 +6,8 @@ export const money = (value: number, currency: string) => (currency ? currency +
   value.toLocaleString("en-GB", { maximumFractionDigits: 2 });
 export const percent = (n?: number | null) => n == null ? "—" : n.toLocaleString("en-GB", { maximumFractionDigits: 1 }) + "%";
 const colors: Record<Health, string> = {
-  Green: "bg-emerald-50 text-emerald-800", Amber: "bg-amber-50 text-amber-900",
-  Red: "bg-red-50 text-red-800", Unrated: "bg-slate-100 text-slate-700",
+  Green: "bg-sky-50 text-blue-800", Amber: "bg-red-50 text-red-900",
+  Red: "bg-red-50 text-red-800", Unrated: "bg-blue-50 text-slate-700",
 };
 
 export function HealthBar({ project }: { project: Project }) {
@@ -69,8 +69,8 @@ export function Rollup({ data }: { data: Portfolio }) {
     {!data.rights.readOnly && <section className={panel + " space-y-3"}>
       <h2 className="font-semibold">Governance & escalation inbox</h2>
       {!data.inbox.length && <p className="text-sm text-slate-600">No decisions or escalations awaiting your review.</p>}
-      {data.inbox.map((item, index) => <Link key={index} className="flex flex-wrap gap-2 justify-between border-t pt-3 hover:text-orange-700"
-        href={"/dashboard/projects/" + item.project + "?tab=" + item.tab}><span className="flex gap-3 items-center"><ProjectAvatar project={item} compact/>{item.name}</span><b>{item.title}</b></Link>)}
+      {data.inbox.map((item, index) => <Link key={index} className="flex flex-wrap gap-2 justify-between border-t pt-3 hover:text-blue-700"
+        href={"/dashboard/projects/" + item.project + "?tab=" + item.tab + (item.decision ? "&decision=" + item.decision : "")}><span className="flex gap-3 items-center"><ProjectAvatar project={item} compact/>{item.name}</span><b>{item.title}</b></Link>)}
     </section>}
   </>;
 }

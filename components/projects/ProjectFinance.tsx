@@ -12,10 +12,10 @@ import { prepareAttachments, validateFiles } from "@/lib/attachments";
 import { panel, plainButton } from "./ProjectForms";
 
 const actions = [
-  { id: "invoice", name: "Generate Invoice", icon: FileText, color: "bg-orange-600" },
+  { id: "invoice", name: "Generate Invoice", icon: FileText, color: "bg-blue-600" },
   { id: "claim", name: "Expense Claim", icon: Receipt, color: "bg-blue-600" },
-  { id: "income", name: "Add Income", icon: TrendingUp, color: "bg-green-600" },
-  { id: "expenditure", name: "Add Expense", icon: TrendingDown, color: "bg-orange-500" },
+  { id: "income", name: "Add Income", icon: TrendingUp, color: "bg-blue-600" },
+  { id: "expenditure", name: "Add Expense", icon: TrendingDown, color: "bg-sky-500" },
 ] as const;
 type Action = typeof actions[number]["id"];
 

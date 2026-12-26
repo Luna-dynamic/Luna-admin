@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Building2, Reply } from "lucide-react";
-import { openProject, type ProjectDetail, type Member, type Milestone, type MilestoneComment } from "@/lib/projects";
+import { useEffect, useState } from "react";
+import { Building2 } from "lucide-react";
+import { departmentThemes, openProject, type ProjectDepartment, type ProjectDetail, type Member, type Milestone } from "@/lib/projects";
 import { Drawer, field, mainButton, plainButton, request } from "./ProjectForms";
-import { FilePicker, Attachments } from "./Attachments";
+import { FilePicker } from "./Attachments";
 
 type Choice = Member & { positionId: string; guestRole?: string };
 export function useDirectory(project: string, guests = false) {
@@ -32,18 +32,18 @@ export function ProjectTeam({ data, manage, edit, add, configure }: {
   const departments = p.departments || [];
   const unassigned = members.filter(m => m !== owner && m !== chief && !departments.some(d => d.members.includes(keyOf(m))));
   const canConfigure = manage && !data.decisions.some(d => d.state === "Pending");
-  function profile(person: Member) {
+  function profile(person: Member, department?: ProjectDepartment) {
     const key = keyOf(person);
-    const role = p.assignments?.find(a => a.key === key);
+    const role = department?.roles?.find(a => a.key === key) || p.assignments?.find(a => a.key === key);
     return <article key={key} className="flex items-start gap-3 min-w-0">
-      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-slate-100 font-semibold text-xs text-slate-700">
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-blue-50 font-semibold text-xs text-slate-700">
         {person.name.split(/\s+/).slice(0, 2).map(w => w[0]).join("").toUpperCase()}
       </span>
       <div className="min-w-0 flex-1 break-words">
         <h4 className="font-semibold">{person.name}</h4>
         <p className="text-xs text-slate-500">{person.title} {person.pfNumber}</p>
         {role && <div className="mt-2 text-sm"><b>{role.title}</b><p className="whitespace-pre-wrap">{role.responsibilities}</p></div>}
-        {manage && <button className="mt-2 text-orange-700 text-sm font-medium hover:underline" onClick={() => edit(key)}>Edit project role</button>}
+        {manage && <button className="mt-2 text-blue-700 text-sm font-medium hover:underline" onClick={() => edit(key)}>Edit project role</button>}
       </div>
     </article>;
   }
@@ -59,9 +59,9 @@ export function ProjectTeam({ data, manage, edit, add, configure }: {
       {[{ title: "Project owner", person: owner }, { title: "Chief Specialist", person: chief }].map(({ title, person }, i) =>
         <div key={title} className="grid justify-items-center w-full">
           {i > 0 && <div className="w-px h-6 bg-slate-300"/>}
-          <div className={"w-full max-w-md rounded-2xl border bg-white p-5 shadow-sm " + (i ? "border-slate-200" : "border-orange-200")}>
-            <h3 className={"mb-3 text-sm font-semibold " + (i ? "text-slate-600" : "text-orange-800")}>{title}</h3>
-            {person ? profile(person) : canConfigure ? <button onClick={configure} className="text-sm text-orange-700">Assign {title}</button> :
+          <div className={"w-full max-w-md rounded-2xl border bg-white p-5 shadow-sm " + (i ? "border-blue-200" : "border-blue-200")}>
+            <h3 className={"mb-3 text-sm font-semibold " + (i ? "text-slate-600" : "text-blue-800")}>{title}</h3>
+            {person ? profile(person) : canConfigure ? <button onClick={configure} className="text-sm text-blue-700">Assign {title}</button> :
               <p className="text-sm text-slate-500">Unassigned</p>}
           </div>
         </div>)}
@@ -69,20 +69,22 @@ export function ProjectTeam({ data, manage, edit, add, configure }: {
       <div className="grid gap-4 w-full sm:grid-cols-2 xl:grid-cols-3">
         {departments.map(d => {
           const team = members.filter(m => m !== owner && m !== chief && d.members.includes(keyOf(m)));
-          return <section key={d.id} className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-            <div className="flex gap-3 items-center bg-slate-50 p-4 border-b border-slate-200">
-              <Building2 size={18} className="text-slate-500 shrink-0"/>
+          const theme = departmentThemes[d.theme || "Ocean"];
+          return <section key={d.id} className="rounded-2xl border border-blue-100 bg-white shadow-sm overflow-hidden"
+            style={{ borderTop: "4px solid " + theme }}>
+            <div className="flex gap-3 items-center p-4 border-b border-blue-100" style={{ backgroundColor: theme + "12" }}>
+              <Building2 size={18} style={{ color: theme }} className="shrink-0"/>
               <h3 className="font-semibold flex-1 break-words min-w-0">{d.name}</h3>
               <span className="text-sm text-slate-600">{team.length}</span>
             </div>
-            <div className="p-4 space-y-5">{team.length ? team.map(profile) : <p className="text-sm text-slate-500">No members assigned</p>}</div>
+            <div className="p-4 space-y-5">{team.length ? team.map(person => profile(person, d)) : <p className="text-sm text-slate-500">No members assigned</p>}</div>
           </section>;
         })}
       </div>
     </div>
-    {unassigned.length > 0 && <section className="rounded-xl border border-dashed border-slate-300 p-5 space-y-4">
+    {unassigned.length > 0 && <section className="rounded-xl border border-dashed border-blue-300 p-5 space-y-4">
       <h3 className="font-semibold text-slate-600">Awaiting department assignment</h3>
-      <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{unassigned.map(profile)}</div>
+      <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{unassigned.map(person => profile(person))}</div>
     </section>}
   </section>;
 }
@@ -104,7 +106,10 @@ export function MemberEditor({ data, selected, close, save, errorMessage }: {
       e.preventDefault();
       const form = new FormData(e.currentTarget);
       setBusy(true);
-      try { if (await save({ action: "member", key, departmentId: form.get("department") ?? undefined, title: form.get("title"), responsibilities: form.get("responsibilities") })) close(); }
+      const departmentRoles = assignable && departments.length ? form.getAll("department").map(id => ({
+        departmentId: id, title: form.get("title-" + id), responsibilities: form.get("duties-" + id),
+      })) : undefined;
+      try { if (await save({ action: "member", key, departmentRoles, title: form.get("title"), responsibilities: form.get("responsibilities") })) close(); }
       finally { setBusy(false); }
     }}>
       {!selected && <input type="search" className={field} placeholder="Find a company member" value={search} onChange={e => setSearch(e.target.value)}/>}
@@ -113,22 +118,40 @@ export function MemberEditor({ data, selected, close, save, errorMessage }: {
         {options.map(a => <option key={a.positionId} value={a.positionId}>{a.name} · {a.title}</option>)}
       </select></label>
       <div key={key} className="space-y-4">
-        {assignable && departments.length > 0 && <label className="block">Department
-          <select className={field} name="department" defaultValue={departments.find(d => d.members.includes(key))?.id || ""}>
-            <option value="">Unassigned</option>
-            {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </select>
-        </label>}
+        {assignable && departments.length > 0 && <fieldset className="space-y-3">
+          <legend className="font-semibold">Departments and roles</legend>
+          {departments.map(d => <DepartmentRole key={d.id} department={d} member={key} fallback={role}/>)}
+        </fieldset>}
         <label className="block">Project role<input name="title" className={field} defaultValue={role?.title} maxLength={120}
-          required placeholder="e.g. Site coordinator"/></label>
+          required={!assignable || !departments.length} placeholder="e.g. Site coordinator"/></label>
         <label className="block">Responsibilities and deliverables<textarea name="responsibilities" className={field}
-          defaultValue={role?.responsibilities} maxLength={1500} rows={5} required/></label>
+          defaultValue={role?.responsibilities} maxLength={1500} rows={3} required={!assignable || !departments.length}/></label>
       </div>
       <p className="text-sm text-slate-600">This role describes work on this project. Company permissions follow the active position.</p>
       {(error || errorMessage) && <p role="alert" className="text-red-700">{error || errorMessage}</p>}
       <button className={mainButton} disabled={busy || !key}>{selected ? "Save role" : "Add member"}</button>
     </form>
   </Drawer>;
+}
+
+function DepartmentRole({ department, member, fallback }: {
+  department: ProjectDepartment; member: string; fallback?: { title: string; responsibilities: string };
+}) {
+  const [selected, setSelected] = useState(department.members.includes(member));
+  const role = department.roles?.find(r => r.key === member) || (selected ? fallback : undefined);
+  return <div className="p-3 rounded-xl border border-blue-200 space-y-2">
+    <label className="flex items-center gap-2 font-medium">
+      <input type="checkbox" name="department" checked={selected} value={department.id} onChange={e => setSelected(e.target.checked)}/>
+      <span className="h-3 w-3 rounded-full" style={{ backgroundColor: departmentThemes[department.theme || "Ocean"] }}/>
+      {department.name}
+    </label>
+    {selected && <div className="space-y-2">
+      <label className="block text-sm">Role in {department.name}<input className={field} name={"title-" + department.id}
+        required maxLength={120} defaultValue={role?.title}/></label>
+      <label className="block text-sm">Responsibilities in {department.name}<textarea className={field} name={"duties-" + department.id}
+        rows={2} maxLength={1500} defaultValue={role?.responsibilities}/></label>
+    </div>}
+  </div>;
 }
 
 export function MilestoneComposer({ data, close, publish, errorMessage }: {
@@ -173,10 +196,10 @@ export function MilestoneComposer({ data, close, publish, errorMessage }: {
           {shown.map(a => <label key={a.positionId} className="flex items-start gap-2 py-2">
             <input className="mt-1" type="checkbox" checked={responsible.includes(a.positionId)} onChange={e =>
               setResponsible(e.target.checked ? [...responsible, a.positionId] : responsible.filter(k => k !== a.positionId))}/>
-            <span>{a.name} · {a.title}{!p.members.includes(a.id) && <span className="text-orange-700"> · Add to project</span>}</span>
+            <span>{a.name} · {a.title}{!p.members.includes(a.id) && <span className="text-blue-700"> · Add to project</span>}</span>
           </label>)}
         </div>
-        {added.length > 0 && <p className="text-orange-800">New project members · {added.map(a => a.name).join(", ")}</p>}
+        {added.length > 0 && <p className="text-blue-800">New project members · {added.map(a => a.name).join(", ")}</p>}
       </fieldset>
       <label className="block">Acceptance criteria<textarea name="acceptance" className={field} rows={3} maxLength={1500}/></label>
       <label className="block">Checklist (one item per line)<textarea name="checklist" className={field} rows={3}/></label>
@@ -189,74 +212,4 @@ export function MilestoneComposer({ data, close, publish, errorMessage }: {
       <button className={mainButton} disabled={busy}>Create milestone</button>
     </form>
   </Drawer>;
-}
-
-export function Conversation({ data, milestone, publish }: {
-  data: ProjectDetail; milestone: Milestone; publish: (form: FormData) => Promise<boolean>;
-}) {
-  const [files, setFiles] = useState<File[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [parentId, setParentId] = useState("");
-  const input = useRef<HTMLTextAreaElement>(null);
-  const comments = data.comments.filter(c => c.milestone === milestone.id);
-  const project = data.project.id;
-  const writable = data.member && openProject(data.project);
-  const byId = new Map(comments.map(c => [c.id, c]));
-  const parent = byId.get(parentId);
-  const threads = new Map<string, MilestoneComment[]>();
-  const roots = new Map<string, string>();
-  for (const comment of comments) {
-    const root = roots.get(comment.parentId || "") || comment.id;
-    roots.set(comment.id, root);
-    const thread = threads.get(root) || [];
-    thread.push(comment);
-    threads.set(root, thread);
-  }
-  function reply(id: string) {
-    setParentId(id);
-    input.current?.focus();
-  }
-  return <section className="space-y-3 border-t pt-4">
-    <div className="flex items-center justify-between gap-2">
-      <h3 className="font-semibold">Discussion ({comments.length})</h3>
-      {writable && <button className="text-sm font-semibold text-orange-700" disabled={busy} onClick={() => reply("")}>New comment</button>}
-    </div>
-    {[...threads].map(([root, thread]) => <section key={root} className="rounded-xl border border-slate-200 p-3 sm:p-4">
-      {thread.map(c => <article key={c.id} className={"space-y-2 " + (c.id === root ? "" : "mt-3 border-l-2 border-orange-200 pl-3 sm:ml-5")}>
-        <div className="flex flex-wrap justify-between gap-2 text-sm"><b>{c.author}</b>
-          <time className="text-xs text-slate-500">{new Date(c.at).toLocaleString()}</time>
-        </div>
-        {c.parentId && <p className="text-xs text-slate-500">In reply to {byId.get(c.parentId)?.author}</p>}
-        <p className="whitespace-pre-wrap break-words text-sm">{c.message}</p>
-        <Attachments project={project} files={c.files} milestone/>
-        {writable && <button disabled={busy} onClick={() => reply(c.id)} className="flex gap-1 items-center text-sm font-semibold text-orange-700">
-          <Reply size={15}/>Reply
-        </button>}
-      </article>)}
-    </section>)}
-    {writable && <form className="space-y-2" onSubmit={async e => {
-      e.preventDefault();
-      if (busy) return;
-      const form = new FormData(e.currentTarget);
-      form.set("action", "comment");
-      form.set("project", project);
-      form.set("revision", String(data.project.revision));
-      form.set("milestone", milestone.id);
-      if (parent) form.set("parentId", parent.id);
-      for (const file of files) form.append("file", file);
-      setBusy(true);
-      try { if (await publish(form)) { setMessage(""); setFiles([]); setParentId(""); } }
-      finally { setBusy(false); }
-    }}>
-      {parent && <div className="flex items-center justify-between gap-3 rounded-lg bg-orange-50 p-3 text-sm">
-        <div className="min-w-0"><b>Replying to {parent.author}</b><p className="truncate">{parent.message || parent.files[0]?.name}</p></div>
-        <button type="button" disabled={busy} className="shrink-0 text-orange-800" onClick={() => reply("")}>Cancel reply</button>
-      </div>}
-      <textarea ref={input} className={field} rows={2} aria-label="Milestone comment" name="message" value={message}
-        onChange={e => setMessage(e.target.value)} disabled={busy} maxLength={4000} placeholder={parent ? "Write a reply" : "Message the project team"}/>
-      <FilePicker files={files} change={setFiles}/>
-      <button className={plainButton} disabled={busy || !message.trim() && !files.length}>{parent ? "Send reply" : "Send comment"}</button>
-    </form>}
-  </section>;
 }

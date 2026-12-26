@@ -2,16 +2,16 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Conversation } from "./ProjectPeople";
+import { Conversation } from "./ProjectDiscussion";
 import { Attachments } from "./Attachments";
 import { businessDate, openProject, milestoneProgress, type Milestone } from "@/lib/projects";
 import { type Actions, NoteForm } from "./ProjectGovernance";
 import { field, panel, dates, mainButton, plainButton, Progress } from "./ProjectForms";
 import { PostCard } from "./ProjectUpdates";
 
-type Props = Actions & { selected?: string; edit: (id?: string) => void; create: () => void; comment: (form: FormData) => Promise<boolean>; post: (id: string) => void };
+type Props = Actions & { selected?: string; commentId?: string; edit: (id?: string) => void; create: () => void; comment: (form: FormData) => Promise<boolean>; post: (id: string) => void };
 
-export function Milestones({ data, busy, send, edit, create, comment, post, selected }: Props) {
+export function Milestones({ data, busy, send, edit, create, comment, post, selected, commentId }: Props) {
   const { project: p, rights, tasks, decisions } = data;
   const [focus, setFocus] = useState(selected || "");
   const [filter, setFilter] = useState("");
@@ -42,13 +42,13 @@ export function Milestones({ data, busy, send, edit, create, comment, post, sele
     <Progress value={p.progress}/>
     <div className="flex flex-wrap gap-2">
       {["", ...counts].map(key => <button className={"px-3 py-2 rounded-lg text-sm " + (filter === key ?
-        "bg-orange-100 text-orange-900 font-semibold" : "bg-slate-50 text-slate-700")} key={key}
+        "bg-blue-100 text-blue-900 font-semibold" : "bg-sky-50 text-slate-700")} key={key}
         aria-pressed={filter === key} onClick={() => setFilter(filter === key ? "" : key)}>
         {key || "All"} · {key ? list.filter(m => status(m) === key).length : list.length}
       </button>)}
     </div>
     {list.length > 0 && <input className={field} type="search" placeholder="Find a milestone" aria-label="Find a milestone" value={search} onChange={e => setSearch(e.target.value)}/>}
-    {gate && <p className="text-amber-900">The plan is awaiting review. <Link className="underline" href="?tab=Governance">View decision</Link></p>}
+    {gate && <p className="text-red-900">The plan is awaiting review. <Link className="underline" href="?tab=Governance">View decision</Link></p>}
     {!rows.length && <p>{list.length ? "No matching milestones." : "No milestones yet."}</p>}
     {rows.length > 0 && !external && p.start && p.end && <div className="flex justify-between text-xs text-slate-600">
       <span>{dates(p.start)}</span><span>Planned schedule</span><span>{dates(p.end)}</span>
@@ -68,17 +68,17 @@ export function Milestones({ data, busy, send, edit, create, comment, post, sele
       const startAt = offset(m.start || m.due);
       const endAt = offset(m.due);
       const posts = data.posts.filter(post => post.milestone === m.id);
-      return <article key={m.id} className="rounded-xl border border-slate-200 p-4 space-y-3">
+      return <article key={m.id} className="rounded-xl border border-blue-200 p-4 space-y-3">
         <button type="button" className="flex w-full items-start gap-3 text-left" aria-expanded={focus === m.id}
           onClick={() => setFocus(focus === m.id ? "" : m.id)}>
           <span className="flex-1 min-w-0"><b className="break-words">{m.title}</b>
             <span className="block text-sm text-slate-600 mt-1">{m.start && dates(m.start) + " – "}{dates(m.due)}
               {lead && " · " + lead.name}</span></span>
           <span className={"shrink-0 rounded-md px-2 py-1 text-xs font-semibold " + (state === "Complete" ?
-            "bg-emerald-50 text-emerald-800" : ["Blocked", "Overdue"].includes(state) ? "bg-red-50 text-red-800" : "bg-slate-100 text-slate-700")}>{state}</span>
+            "bg-sky-50 text-blue-800" : ["Blocked", "Overdue"].includes(state) ? "bg-red-50 text-red-800" : "bg-blue-50 text-slate-700")}>{state}</span>
         </button>
-        {!external && p.start && p.end && m.due && <div className="relative h-2 bg-slate-100 rounded-full" aria-label="Planned schedule">
-          <span className={"absolute h-full rounded-full " + (m.done ? "bg-emerald-600" : state === "Overdue" ? "bg-red-500" : "bg-orange-500")}
+        {!external && p.start && p.end && m.due && <div className="relative h-2 bg-blue-50 rounded-full" aria-label="Planned schedule">
+          <span className={"absolute h-full rounded-full " + (m.done ? "bg-blue-600" : state === "Overdue" ? "bg-red-500" : "bg-sky-500")}
             style={{ left: Math.min(98, startAt) + "%", width: Math.max(2, endAt - startAt) + "%" }}/>
           {today >= p.start && today <= p.end && <span className="absolute -top-1 h-4 border-l-2 border-slate-700" style={{ left: offset(today) + "%" }} title="Today"/>}
         </div>}
@@ -93,7 +93,7 @@ export function Milestones({ data, busy, send, edit, create, comment, post, sele
           {!!m.dependsOn?.length && <div><h3 className="font-semibold">Prerequisites</h3>
             {m.dependsOn.map(id => {
               const dependency = list.find(n => n.id === id);
-              return dependency && <button className="block text-orange-700 text-sm" key={id} onClick={() => setFocus(id)}>
+              return dependency && <button className="block text-blue-700 text-sm" key={id} onClick={() => setFocus(id)}>
                 {dependency.title} · {status(dependency)}
               </button>;
             })}
@@ -111,14 +111,16 @@ export function Milestones({ data, busy, send, edit, create, comment, post, sele
           <div className="flex flex-wrap gap-2">
             {canEdit && !m.done && !gate && !m.inReview && <button className={plainButton} onClick={() => edit(m.id)}>Edit milestone</button>}
             {(rights.canRequest || data.member && openProject(p)) && <button className={plainButton} onClick={() => post(m.id)}>Post an update</button>}
-            {state === "In review" && rights.finance && <Link href="?tab=Governance" className={plainButton}>View review</Link>}
+            {state === "In review" && decisions.some(d => d.target === m.id && d.state === "Pending") &&
+              <Link href={"?tab=Governance&decision=" + decisions.find(d => d.target === m.id && d.state === "Pending")!.id}
+                className={plainButton}>View review</Link>}
             {rights.manage && openProject(p) && m.done && !gate && <button className={plainButton} disabled={busy}
               onClick={() => confirm("Reopen this milestone?") && send({ action: "milestone", id: m.id, done: false })}>Reopen</button>}
           </div>
           {editable && (ready ? <NoteForm title="Submit for review" button="Request sign-off" busy={busy}
             submit={evidence => send({ action: "milestone", id: m.id, done: true, evidence })}>Completion evidence</NoteForm> :
             <p className="text-sm text-slate-600">Finish the checklist and confirm any existing work before requesting sign-off.</p>)}
-          {(data.member || rights.manage) && <Conversation data={data} milestone={m} publish={comment}/>}
+          {(data.member || rights.manage) && <Conversation key={m.id} data={data} milestone={m.id} publish={comment} focus={commentId}/>}
         </div>}
       </article>;
     })}

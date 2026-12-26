@@ -19,7 +19,7 @@ export async function readFiles(form: FormData) {
   return uploads;
 }
 
-export async function storeFiles(project: string, ref: { milestone: string; comment?: string }, files: Upload[], session: ClientSession) {
+export async function storeFiles(project: string, ref: { milestone: string; comment?: string } | { conversation: string }, files: Upload[], session: ClientSession) {
   if (files.length) await updateFiles().insertMany(files.map(file => ({ ...file, project, ...ref })), { session });
   return files.map(file => ({ id: file.id, name: file.name, size: file.bytes.length }));
 }

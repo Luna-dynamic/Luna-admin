@@ -34,9 +34,9 @@ export default function ProjectsPage() {
     .sort((a, b) => sort === "name" ? a.name.localeCompare(b.name) : sort === "progress" ? b.progress - a.progress :
       sort === "end" ? (a.end || "9999").localeCompare(b.end || "9999") : b.updatedAt.localeCompare(a.updatedAt));
 
-  return <main className="max-w-7xl mx-auto space-y-6 text-slate-900">
+  return <main className="max-w-7xl mx-auto space-y-6 text-blue-950">
     <div className="flex flex-wrap items-center justify-between gap-4">
-      <div><h1 className="text-3xl font-bold tracking-tight">Pathways / Projects</h1>
+      <div><h1 className="text-3xl font-bold tracking-tight text-blue-950">Pathways / Projects</h1>
         {data && <p className="text-sm text-slate-600">{external ? "Shared projects" : "Portfolio command center"} · {data.rights.role}</p>}
       </div>
       {data?.admin && <div className="flex flex-wrap gap-2">
@@ -45,12 +45,12 @@ export default function ProjectsPage() {
       </div>}
     </div>
     <WorkNavigation user={user} active="projects"/>
-    {message && <p role="status" className="bg-orange-50 rounded-lg px-4 py-3">{message}</p>}
+    {message && <p role="status" className="bg-blue-50 rounded-lg px-4 py-3">{message}</p>}
     {data && <>
       <Rollup data={data}/>
       {!external && <section className="grid grid-cols-2 xl:grid-cols-4 gap-3">
         {cards.map(({ label, value, icon: Icon }) => <button key={label} aria-pressed={status === value} onClick={() => setStatus(status === value ? "" : value)}
-          className={panel + " text-left hover:border-orange-400 transition-colors " + (status === value ? "ring-1 ring-orange-400" : "")}>
+          className={panel + " text-left hover:border-blue-400 transition-colors " + (status === value ? "ring-1 ring-blue-400" : "")}>
           <div className="flex justify-between gap-2 text-slate-600 text-sm"><span>{label}</span><Icon size={18}/></div>
           <div className="text-3xl font-bold mt-3">{projects.filter(p => !value || (value === "Overdue" ? isLate(p) : p.status === value)).length}</div>
         </button>)}
@@ -73,7 +73,7 @@ export default function ProjectsPage() {
       {!filtered.length && <p className={panel}>{projects.length ? "No projects match these filters." : "No projects yet."}</p>}
       <div className="grid lg:grid-cols-2 2xl:grid-cols-3 gap-4">
         {filtered.map(p => <Link key={p.id} href={"/dashboard/projects/" + p.id}
-          className={panel + " flex flex-col gap-4 hover:shadow-md hover:border-orange-300 transition-all"}>
+          className={panel + " flex flex-col gap-4 hover:shadow-md hover:border-blue-300 transition-all border-t-4 border-t-blue-600"}>
           <div className="flex items-start justify-between gap-3"><span className="text-xs uppercase text-slate-500 font-medium">{p.sharedView ? "Shared project" : p.category || "Uncategorized"}</span><Badge status={p.status}/></div>
           <div className="flex items-start gap-3 flex-1">
             <ProjectAvatar project={p}/>
@@ -88,7 +88,7 @@ export default function ProjectsPage() {
           <p className="text-sm">{p.milestones.filter(m => m.done).length} of {p.milestones.length} milestones complete
             {p.milestones.some(m => !m.done && m.due && m.due < businessDate()) && <strong className="text-red-700"> · Overdue</strong>}
           </p>
-          <div className="border-t border-slate-100 pt-3 text-sm text-slate-600 space-y-2">
+          <div className="border-t border-blue-100 pt-3 text-sm text-slate-600 space-y-2">
             {!p.sharedView && <p className="flex gap-2 items-center"><CalendarDays size={15}/>{dates(p.start)} to {dates(p.end)}</p>}
             <p className="text-xs text-slate-500">Updated {dates(p.updatedAt)}</p>
           </div>

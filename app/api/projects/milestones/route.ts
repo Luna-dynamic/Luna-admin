@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { saveComment } from "@/lib/projectConversations";
 import { randomUUID } from "node:crypto";
 import type { IUser } from "@/models/User";
 import { withAuth } from "@/lib/api-middleware";
@@ -11,13 +12,12 @@ import { milestoneInput, validatePlan } from "@/lib/projectMilestones";
 import { readFiles, storeFiles, download } from "@/lib/projectFiles";
 import { updateFiles } from "@/lib/projectUpdates";
 import { openProject } from "@/lib/projects";
-import Project from "@/models/Project";
+
 
 type Request = NextRequest & { user: IUser };
 const unavailable = () => NextResponse.json({ message: "Attachment unavailable." }, { status: 404 });
 const input = milestoneInput.pick({ title: true, start: true, due: true, lead: true, responsible: true,
   acceptance: true, dependsOn: true, checklist: true });
-const comment = z.object({ milestone: z.string().uuid(), parentId: z.string().uuid().optional(), message: z.string().trim().max(4000) });
 
 export const GET = withAuth(async ({ user, nextUrl }: Request) => {
   await connectDB();
@@ -47,22 +47,9 @@ export const POST = withAuth(async (request: Request) => {
       requireProject(projectMember(user, p) || rights.manage, "Join this project to participate.");
       requireProject(openProject(p), "This project is frozen or closed.", 409);
       if (action === "comment") {
-        const parsed = comment.safeParse(Object.fromEntries(form));
-        requireProject(parsed.success && (parsed.data.message || uploads.length), "Write a comment or attach a file.", 400);
-        const { milestone, message, parentId } = parsed.data;
-        requireProject(p.milestones.some(m => m.id === milestone), "Milestone unavailable.", 404);
-        const comments = Project.db.collection("milestone_comments");
-        if (parentId) {
-          requireProject(await comments.findOne({ project, milestone, id: parentId }, { session, projection: { _id: 1 } }),
-            "The original comment is unavailable on this milestone.", 404);
-        }
-        const id = randomUUID();
-        const files = await storeFiles(project, { milestone, comment: id }, uploads, session);
-        await comments.insertOne({
-          id, project, milestone, parentId, files, message, author: user.name, at: new Date().toISOString(), userId: String(user._id),
-        }, { session });
-        return { description: parentId ? "Replied to a milestone comment" : "Added a milestone comment", evidence: { milestone, comment: id, parentId },
-          milestoneEvents: [milestone], result: { commentId: id } };
+        const milestone = z.string().uuid().safeParse(form.get("milestone"));
+        requireProject(milestone.success, "Choose a milestone.", 400);
+        return saveComment(user, p, form, uploads, session, milestone.data);
       }
       requireProject(!p.decisions?.some(d => d.state === "Pending" && ["gate", "plan"].includes(d.kind)),
         "Wait for the current project review to finish.", 409);

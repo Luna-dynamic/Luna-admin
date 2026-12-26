@@ -166,7 +166,7 @@ function Preview({ file, href, full }: { file: Attachment; href: string; full: b
   return <div className={full ? "max-h-[72vh] overflow-auto" : "h-48 overflow-hidden"}>
     {content?.image && <img src={content.image} alt={"Preview of " + file.name}
       className={full ? "w-full object-contain" : "h-full w-full object-contain"}/>}
-    {content?.text && <pre className="whitespace-pre-wrap break-words text-left p-4 text-xs leading-5 text-slate-800 bg-white">{content.text}</pre>}
+    {content?.text && <pre className="whitespace-pre-wrap break-words text-left p-4 text-xs leading-5 text-blue-900 bg-white">{content.text}</pre>}
     {content?.failed && <p className="p-5 text-sm text-slate-600"><FileText className="mx-auto mb-2"/>Preview unavailable. Download the original file.</p>}
     {!content && <p className="p-5 text-sm text-slate-600">Loading preview…</p>}
     {full && !!content?.pages && content.pages > 1 && <div className="sticky bottom-0 flex gap-3 justify-center bg-white p-3">
@@ -177,7 +177,7 @@ function Preview({ file, href, full }: { file: Attachment; href: string; full: b
   </div>;
 }
 
-export function Attachments({ project, files, milestone }: { project: string; files: Attachment[]; milestone?: boolean }) {
+export function Attachments({ project, files, milestone, conversation }: { project: string; files: Attachment[]; milestone?: boolean; conversation?: boolean }) {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [open, setOpen] = useState(false);
@@ -185,7 +185,7 @@ export function Attachments({ project, files, milestone }: { project: string; fi
   const frame = useRef<HTMLButtonElement>(null);
   const [visible, setVisible] = useState(false);
   const file = files[index] || files[0];
-  const path = "/api/projects/" + (milestone ? "milestones" : "updates") + "?project=" + project + "&file=";
+  const path = "/api/projects/" + (milestone ? "milestones" : conversation ? "conversations" : "updates") + "?project=" + project + "&file=";
   const href = path + file?.id;
   useEffect(() => {
     if (!frame.current) return;
@@ -213,7 +213,7 @@ export function Attachments({ project, files, milestone }: { project: string; fi
     </div>
   </div>;
   return <section className="space-y-2 rounded-lg border p-3">
-    <button ref={frame} className="relative block h-48 w-full rounded-lg bg-slate-100 overflow-hidden" aria-label={"Open " + file.name}
+    <button ref={frame} className="relative block h-48 w-full rounded-lg bg-blue-50 overflow-hidden" aria-label={"Open " + file.name}
       onClick={() => { setOpen(true); dialog.current?.showModal(); }}>
       {visible && !open && files.map((f, i) => <span key={f.id} aria-hidden={i !== index}
         className={"absolute inset-0 motion-safe:transition-opacity motion-safe:duration-700 ease-in-out " +
@@ -229,7 +229,7 @@ export function Attachments({ project, files, milestone }: { project: string; fi
         {controls}
         <Preview key={file.id} file={file} href={href} full/>
         <div className="flex flex-wrap gap-2">{files.map((f, i) => <button key={f.id} aria-pressed={i === index}
-          className={"text-xs rounded-md px-3 py-2 break-all " + (i === index ? "bg-orange-100" : "bg-slate-100")}
+          className={"text-xs rounded-md px-3 py-2 break-all " + (i === index ? "bg-blue-100" : "bg-blue-50")}
           onClick={() => setIndex(i)}>{f.name}</button>)}</div>
       </div>}
     </dialog>

@@ -36,10 +36,10 @@ export function Ledger({ data, busy, send }: Actions) {
         {metrics.map(([key, value]) => <div key={key}><dt className="text-sm text-slate-600">{key}</dt>
           <dd className="font-semibold text-lg">{value}</dd></div>)}
       </dl>
-      {f.otherCurrencies.length > 0 && <p className="text-amber-800">Excluded transactions in {f.otherCurrencies.join(", ")}. Totals use {currency || "the project currency"}.</p>}
+      {f.otherCurrencies.length > 0 && <p className="text-red-800">Excluded transactions in {f.otherCurrencies.join(", ")}. Totals use {currency || "the project currency"}.</p>}
       <p className="text-sm text-slate-600">Actual spend includes approved and paid expenses plus separate ledger costs. Quotes and purchase orders are commitments. Record each cost once.</p>
       {rights.canRequest && currency && <details className="space-y-4">
-        <summary className="font-semibold cursor-pointer text-orange-700">Record a cost, quote or purchase order</summary>
+        <summary className="font-semibold cursor-pointer text-blue-700">Record a cost, quote or purchase order</summary>
         <form className="grid sm:grid-cols-2 gap-3" onSubmit={async e => {
           e.preventDefault();
           const form = e.currentTarget;
@@ -57,7 +57,7 @@ export function Ledger({ data, busy, send }: Actions) {
         </form>
       </details>}
       {rights.executive && rights.canRequest && currency && <details className="space-y-3">
-        <summary className="cursor-pointer font-semibold text-orange-700">Update margin forecast</summary>
+        <summary className="cursor-pointer font-semibold text-blue-700">Update margin forecast</summary>
         <form className="grid gap-3 sm:grid-cols-2" onSubmit={e => {
           e.preventDefault();
           const inputs = Object.entries(Object.fromEntries(new FormData(e.currentTarget))).map(([key, v]) => [key, Number(v)]);

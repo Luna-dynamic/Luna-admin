@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
 import { connectDB } from "@/lib/db";
-import { openProject, projectProgress, statuses } from "@/lib/projects";
+import { departmentThemes, openProject, projectProgress, statuses } from "@/lib/projects";
 import { canManageProjects, projectPeople, event, getProject, rightsFor, type StoredProject } from "@/lib/projectAccess";
 import { candidates } from "@/lib/projectDirectory";
 import { milestoneInput, validatePlan } from "@/lib/projectMilestones";
@@ -25,6 +25,9 @@ const schema = z.object({
   leadPosition: z.union([memberKey, z.literal("")]).optional(),
   departments: z.array(z.object({
     id: z.string().uuid(), name: z.string().trim().min(1).max(100), members: z.array(memberKey).max(1000),
+    theme: z.enum(Object.keys(departmentThemes) as [keyof typeof departmentThemes, ...(keyof typeof departmentThemes)[]]).optional(),
+    roles: z.array(z.object({ key: memberKey, title: z.string().trim().min(1).max(120),
+      responsibilities: z.string().trim().max(1500) })).max(1000).optional(),
   })).max(100).optional(),
   budget: z.number().min(0).max(1e12).optional(), budgetCurrency: z.string().regex(/^[A-Z]{3}$/).optional(),
   start: date, end: date, objectives: z.string().trim().max(5000),
@@ -99,14 +102,19 @@ async function save(request: Request) {
     requireProject(!chief || positions.includes(chief) && chief !== owner, "Choose a project member other than the owner as Chief Specialist.");
     const teams = departments ?? existing?.departments?.map(d => ({
       ...d, members: d.members.filter(key => positions.includes(key) && key !== chief && key !== owner),
+      roles: d.roles?.filter(role => positions.includes(role.key) && role.key !== chief && role.key !== owner),
     }));
     if (teams) {
-      const assigned = teams.flatMap(d => d.members);
       requireProject(new Set(teams.map(d => d.id)).size === teams.length &&
         new Set(teams.map(d => d.name.toLowerCase())).size === teams.length, "Give each department a unique name.", 400);
-      requireProject(new Set(assigned).size === assigned.length &&
-        assigned.every(key => positions.includes(key) && key !== chief && key !== owner),
-        "Assign each member to one department below the Chief Specialist.", 400);
+      for (const d of teams) {
+        const members = new Set(d.members);
+        requireProject(members.size === d.members.length &&
+          d.members.every(key => positions.includes(key) && key !== chief && key !== owner),
+          "Choose project members below the Chief Specialist for " + d.name + ".", 400);
+        requireProject(new Set(d.roles?.map(r => r.key)).size === (d.roles?.length || 0) &&
+          d.roles?.every(role => members.has(role.key)) !== false, "Specify one role per member in " + d.name + ".", 400);
+      }
     }
     validatePlan(fields, membership.memberPositions || [], existing);
     if (existing) {

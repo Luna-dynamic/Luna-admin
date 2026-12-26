@@ -9,6 +9,7 @@ import { Badge, Progress, ProjectAvatar, ProjectForm, request, field, panel, dat
 import { HealthBar, money } from "@/components/projects/PortfolioMetrics";
 import { CharterPanel, GovernancePanel, NoteForm, Sharing, type Actions } from "@/components/projects/ProjectGovernance";
 import { MemberEditor, MilestoneComposer, ProjectTeam } from "@/components/projects/ProjectPeople";
+import { Conversation } from "@/components/projects/ProjectDiscussion";
 import { Milestones } from "@/components/projects/ProjectMilestones";
 import { UpdateComposer, Updates } from "@/components/projects/ProjectUpdates";
 import { Ledger } from "@/components/projects/ProjectLedger";
@@ -34,7 +35,7 @@ function Details() {
   useEffect(() => { setData(undefined); setDrawer(""); setMessage(""); void load(); }, [id]);
   const refresh = () => { setDrawer(""); setTarget(""); void load(); };
   useEffect(() => {
-    if (drawer || busy || !["Milestones", "Updates", "Documents"].includes(search.get("tab") || "")) return;
+    if (drawer || busy || !["Milestones", "Updates", "Documents", "Conversations", "Governance"].includes(search.get("tab") || "")) return;
     const timer = window.setInterval(() => {
       if (!document.hidden) void load();
     }, 15000);
@@ -55,19 +56,19 @@ function Details() {
   const external = rights.tier === 5;
   const open = openProject(p);
   const manage = rights.manage && open;
-  const tabs = external ? ["Overview", "Milestones", "Updates", "Documents", ...(!rights.readOnly ? ["Governance"] : [])] :
-    ["Overview", "Milestones", "Updates", "Charter", ...(rights.finance ? ["Governance", "Expenditure"] : []),
+  const tabs = external ? ["Overview", "Milestones", "Updates", "Conversations", "Documents", ...(!rights.readOnly ? ["Governance"] : [])] :
+    ["Overview", "Milestones", "Updates", ...(data.member || rights.manage || rights.board || rights.readOnly ? ["Conversations"] : []), "Charter", ...(rights.finance || data.decisions.length ? ["Governance"] : []), ...(rights.finance ? ["Expenditure"] : []),
       "Members", "Documents", ...(rights.share ? ["Sharing"] : []), ...(rights.finance ? ["Activity History"] : [])];
   const tab = search.get("tab") === "Tasks" && !external ? "Milestones" : tabs.find(t => t === search.get("tab")) || tabs[0];
   const openEditor = (section: string, milestone = "") => { setEditorTab(section); setTarget(milestone); setDrawer("project"); };
   const compose = (milestone = "") => { setTarget(milestone); setDrawer("update"); };
   const documentPath = "/documents?project=" + p.id;
-  return <main className="max-w-6xl mx-auto space-y-5 text-slate-900">
+  return <main className="max-w-6xl mx-auto space-y-5 text-blue-950">
     <Link href="/dashboard/projects" className="flex gap-2 items-center text-sm text-slate-600"><ArrowLeft size={18}/>Pathways / Projects</Link>
-    <header className="flex flex-wrap items-center justify-between gap-3">
+    <header className="rounded-2xl border border-blue-200 bg-gradient-to-r from-sky-50 via-white to-blue-50 p-5 flex flex-wrap items-center justify-between gap-3">
       <div className="flex gap-3 items-center min-w-0"><ProjectAvatar project={p}/><div className="min-w-0">
         <p className="text-sm text-slate-500">{external ? "Shared project" : p.category}</p>
-        <h1 className="text-3xl font-bold break-words">{p.name}</h1>
+        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-blue-950 break-words">{p.name}</h1>
       </div></div>
       <div className="flex flex-wrap gap-2 items-center">
         {p.cancelled ? <span className="text-red-700">Cancelled</span> : <Badge status={p.status}/>}
@@ -75,13 +76,13 @@ function Details() {
         {manage && !data.decisions.some(d => d.state === "Pending") && <button className={plainButton} onClick={() => openEditor("Details")}><Pencil size={16}/>Edit project</button>}
       </div>
     </header>
-    <nav className="flex flex-wrap gap-x-4 gap-y-1 border-b border-slate-200" aria-label="Project sections">
+    <nav className="flex flex-wrap gap-x-4 gap-y-1 border-b border-blue-200" aria-label="Project sections">
       {tabs.map(t => <Link key={t} href={"?tab=" + encodeURIComponent(t)} aria-current={t === tab ? "page" : undefined}
-        className={"px-2 py-3 text-sm whitespace-nowrap font-medium border-b-2 " + (tab === t ? "border-orange-600 text-orange-700" : "border-transparent text-slate-600 hover:text-orange-700")}>
+        className={"px-2 py-3 text-sm whitespace-nowrap font-medium border-b-2 " + (tab === t ? "border-red-600 text-blue-900 font-semibold" : "border-transparent text-slate-600 hover:text-blue-700")}>
         {t === "Expenditure" ? "Financial ledger" : t === "Activity History" ? "Audit log" : t === "Governance" && external ? "Acceptance" : t}
       </Link>)}
     </nav>
-    {message && !drawer && <div className="p-4 bg-orange-50 rounded-lg" role="alert">{message}</div>}
+    {message && !drawer && <div className="p-4 bg-red-50 text-red-900 rounded-lg border border-red-200" role="alert">{message}</div>}
     {tab === "Overview" && <div className="grid lg:grid-cols-3 gap-4">
       <section className={panel + " lg:col-span-2 space-y-4"}>
         {!external && <>
@@ -104,7 +105,7 @@ function Details() {
         {shared?.terms === "billing" && <p>Agreed milestone billing {money(shared.value!, shared.currency || "")}</p>}
         <Updates latest data={data} compose={() => compose()}/>
         <h2 className="font-semibold">Milestone timeline</h2>
-        {p.milestones.map(m => <Link href={"?tab=Milestones&milestone=" + m.id} key={m.id} className="flex flex-wrap gap-3 justify-between border-t pt-3 text-sm hover:text-orange-700">
+        {p.milestones.map(m => <Link href={"?tab=Milestones&milestone=" + m.id} key={m.id} className="flex flex-wrap gap-3 justify-between border-t pt-3 text-sm hover:text-blue-700">
           <span>{m.title}</span><span>{m.done ? "Complete" : "Planned"} · {dates(m.due)}</span>
         </Link>)}
         {external && data.decisions.some(d => d.canDecide) && <Link href="?tab=Governance" className={mainButton}>Review acceptance</Link>}
@@ -118,16 +119,19 @@ function Details() {
               ["Members", p.members.length]] : [])].map(([key, value]) =>
             <div key={key} className="flex justify-between gap-2"><dt className="text-slate-500">{key}</dt><dd>{value}</dd></div>)}
         </dl>
-        {rights.canRequest && !p.locked && <Link className={plainButton} href="?tab=Charter">Complete the charter</Link>}
+        {rights.canRequest && !p.locked && <Link className={plainButton} href="?tab=Governance">Check approval requirements</Link>}
         {data.decisions.some(d => d.canDecide) && !external && <Link className={mainButton} href="?tab=Governance">Review decisions</Link>}
       </section>
     </div>}
     {tab === "Charter" && <CharterPanel {...actions}/>}
-    {tab === "Governance" && <GovernancePanel {...actions}/>}
+    {tab === "Governance" && <GovernancePanel {...actions} key={search.get("decision") || "approvals"}
+      decisionId={search.get("decision") || undefined} edit={() => openEditor("Details")}/>}
     {tab === "Sharing" && <Sharing {...actions}/>}
+    {tab === "Conversations" && <Conversation data={data} focus={search.get("comment") || undefined}
+      publish={form => save("/conversations", form)}/>}
     {tab === "Updates" && <Updates data={data} compose={() => compose()}/>}
     {tab === "Milestones" && <Milestones {...actions} key={search.get("milestone") || ""}
-      selected={search.get("milestone") || undefined} edit={id => openEditor("Milestones", id)}
+      selected={search.get("milestone") || undefined} commentId={search.get("comment") || undefined} edit={id => openEditor("Milestones", id)}
       create={() => { setMessage(""); setDrawer("milestone"); }} post={compose}
       comment={form => save("/milestones", form)}/>}
     {tab === "Expenditure" && <Ledger {...actions}/>}
@@ -145,11 +149,11 @@ function Details() {
           }}/>
         </label>}
       </div>
-      {data.autoDocuments && (manage || rights.execute) && <p className="text-sm text-amber-900 bg-amber-50 rounded-lg p-3">
+      {data.autoDocuments && (manage || rights.execute) && <p className="text-sm text-red-900 bg-red-50 rounded-lg p-3">
         New documents are shared automatically with recipients who follow this project’s documents.
       </p>}
       {!documents.length && <p>No documents available.</p>}
-      {documents.map(d => <a key={d.id} className="flex items-center justify-between gap-3 border-t pt-3 hover:text-orange-700" href={"/api/projects" + documentPath + "&id=" + d.id}>
+      {documents.map(d => <a key={d.id} className="flex items-center justify-between gap-3 border-t pt-3 hover:text-blue-700" href={"/api/projects" + documentPath + "&id=" + d.id}>
         <div className="min-w-0"><p className="font-medium break-words">{d.name}</p>
           <p className="text-sm text-slate-500">{[d.uploadedBy, d.technical && "Technical team", dates(d.date), Math.ceil(d.size / 1024) + " KB"].filter(Boolean).join(" · ")}</p></div><Download size={18}/>
       </a>)}
@@ -170,7 +174,7 @@ function Details() {
 
 function BlockerForm({ busy, send, task }: Actions & { task?: string }) {
   return <details className="space-y-3">
-    <summary className="cursor-pointer font-medium text-orange-700">Flag a blocker</summary>
+    <summary className="cursor-pointer font-medium text-blue-700">Flag a blocker</summary>
     <form className="space-y-3" onSubmit={async e => {
       e.preventDefault();
       const form = e.currentTarget;

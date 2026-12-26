@@ -13,7 +13,7 @@ const event = new Schema({
 }, { _id: false });
 const schema = new Schema({
   workstreams: { type: [{ position: String, milestone: String, _id: false }], default: undefined },
-  departments: { type: [{ id: String, name: String, members: [String], _id: false }], default: undefined },
+  departments: { type: [{ id: String, name: String, theme: String, members: [String], roles: { type: [Schema.Types.Mixed], default: undefined }, _id: false }], default: undefined },
   assignments: { type: [Schema.Types.Mixed], default: undefined },
   phase: { type: Number, min: 1, max: 5 }, department: String, leadPosition: String,
   definition: Schema.Types.Mixed, baseline: Schema.Types.Mixed, update: String, cancelled: Boolean,

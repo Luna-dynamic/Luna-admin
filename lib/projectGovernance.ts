@@ -4,9 +4,9 @@ import type { ClientSession } from "mongoose";
 import { postUpdate, sharedPosts, updates } from "@/lib/projectUpdates";
 import { candidates, memberFields } from "@/lib/projectDirectory";
 import { checkPlan, planInput, milestoneAction } from "@/lib/projectMilestones";
-import { canDecideProject, projectPeople, rightsFor, type StoredProject } from "@/lib/projectAccess";
+import { canDecideProject, projectMember, projectPeople, rightsFor, type StoredProject } from "@/lib/projectAccess";
 import { requireProject, type Mutation } from "@/lib/projectMutation";
-import { openProject, phaseOf, phases, sharesMilestone, type Decision, type Share, type Charter } from "@/lib/projects";
+import { openProject, phaseOf, phases, sharesMilestone, charterFields, type GateCheck, type Decision, type Share, type Charter } from "@/lib/projects";
 import Task from "@/models/Task";
 import type { IUser } from "@/models/User";
 
@@ -30,6 +30,10 @@ export const projectAction = z.object({
       cost: z.number().finite().min(-1e12).max(1e12).multipleOf(0.01), definition }),
     z.object({ action: z.literal("funding"), kind: z.enum(["capital", "contract"]), reason, amount: amount.positive() }),
     z.object({ action: z.literal("acceptance"), target: z.union([uuid, z.string().regex(/^[0-9a-f]{24}$/i)]), reason }),
+    z.object({ action: z.literal("withdraw"), id: uuid }),
+    z.object({ action: z.literal("revise"), id: uuid, reason, amount: amount.positive().optional(),
+      days: z.number().int().min(-3650).max(3650).optional(), cost: z.number().finite().min(-1e12).max(1e12).multipleOf(0.01).optional(),
+      definition: definition.optional(), plan: planInput.optional() }),
     z.object({ action: z.literal("decide"), id: uuid, approve: z.boolean(), note: reason }),
     z.object({ action: z.literal("control"), status: z.enum(["On Hold", "Resume", "Cancel"]), reason }),
     z.object({ action: z.literal("update"), message: text }),
@@ -39,7 +43,9 @@ export const projectAction = z.object({
       title: reason, vendor: z.string().trim().max(150).optional(), amount: amount.positive(), date: z.string().date() }),
     z.object({ action: z.literal("forecast"), revenue: amount, direct: amount, operating: amount,
       depreciation: amount, interest: amount, tax: amount }),
-    z.object({ action: z.literal("member"), departmentId: z.union([uuid, z.literal("")]).optional(), key: z.union([uuid, z.string().regex(/^[0-9a-f]{24}$/i)]), title: z.string().trim().min(1).max(120), responsibilities: z.string().trim().min(1).max(1500) }),
+    z.object({ action: z.literal("member"), departmentRoles: z.array(z.object({
+      departmentId: uuid, title: z.string().trim().min(1).max(120), responsibilities: z.string().trim().max(1500),
+    })).max(100).optional(), departmentId: z.union([uuid, z.literal("")]).optional(), key: z.union([uuid, z.string().regex(/^[0-9a-f]{24}$/i)]), title: z.string().trim().max(120), responsibilities: z.string().trim().max(1500) }),
     z.object({ action: z.literal("share"), position: z.union([uuid, z.string().regex(/^[0-9a-f]{24}$/i)]), milestones: z.array(uuid).max(250),
       documents: z.array(uuid).max(250), updates: z.array(uuid).max(250).optional(),
       automatic: z.object({ milestones: z.boolean(), documents: z.boolean(), updates: z.boolean() }).optional(),
@@ -65,26 +71,47 @@ function completeDefinition(p: StoredProject) {
   return result.data;
 }
 
-async function gate(p: StoredProject, session: ClientSession) {
+export async function gateReadiness(p: StoredProject, session?: ClientSession): Promise<GateCheck[]> {
   const phase = phaseOf(p);
-  requireProject(!p.blockers?.some(b => !b.resolved), "Resolve open blockers first.", 409);
+  const checks = [{ label: "Resolve open blockers", ready: !p.blockers?.some(b => !b.resolved), tab: "Overview" }];
   if (!p.baseline) {
-    completeDefinition(p);
-    return phase === 1 ? "Feasibility review" : "Charter sign-off";
-  }
-  requireProject(phase >= 3, "The charter must be signed first.");
-  if (phase >= 4) {
-    requireProject(p.milestones.every(m => m.done), "Finish all milestones first.", 409);
-    requireProject(!await Task.exists({ pathwayId: String(p._id), status: { $in: ["pending", "in_progress"] } }).session(session),
-      "Complete or cancel open work first.", 409);
-    requireProject(!await Task.exists({ pathwayId: String(p._id), status: "completed", milestoneId: { $exists: true },
-      confirmed: { $exists: false } }).session(session), "Complete the technical and management reviews first.", 409);
+    const missing = Object.entries(charterFields).filter(([key]) => !p.definition?.[key as keyof Charter]?.trim()).map(([, name]) => name);
+    checks.push(
+      { label: missing.length ? "Complete the charter · " + missing.join(", ") : "Complete project charter",
+        ready: definition.safeParse(p.definition).success, tab: "Charter" },
+      { label: "Set project dates, description, category and budget", ready: !!(start(p) && p.description && p.category &&
+        p.budget !== undefined && p.budgetCurrency), tab: "Details" },
+      { label: "Add milestones with deadlines inside the project dates", tab: "Milestones",
+        ready: !!p.milestones.length && p.milestones.every(m => !!m.due && m.due >= p.start && m.due <= p.end) },
+    );
+  } else if (phase >= 4) {
+    const work = { pathwayId: String(p._id) };
+    checks.push(
+      { label: "Finish all milestones", ready: p.milestones.every(m => m.done), tab: "Milestones" },
+      { label: "Finish or cancel open work", tab: "Milestones",
+        ready: !await Task.exists({ ...work, status: { $in: ["pending", "in_progress"] } }).session(session || null) },
+      { label: "Complete technical and management reviews", tab: "Milestones",
+        ready: !await Task.exists({ ...work, status: "completed", milestoneId: { $exists: true },
+          confirmed: { $exists: false } }).session(session || null) },
+    );
   }
   if (phase === 5) {
-    requireProject((p.shares || []).filter(share => share.role !== "Shareholder" && p.milestones.some(m => sharesMilestone(share, m.id))).every(share => p.decisions?.some(d => d.kind === "acceptance" &&
-      d.target === share.position && d.state === "Approved" && d.phase === phase)),
-      "Receive acceptance from each shared partner or stakeholder before closeout.", 409);
+    const outstanding = (p.shares || []).filter(share => share.role !== "Shareholder" && p.milestones.some(m => sharesMilestone(share, m.id)) &&
+      !p.decisions?.some(d => d.kind === "acceptance" && d.target === share.position && d.state === "Approved" && d.phase === phase));
+    checks.push({ label: "Receive handover acceptance" + (outstanding.length ? " · " + outstanding.map(s => s.label).join(", ") : ""),
+      ready: !outstanding.length, tab: "Sharing" });
   }
+  return checks;
+}
+
+async function gate(p: StoredProject, session: ClientSession) {
+  const phase = phaseOf(p);
+  const checks = await gateReadiness(p, session);
+  const blocked = checks.find(check => !check.ready);
+  requireProject(!blocked, blocked?.label || "Finish the review requirements.", blocked?.tab === "Charter" ||
+    blocked?.tab === "Details" || !p.baseline && blocked?.tab === "Milestones" ? 400 : 409);
+  if (!p.baseline) return phase === 1 ? "Feasibility review" : "Charter sign-off";
+  requireProject(phase >= 3, "The charter must be signed first.");
   return phase === 5 ? "Project closeout" : "Advance to " + phases[phase];
 }
 
@@ -232,6 +259,39 @@ export async function govern(user: IUser, p: StoredProject, session: ClientSessi
       requester: String(user._id), requestedBy: user.name, at: new Date().toISOString(), state: "Pending" };
     return { fields: { decisions: [...(p.decisions || []), d] }, description: "Proposed project plan change", evidence: d };
   }
+  if (action === "withdraw" || action === "revise") {
+    const previous = p.decisions?.find(d => d.id === input.id);
+    requireProject(previous && previous.state === "Pending" && previous.requester === String(user._id) &&
+      (rights.canRequest || previous.kind === "milestone" && projectMember(user, p)), "Only the original requester can change this pending request.");
+    const updated: Decision = { ...previous };
+    if (action === "withdraw") {
+      updated.state = "Withdrawn";
+      updated.decidedBy = user.name;
+      updated.decidedAt = new Date().toISOString();
+    } else {
+      updated.reason = input.reason;
+      if (previous.kind === "change") {
+        requireProject(rights.canChange, fail);
+        updated.definition = input.definition || previous.definition;
+        updated.days = input.days ?? previous.days;
+        updated.cost = input.cost ?? previous.cost;
+        signed(p, updated);
+      }
+      if (previous.kind === "contract" || previous.kind === "capital") {
+        requireProject(rights.executive, fail);
+        updated.cost = input.amount ?? previous.cost;
+      }
+      if (previous.kind === "plan" && input.plan) {
+        requireProject(rights.canChange, fail);
+        await checkPlan(p, input.plan, session);
+        updated.plan = input.plan;
+        updated.days = (Date.parse(input.plan.end) - Date.parse(p.end)) / 86400000;
+        updated.cost = Math.round((input.plan.budget! - (p.budget || 0)) * 100) / 100;
+      }
+    }
+    return { fields: { decisions: p.decisions!.map(d => d.id === input.id ? updated : d) },
+      description: (action === "withdraw" ? "Withdrew " : "Revised ") + previous.title, evidence: { previous, updated } };
+  }
   if (action === "decide") {
     const d = p.decisions?.find(a => a.id === input.id);
     requireProject(d && canDecideProject(user, p, d), "An independent authorized reviewer is required.");
@@ -256,13 +316,35 @@ export async function govern(user: IUser, p: StoredProject, session: ClientSessi
   requireProject(rights.manage, fail);
   if (action === "member") {
     const { key, title, responsibilities } = input;
-    const fields = await memberFields(p, [key], session, [{ key, title, responsibilities }]);
-    const { departmentId } = input;
+    requireProject(title && responsibilities || input.departmentRoles?.length && !title && !responsibilities,
+      "Enter a project role and responsibilities or choose a department role.", 400);
+    const fields = await memberFields(p, [key], session, title ? [{ key, title, responsibilities }] : []);
+    if (!title) fields.assignments = fields.assignments.filter(r => r.key !== key);
+    const { departmentId, departmentRoles } = input;
+    if (departmentRoles) {
+      const byDepartment = new Map(departmentRoles.map(role => [role.departmentId, role]));
+      requireProject(byDepartment.size === departmentRoles.length && departmentRoles.every(role =>
+        p.departments?.some(d => d.id === role.departmentId)) &&
+        (!departmentRoles.length || key !== (p.ownerPosition || p.owner) && key !== p.leadPosition),
+        "Choose valid departments for this team member.");
+      const departments = (p.departments || []).map(d => {
+        const role = byDepartment.get(d.id);
+        const members = d.members.filter(k => k !== key);
+        const roles = (d.roles || []).filter(r => r.key !== key);
+        if (role) {
+          members.push(key);
+          roles.push({ key, title: role.title, responsibilities: role.responsibilities });
+        }
+        return { ...d, members, roles };
+      });
+      return { fields: { ...fields, departments }, description: "Updated department roles · " + (title || departmentRoles.map(r => r.title).join(", ")), evidence: input };
+    }
     if (departmentId !== undefined) {
       requireProject(!departmentId || (p.departments?.some(d => d.id === departmentId) &&
         key !== (p.ownerPosition || p.owner) && key !== p.leadPosition), "Choose a department for a team member.");
       return { fields: { ...fields, departments: (p.departments || []).map(d => ({
         ...d, members: [...d.members.filter(k => k !== key), ...(d.id === departmentId ? [key] : [])],
+        roles: d.roles?.filter(r => r.key !== key),
       })) }, description: "Assigned project role · " + title, evidence: input };
     }
     return { fields, description: "Assigned project role · " + title, evidence: input };
@@ -293,7 +375,8 @@ export async function govern(user: IUser, p: StoredProject, session: ClientSessi
     requireProject(p.memberPositions?.includes(input.position) && (await projectPeople(user, session))
       .some(position => position.id === input.position && position.rank <= 6), "Choose an eligible project member.");
     requireProject(input.position !== p.ownerPosition, "Choose someone other than the project owner.");
-    const departments = p.departments?.map(d => ({ ...d, members: d.members.filter(key => key !== input.position) }));
+    const departments = p.departments?.map(d => ({ ...d, members: d.members.filter(key => key !== input.position),
+      roles: d.roles?.filter(r => r.key !== input.position) }));
     return { fields: { leadPosition: input.position, departments }, description: "Assigned Chief Specialist", evidence: input };
   }
   if (action === "update") return postUpdate(user, p, session, { id: randomUUID(), title: "Status update", message: input.message,

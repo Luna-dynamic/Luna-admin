@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { charterFields, phases, sharesMilestone, type AutomaticSharing, type ProjectDetail, type Decision, type Charter } from "@/lib/projects";
 import { mainButton, field, panel, plainButton, dates } from "./ProjectForms";
 import { money } from "./PortfolioMetrics";
@@ -9,14 +9,14 @@ import { useDirectory } from "./ProjectPeople";
 export type Actions = { data: ProjectDetail; busy: boolean; send: (command: object) => Promise<boolean> };
 const values = (form: HTMLFormElement) => Object.fromEntries(new FormData(form)) as Record<string, string>;
 const label = "block text-sm font-medium space-y-1";
-const item = "rounded-lg border border-slate-200 p-4 space-y-3";
-const requestButton = "text-sm font-semibold text-orange-700 hover:underline disabled:opacity-50";
+const item = "rounded-lg border border-blue-200 p-4 space-y-3";
+const requestButton = "text-sm font-semibold text-blue-700 hover:underline disabled:opacity-50";
 
 export function NoteForm({ title, button, busy, submit, children }: {
   title: string; button: string; busy: boolean; submit: (note: string) => Promise<boolean>; children?: ReactNode;
 }) {
   return <details className="space-y-3">
-    <summary className="cursor-pointer font-medium text-orange-700">{title}</summary>
+    <summary className="cursor-pointer font-medium text-blue-700">{title}</summary>
     <form className="space-y-3" onSubmit={async e => {
       e.preventDefault();
       const form = e.currentTarget;
@@ -42,12 +42,14 @@ function DefinitionFields({ definition }: { definition: Partial<Charter> }) {
 function DecisionCard({ decision: d, data, send, busy }: Actions & { decision: Decision }) {
   const p = data.project;
   const currency = p.budgetCurrency || "";
-  return <article className={item}>
+  return <article id={"decision-" + d.id} className={item + " scroll-mt-6"}>
     <header className="flex items-start justify-between gap-3">
       <h3 className="font-semibold">{d.title}</h3>
-      <span className={d.state === "Approved" ? "text-green-700" : d.state === "Rejected" ? "text-red-700" : "text-amber-800"}>{d.state}</span>
+      <span className={d.state === "Approved" ? "text-blue-800" : d.state === "Rejected" ? "text-red-700" : "text-slate-600"}>{d.state}</span>
     </header>
     <p className="text-sm text-slate-600">{[d.requestedBy, dates(d.at)].filter(Boolean).join(" · ")}</p>
+    {d.state === "Pending" && <p className="text-sm font-medium text-blue-800">{d.canDecide ? "Your review is needed" :
+      d.canEdit ? "Your request · awaiting " + d.reviewer : "Awaiting " + (d.reviewer || "your organization’s approval")}</p>}
     <p className="whitespace-pre-wrap break-words">{d.reason}</p>
     {d.kind === "change" && <p>Schedule impact {d.days} days · Budget impact {money(d.cost!, currency)}</p>}
     {d.kind !== "change" && d.cost !== undefined && <p>{money(d.cost, currency)}</p>}
@@ -64,8 +66,11 @@ function DecisionCard({ decision: d, data, send, busy }: Actions & { decision: D
     {d.definition && <details className="space-y-2"><summary className="cursor-pointer font-medium">Proposed definition</summary>
       <DefinitionFields definition={d.definition}/></details>}
     {d.kind === "milestone" && <a className={requestButton} href={"?tab=Milestones&milestone=" + d.target}>View milestone and evidence</a>}
-    {d.kind === "gate" && d.state === "Pending" && <a className={requestButton} href="?tab=Charter">Review the charter</a>}
+    {d.kind === "gate" && d.state === "Pending" && <a className={requestButton} href={d.phase <= 2 ? "?tab=Charter" : "?tab=Milestones"}>
+      {d.phase <= 2 ? "Review the charter" : "Review milestones"}
+    </a>}
     {d.decidedAt && <p className="text-sm">{[d.decidedBy, new Date(d.decidedAt).toLocaleString(), d.note].filter(Boolean).join(" · ")}</p>}
+    {d.canEdit && <EditRequest decision={d} data={data} busy={busy} send={send}/>}
     {d.canDecide && <form className="space-y-3" onSubmit={async e => {
       e.preventDefault();
       const form = e.currentTarget;
@@ -77,7 +82,7 @@ function DecisionCard({ decision: d, data, send, busy }: Actions & { decision: D
       <label className={label}>Decision note<textarea className={field} name="note" required minLength={3} maxLength={500} rows={2}/></label>
       <div className="flex flex-wrap gap-2">
         <button className={mainButton} disabled={busy} value="approve">Sign and approve</button>
-        <button className={plainButton} disabled={busy} value="reject">Reject</button>
+        <button className={plainButton + " text-red-700 border-red-200"} disabled={busy} value="reject">Reject</button>
       </div>
     </form>}
   </article>;
@@ -132,47 +137,170 @@ export function CharterPanel(props: Actions) {
   </section>;
 }
 
-export function GovernancePanel(props: Actions) {
-  const { data, busy, send } = props;
-  const { project: p, rights } = data;
+function EditRequest({ decision: d, data, send, busy }: Actions & { decision: Decision }) {
+  const [editing, setEditing] = useState(false);
+  const currency = data.project.budgetCurrency || "";
+  return <div className="border-t border-blue-100 pt-3 space-y-3">
+    <div className="flex flex-wrap items-center gap-3">
+      <button className={plainButton} onClick={() => setEditing(!editing)}>{editing ? "Cancel edit" : "Edit request"}</button>
+      <button className="text-sm font-semibold text-red-700" disabled={busy} onClick={() => {
+        if (confirm("Withdraw this request? It will stay in the decision history.")) void send({ action: "withdraw", id: d.id });
+      }}>Withdraw request</button>
+    </div>
+    {editing && <form className="space-y-3" onSubmit={async e => {
+      e.preventDefault();
+      const form = values(e.currentTarget);
+      const update = {
+        action: "revise", id: d.id, reason: form.reason,
+        ...(d.kind === "change" && { days: Number(form.days), cost: Number(form.cost),
+          definition: Object.fromEntries(Object.keys(charterFields).map(key => [key, form[key]])) }),
+        ...(d.plan && { plan: { ...d.plan, name: form.name, description: form.description, category: form.category,
+          start: form.start, end: form.end, budget: Number(form.budget) } }),
+        ...(["capital", "contract"].includes(d.kind) && { amount: Number(form.amount) }),
+      };
+      if (await send(update)) setEditing(false);
+    }}>
+      <label className={label}>Reason or evidence<textarea className={field} name="reason" required minLength={3} maxLength={500} rows={3} defaultValue={d.reason}/></label>
+      {d.kind === "change" && <div className="grid gap-3 sm:grid-cols-2">
+        <label className={label}>Schedule impact in days<input className={field} name="days" type="number" required defaultValue={d.days}/></label>
+        <label className={label}>Budget impact in {currency}<input className={field} name="cost" type="number" step="0.01" required defaultValue={d.cost}/></label>
+        {Object.entries(charterFields).map(([key, name]) => <label key={key} className={label}>{name}
+          <textarea name={key} required className={field} maxLength={3000} rows={3} defaultValue={d.definition?.[key as keyof Charter]}/>
+        </label>)}
+      </div>}
+      {d.plan && <div className="grid gap-3 sm:grid-cols-2">
+        <label className={label}>Project name<input name="name" className={field} required defaultValue={d.plan.name}/></label>
+        <label className={label}>Category<input name="category" className={field} required defaultValue={d.plan.category}/></label>
+        <label className={label}>Start<input name="start" className={field} type="date" required defaultValue={d.plan.start}/></label>
+        <label className={label}>End<input name="end" className={field} type="date" required defaultValue={d.plan.end}/></label>
+        <label className={label}>Budget in {currency}<input name="budget" className={field} type="number" required min={0} step="0.01" defaultValue={d.plan.budget}/></label>
+        <label className={label}>Description<textarea name="description" className={field} required defaultValue={d.plan.description}/></label>
+      </div>}
+      {["capital", "contract"].includes(d.kind) && <label className={label}>Amount in {currency}
+        <input className={field} name="amount" type="number" min="0.01" step="0.01" required defaultValue={d.cost}/>
+      </label>}
+      <button className={mainButton} disabled={busy}>Save request</button>
+    </form>}
+  </div>;
+}
+
+export function GovernancePanel(props: Actions & { decisionId?: string; edit: () => void }) {
+  const { data, busy, send, decisionId, edit } = props;
+  const { project: p, rights, readiness } = data;
   const phase = p.phase || 1;
-  const current = data.decisions.filter(d => d.state === "Pending");
-  const next = !p.locked && phase > 1 ? "Charter sign-off" : phase === 5 ? "Closeout" : phases[phase];
-  return <section className={panel + " space-y-5"}>
-    {rights.tier !== 5 && <>
-      <h2 className="text-lg font-semibold">Phase gates</h2>
-      <ol className="grid sm:grid-cols-5 gap-2 text-sm">
-        {phases.map((name, index) => <li key={name} className={"rounded-lg px-3 py-3 " +
-          (phase === index + 1 ? "bg-orange-100 font-semibold" : index + 1 < phase ? "bg-emerald-50" : "bg-slate-100")}>
-          {name}</li>)}
-      </ol>
-      {rights.canGate && <NoteForm title={"Request " + next} busy={busy} button="Submit for approval"
-        submit={reason => send({ action: "gate", reason })}>Review evidence and reason</NoteForm>}
-      {rights.board && !["Completed", "Archived"].includes(p.status) && <div className="flex flex-wrap gap-4">
+  const pending = data.decisions.filter(d => d.state === "Pending");
+  const history = data.decisions.filter(d => d.state !== "Pending").reverse();
+  const focused = data.decisions.find(d => d.id === decisionId);
+  const external = rights.tier === 5;
+  const next = !p.locked && phase > 1 ? "Charter sign-off" : phase === 5 ? "Project closeout" : phases[phase];
+  const [view, setView] = useState(focused && focused.state !== "Pending" ? "History" : pending.length || external || !rights.finance ? "Requests" : "Progress");
+  const [filter, setFilter] = useState("");
+  const [search, setSearch] = useState("");
+  const list = view === "History" ? history : pending;
+  const visible = list.filter(d => (!filter || d.state === filter || filter === "mine" && d.canEdit || filter === "review" && d.canDecide) &&
+    [d.title, d.requestedBy, d.reason].join(" ").toLowerCase().includes(search.toLowerCase().trim()));
+  const sections = [...(rights.finance ? ["Progress"] : []), "Requests", "History",
+    ...(rights.board || rights.executive && rights.canRequest ? ["Project controls"] : [])];
+  const gatePending = pending.find(d => d.kind === "gate");
+  const complete = p.status === "Completed" || p.status === "Archived";
+  const missing = readiness?.filter(check => !check.ready) || [];
+  const signed = p.status === "Completed";
+  const requestCount = pending.filter(d => d.canDecide).length;
+  useEffect(() => {
+    if (decisionId) document.getElementById("decision-" + decisionId)?.scrollIntoView({ block: "center" });
+  }, [decisionId]);
+  return <section className="space-y-4">
+    <div className={panel + " space-y-4"}>
+      <header className="flex flex-wrap gap-2 justify-between items-center">
+        <h2 className="font-semibold text-xl">{external ? "Handover acceptance" : "Project approvals"}</h2>
+        {requestCount > 0 && <button onClick={() => { setView("Requests"); setFilter("review"); setSearch(""); }}
+          className="text-red-800 text-sm font-semibold bg-red-50 px-3 py-2 rounded-full">{requestCount} awaiting your review</button>}
+      </header>
+      {rights.finance && <ol className="grid gap-2 sm:grid-cols-5">
+        {phases.map((name, i) => {
+          const done = i + 1 < phase || signed;
+          const active = !complete && phase === i + 1;
+          return <li key={name} aria-current={active ? "step" : undefined}
+            className={"rounded-xl text-sm px-3 py-3 border " + (active ? "border-blue-800 bg-blue-800 text-white" :
+              done ? "bg-sky-50 border-sky-200 text-blue-900" : "border-blue-100 text-slate-600")}>
+            <span className="text-xs block mb-1">{done ? "Complete" : active ? "Current stage" : "Stage " + (i + 1)}</span>
+            <strong>{name}</strong>
+          </li>;
+        })}
+      </ol>}
+      <nav aria-label="Approval sections" className="flex flex-wrap gap-2">
+        {sections.map(section => <button key={section} aria-pressed={view === section}
+          onClick={() => { setView(section); setFilter(""); setSearch(""); }}
+          className={"px-3 py-2 text-sm font-semibold rounded-lg " + (view === section ? "bg-blue-100 text-blue-950" : "hover:bg-blue-50 text-slate-600")}>
+          {section}{section === "Requests" ? " (" + pending.length + ")" : section === "History" ? " (" + history.length + ")" : ""}
+        </button>)}
+      </nav>
+    </div>
+    {view === "Progress" && <section className={panel + " space-y-4"}>
+      <h3 className="text-lg font-semibold">{complete ? p.status : "Next approval · " + next}</h3>
+      {!complete && <>
+        {gatePending ? <p>Waiting for {gatePending.reviewer?.toLowerCase()} to review {gatePending.title}.</p> :
+          p.status === "On Hold" ? <p>The project is paused. The board can resume it in Project controls.</p> :
+          <p className="text-sm text-slate-600">{!rights.manage ? "Project management submits the next request." :
+            missing.length ? "Complete the outstanding items before submitting." :
+            !rights.canGate ? "Resolve pending requests first." : "Ready for review. Submit the evidence for the next stage."}</p>}
+        {readiness?.map(check => <div key={check.label} className="flex flex-wrap items-center gap-2 border-t border-blue-100 pt-3">
+          <span className={"shrink-0 text-xs font-semibold rounded-lg py-1 px-2 " + (check.ready ? "bg-sky-50 text-blue-900" : "bg-red-50 text-red-800")}>
+            {check.ready ? "Ready" : "Required"}
+          </span>
+          <p className="flex-1 min-w-40 text-sm">{check.label}</p>
+          {!check.ready && (check.tab === "Details" && rights.edit ? <button className={requestButton} onClick={edit}>Edit project</button> :
+            check.tab === "Sharing" && !rights.share ? <span className="text-xs text-slate-600">CEO or board</span> :
+            <a className={requestButton} href={"?tab=" + check.tab}>Open {check.tab}</a>)}
+        </div>)}
+        {rights.canGate && !missing.length && <NoteForm title={"Request " + next} busy={busy} button="Submit for approval"
+          submit={async reason => {
+            const sent = await send({ action: "gate", reason });
+            if (sent) setView("Requests");
+            return sent;
+          }}>Evidence and reason for advancing</NoteForm>}
+        {pending.length > 0 && <button className={plainButton} onClick={() => setView("Requests")}>View pending requests</button>}
+      </>}
+      <div className="flex flex-wrap gap-3 text-sm">
+        <a className={requestButton} href="?tab=Charter">{rights.canChange ? "Request a charter change" : "View charter"}</a>
+        <a className={requestButton} href="?tab=Milestones">View milestones</a>
+        {rights.canChange && <button onClick={edit} className={requestButton}>Propose plan changes</button>}
+      </div>
+    </section>}
+    {view === "Project controls" && <section className={panel + " space-y-5"}>
+      {rights.board && !complete && <div className="space-y-3">
+        <h3 className="font-semibold">Board actions</h3>
         {[p.status === "On Hold" ? "Resume" : "On Hold", "Cancel"].map(status => <NoteForm key={status}
           title={status === "On Hold" ? "Freeze project" : status + " project"} busy={busy} button="Confirm"
           submit={reason => confirm(status + " this project?") ? send({ action: "control", status, reason }) : Promise.resolve(false)}/>)}
       </div>}
-      {rights.executive && rights.canRequest && <details className="space-y-3">
-        <summary className="cursor-pointer font-medium text-orange-700">Request board sign-off</summary>
-        <form className="space-y-3" onSubmit={async e => {
-          e.preventDefault();
-          const form = e.currentTarget;
-          const { kind, amount, reason } = values(form);
-          if (await send({ action: "funding", kind, amount: Number(amount), reason })) form.reset();
-        }}>
-          <select name="kind" aria-label="Approval type" className={field}><option value="contract">Contract value</option>
-            <option value="capital">Strategic capital</option></select>
-          <label className={label}>Total in {p.budgetCurrency}<input className={field} name="amount" type="number" step="0.01" min="0.01" required/></label>
-          <label className={label}>Business justification<textarea className={field} name="reason" required minLength={3} maxLength={500}/></label>
-          <button className={mainButton} disabled={busy}>Submit to board</button>
-        </form>
-      </details>}
-    </>}
-    <h2 className="text-lg font-semibold">{rights.tier === 5 ? "Acceptance" : "Decisions"}</h2>
-    {!data.decisions.length && <p>No requests yet.</p>}
-    {[...current, ...data.decisions.filter(d => d.state !== "Pending").reverse()].map(d =>
-      <DecisionCard key={d.id} decision={d} {...props}/>)}
+      {rights.executive && rights.canRequest && <form className="space-y-3" onSubmit={async e => {
+        e.preventDefault();
+        const { kind, amount, reason } = values(e.currentTarget);
+        if (await send({ action: "funding", kind, amount: Number(amount), reason })) setView("Requests");
+      }}>
+        <h3 className="font-semibold">Request board sign-off</h3>
+        <select name="kind" aria-label="Approval type" className={field}><option value="contract">Contract value</option>
+          <option value="capital">Strategic capital</option></select>
+        <label className={label}>Total in {p.budgetCurrency}<input className={field} name="amount" type="number" step="0.01" min="0.01" required/></label>
+        <label className={label}>Business justification<textarea className={field} name="reason" required minLength={3} maxLength={500}/></label>
+        <button className={mainButton} disabled={busy}>Submit to board</button>
+      </form>}
+      {complete && <p>This project is {p.status.toLowerCase()}.</p>}
+    </section>}
+    {(view === "Requests" || view === "History") && <section className={panel + " space-y-4"}>
+      <div className="grid sm:grid-cols-2 gap-3">
+        <input className={field} type="search" placeholder="Search requests" aria-label="Search requests" value={search} onChange={e => setSearch(e.target.value)}/>
+        <select className={field} value={filter} onChange={e => setFilter(e.target.value)} aria-label="Filter requests">
+          <option value="">All {view === "History" ? "decisions" : "requests"}</option>
+          {view === "History" ? ["Approved", "Rejected", "Withdrawn"].map(s => <option key={s}>{s}</option>) :
+            <><option value="review">Needs my review</option><option value="mine">My requests</option></>}
+        </select>
+      </div>
+      {!visible.length && <p className="text-slate-600 text-sm">{list.length ? "No matching requests." : view === "History" ?
+        "No decisions yet." : external ? "No handover requests awaiting your signature." : "No pending requests."}</p>}
+      {visible.map(d => <DecisionCard key={d.id} decision={d} {...props}/>)}
+    </section>}
   </section>;
 }
 
@@ -240,7 +368,7 @@ function ShareEditor({ data, position, shareholder, busy, save }: {
     { key: "documents", name: "Documents", description: "Every file in Documents, including technical files." },
     { key: "updates", name: "Team updates", description: "Team-only posts and attachments for visible milestones and the whole project." },
   ] as const;
-  return <form className="space-y-4 rounded-2xl border border-slate-200 p-4 sm:p-5" onSubmit={async e => {
+  return <form className="space-y-4 rounded-2xl border border-blue-200 p-4 sm:p-5" onSubmit={async e => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     await save({ action: "share", position, automatic, label: form.get("label"),
@@ -260,7 +388,7 @@ function ShareEditor({ data, position, shareholder, busy, save }: {
       </div>
       <div className="grid gap-2 md:grid-cols-3">
         {options.map(({ key, name, description }) => <label key={key} className={"cursor-pointer rounded-xl border p-3 space-y-1 " +
-          (automatic[key] ? "border-orange-300 bg-orange-50" : "border-slate-200")}>
+          (automatic[key] ? "border-blue-300 bg-blue-50" : "border-blue-200")}>
           <span className="flex items-center gap-2 font-semibold text-sm">
             <input type="checkbox" checked={automatic[key]} onChange={e => setAutomatic({ ...automatic, [key]: e.target.checked })}/>{name}
           </span>

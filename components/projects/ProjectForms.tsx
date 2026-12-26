@@ -1,26 +1,26 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { X, Plus, Trash2, Layers3 } from "lucide-react";
-import { type Member, type Project, type Milestone, type ProjectDepartment } from "@/lib/projects";
+import { X, Plus, Trash2, Layers3, Check } from "lucide-react";
+import { type Member, type Project, type Milestone, type ProjectDepartment, type ProjectAssignment, departmentThemes, type DepartmentTheme } from "@/lib/projects";
 
-export const field = "w-full rounded-lg border border-slate-300 px-3 py-2.5 bg-white text-sm text-slate-900 focus:outline-2 focus:outline-orange-500";
-export const mainButton = "inline-flex items-center justify-center gap-2 bg-orange-600 text-white hover:bg-orange-700 font-medium rounded-lg px-4 py-2.5 disabled:opacity-50";
-export const plainButton = "inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-medium";
-export const panel = "bg-white rounded-xl border border-slate-200 p-5 shadow-sm";
+export const field = "w-full rounded-lg border border-blue-300 px-3 py-2.5 bg-white text-sm text-blue-950 focus:outline-2 focus:outline-blue-500";
+export const mainButton = "inline-flex items-center justify-center gap-2 bg-blue-700 text-white hover:bg-blue-800 font-semibold rounded-lg px-4 py-2.5 shadow-sm disabled:opacity-50";
+export const plainButton = "inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 border border-blue-300 bg-white hover:bg-sky-50 text-blue-900 font-medium";
+export const panel = "bg-white rounded-2xl border border-blue-100 p-5 shadow-sm shadow-blue-950/5";
 export const dates = (date: string) => date ? new Date(date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "Not set";
 
 const colors = {
-  Draft: "bg-slate-100 text-slate-600", Planning: "bg-blue-50 text-blue-700",
-  Active: "bg-emerald-50 text-emerald-700", "On Hold": "bg-amber-50 text-amber-800",
-  Completed: "bg-indigo-50 text-indigo-700", Archived: "bg-slate-200 text-slate-700",
+  Draft: "bg-blue-50 text-slate-600", Planning: "bg-blue-50 text-blue-700",
+  Active: "bg-blue-100 text-blue-900", "On Hold": "bg-red-50 text-red-800",
+  Completed: "bg-sky-50 text-blue-800", Archived: "bg-slate-200 text-slate-700",
 };
 export function ProjectAvatar({ project, compact = false }: { project: Pick<Project, "name" | "avatar">; compact?: boolean }) {
   const initials = project.name.trim().split(/\s+/).slice(0, 2).map(word => word.charAt(0)).join("").toUpperCase();
   const frame = "shrink-0 ring-1 ring-black/5 shadow-sm " + (compact ? "h-9 w-9 rounded-xl text-xs" : "h-16 w-16 rounded-2xl text-xl");
   return project.avatar
     ? <img className={frame + " object-cover bg-white"} src={project.avatar} alt="" />
-    : <span aria-hidden className={frame + " grid place-items-center bg-gradient-to-br from-orange-100 to-amber-50 text-orange-900 font-bold"}>
+    : <span aria-hidden className={frame + " grid place-items-center bg-gradient-to-br from-sky-100 to-blue-100 text-blue-900 font-bold"}>
       {initials || <Layers3 size={24}/>}
     </span>;
 }
@@ -47,7 +47,7 @@ export function Badge({ status }: { status: Project["status"] }) {
 }
 export function Progress({ value }: { value: number }) {
   return <div className="flex items-center gap-3 text-sm font-semibold">
-    <progress className="flex-1 h-2 accent-orange-500 rounded-full overflow-hidden" max={100} value={value} aria-label="Progress"/>
+    <progress className="flex-1 h-2 accent-blue-500 rounded-full overflow-hidden" max={100} value={value} aria-label="Progress"/>
     {value}%
   </div>;
 }
@@ -67,7 +67,7 @@ export function Drawer({ title, close, children }: { title: string; close: () =>
     dialog.showModal();
     return () => dialog.close();
   }, []);
-  return <dialog ref={ref} aria-label={title} onCancel={close} className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full max-w-xl bg-white backdrop:bg-slate-950/40 text-slate-900">
+  return <dialog ref={ref} aria-label={title} onCancel={close} className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full max-w-xl bg-white backdrop:bg-slate-950/40 text-blue-950">
     <header className="flex justify-between items-center p-5 border-b sticky top-0 bg-white z-10">
       <h2 className="text-xl font-bold">{title}</h2>
       <button onClick={close} aria-label="Close"><X size={20}/></button>
@@ -109,6 +109,8 @@ export function ProjectForm({ people, close, saved, project, admin, initialTab, 
     JSON.stringify(value.members) !== JSON.stringify(project.members) || value.avatar !== project.avatar);
   const invalid = !value.name?.trim() ? "Enter a project name." : !value.owner ? "Select a project owner." :
     value.start && value.end && value.end < value.start ? "Check the project dates." :
+    value.departments?.some(d => d.roles?.some(r => !r.title.trim() && r.responsibilities.trim())) ? "Add a role for each set of responsibilities." :
+    value.departments?.some(d => !d.name.trim()) ? "Name each department in Team." :
     milestones.some(m => !m.title.trim()) ? "Give each milestone a title." :
     locked && planChanged && teamChanged ? "Save team or image changes separately from the plan approval." : "";
   function membership(ownerKey: string, memberKeys: string[]) {
@@ -120,7 +122,8 @@ export function ProjectForm({ people, close, saved, project, admin, initialTab, 
       members: [...new Set([...selected.map(p => p.id), ...(value.members || []).filter(id => !people.some(p => p.id === id))])],
       memberPositions: people.some(p => p.positionId) ? chosen : undefined,
       leadPosition: value.leadPosition && chosen.includes(value.leadPosition) && value.leadPosition !== ownerKey ? value.leadPosition : "",
-      departments: value.departments?.map(d => ({ ...d, members: d.members.filter(k => chosen.includes(k) && k !== ownerKey) })),
+      departments: value.departments?.map(d => ({ ...d, members: d.members.filter(k => chosen.includes(k) && k !== ownerKey),
+        roles: d.roles?.filter(r => chosen.includes(r.key) && r.key !== ownerKey) })),
     });
   }
   async function submit() {
@@ -129,7 +132,9 @@ export function ProjectForm({ people, close, saved, project, admin, initialTab, 
     setBusy(true);
     try {
       const result = locked && planChanged ? await request("/governance", { project: project!.id, revision: project!.revision,
-        command: { action: "plan", plan: plan(value), reason } }) : await request("", value);
+        command: { action: "plan", plan: plan(value), reason } }) : await request("", { ...value, departments: value.departments?.map(d => ({ ...d,
+          roles: d.roles?.filter(r => r.title.trim()),
+        })) });
       saved(result.id);
     } catch (error) { setError((error as Error).message); }
     finally { setBusy(false); }
@@ -142,7 +147,7 @@ export function ProjectForm({ people, close, saved, project, admin, initialTab, 
     <form className="space-y-4 text-sm" onSubmit={e => { e.preventDefault(); void submit(); }}>
       <nav className="flex flex-wrap gap-1 border-b pb-3" aria-label="Project editor">
         {tabs.map(t => <button key={t} type="button" aria-pressed={tab === t} onClick={() => select(t)}
-          className={"rounded-md px-3 py-2 font-medium " + (tab === t ? "bg-orange-100 text-orange-900" : "hover:bg-slate-100")}>{t}</button>)}
+          className={"rounded-md px-3 py-2 font-medium " + (tab === t ? "bg-blue-100 text-blue-900" : "hover:bg-blue-50")}>{t}</button>)}
       </nav>
       {locked && <p className="text-slate-600">Plan changes require executive approval. Team and image edits can be saved separately.</p>}
       {tab === "Details" && <>
@@ -188,7 +193,7 @@ export function ProjectForm({ people, close, saved, project, admin, initialTab, 
         </select></label>
         <label className="block">Chief Specialist<select className={field} value={value.leadPosition || ""} onChange={e => {
           const chief = e.target.value;
-          change({ leadPosition: chief, departments: value.departments?.map(d => ({ ...d, members: d.members.filter(k => k !== chief) })) });
+          change({ leadPosition: chief, departments: value.departments?.map(d => ({ ...d, members: d.members.filter(k => k !== chief), roles: d.roles?.filter(r => r.key !== chief) })) });
         }}>
           <option value="">Select a team member</option>
           {memberChoices.filter(p => key(p) !== owner).map(p => <option value={key(p)} key={key(p)}>{label(p)}</option>)}
@@ -212,7 +217,7 @@ export function ProjectForm({ people, close, saved, project, admin, initialTab, 
       {tab === "Milestones" && <>
         <div className="flex justify-between items-center">
           <h3 className="font-semibold">Milestones ({milestones.length})</h3>
-          <button type="button" className="text-orange-700 flex items-center gap-1" onClick={() => {
+          <button type="button" className="text-blue-700 flex items-center gap-1" onClick={() => {
             const id = crypto.randomUUID();
             change({ milestones: [...milestones, { id, title: "", due: "", done: false }] }); setFocus(id);
           }}><Plus size={16}/>Add milestone</button>
@@ -272,34 +277,60 @@ export function ProjectForm({ people, close, saved, project, admin, initialTab, 
 function Departments({ departments, people, change }: {
   departments: ProjectDepartment[]; people: Member[]; change: (departments: ProjectDepartment[]) => void;
 }) {
-  const move = (key: string, department: string) => change(departments.map(d => ({
-    ...d, members: [...d.members.filter(k => k !== key), ...(d.id === department ? [key] : [])],
-  })));
-  return <fieldset className="space-y-3 border-t pt-4">
-    <div className="flex flex-wrap gap-2 justify-between items-center">
-      <legend className="font-semibold">Departments</legend>
-      <button type="button" className={plainButton} disabled={departments.length >= 100}
-        onClick={() => change([...departments, { id: crypto.randomUUID(), name: "", members: [] }])}>
-        <Plus size={16}/>Add department
-      </button>
-    </div>
-    {departments.map((d, index) => <div key={d.id} className="flex gap-2 items-center">
-      <input aria-label={"Department name " + (index + 1)} className={field} value={d.name} required maxLength={100}
-        placeholder="Department name" onChange={e => change(departments.map(a => a.id === d.id ? { ...a, name: e.target.value } : a))}/>
-      <button type="button" className="p-2 text-slate-500 hover:text-red-700" aria-label={"Remove " + (d.name || "department")}
-        onClick={() => change(departments.filter(a => a.id !== d.id))}><Trash2 size={16}/></button>
-    </div>)}
-    {departments.length > 0 && people.map(person => {
-      const key = person.positionId || person.id;
-      return <label key={key} className="grid sm:grid-cols-2 gap-2 items-center text-sm">
-        <span>{person.name} <span className="text-xs text-slate-500">{person.title}</span></span>
-        <select className={field} aria-label={"Department for " + person.name}
-          value={departments.find(d => d.members.includes(key))?.id || ""} onChange={e => move(key, e.target.value)}>
-          <option value="">Unassigned</option>
-          {departments.map(d => <option key={d.id} value={d.id}>{d.name || "New department"}</option>)}
-        </select>
-      </label>;
+  const update = (d: ProjectDepartment, patch: Partial<ProjectDepartment>) => change(
+    departments.map(item => item.id === d.id ? { ...item, ...patch } : item),
+  );
+  return <fieldset className="space-y-3 border-t border-blue-100 pt-4">
+    <legend className="font-semibold">Departments</legend>
+    <p className="text-sm text-slate-600">People can work in several departments. Set their role in each one.</p>
+    {departments.map((d, index) => {
+      const color = departmentThemes[d.theme || "Ocean"];
+      return <section key={d.id} className="rounded-xl border border-blue-100 p-3 space-y-3" style={{ borderTop: "4px solid " + color }}>
+        <div className="flex gap-2 items-center">
+          <input aria-label={"Department name " + (index + 1)} className={field} value={d.name} required maxLength={100}
+            placeholder="Department name" onChange={e => update(d, { name: e.target.value })}/>
+          <button type="button" className="p-2 text-slate-500 hover:text-red-700" aria-label={"Remove " + (d.name || "department")}
+            onClick={() => change(departments.filter(a => a.id !== d.id))}><Trash2 size={16}/></button>
+        </div>
+        <div className="flex flex-wrap gap-2 items-center">
+          <span className="text-xs font-semibold">Theme · {d.theme || "Ocean"}</span>
+          {Object.entries(departmentThemes).map(([name, shade]) => <button type="button" key={name}
+            title={name} aria-label={name + " theme for " + (d.name || "department " + (index + 1))}
+            aria-pressed={(d.theme || "Ocean") === name} onClick={() => update(d, { theme: name as DepartmentTheme })}
+            className="h-7 w-7 rounded-full grid place-items-center text-white focus-visible:outline-2 outline-offset-2 outline-blue-900"
+            style={{ backgroundColor: shade }}>{(d.theme || "Ocean") === name && <Check size={15}/>}</button>)}
+        </div>
+        <details open={!d.name} className="space-y-2">
+          <summary className="cursor-pointer font-semibold text-blue-800">Members ({d.members.length})</summary>
+          {people.map(person => {
+            const key = person.positionId || person.id;
+            const selected = d.members.includes(key);
+            const role = d.roles?.find(r => r.key === key);
+            const edit = (patch: Partial<ProjectAssignment>) => update(d, { roles: [
+              ...(d.roles || []).filter(r => r.key !== key), { key, title: "", responsibilities: "", ...role, ...patch },
+            ] });
+            return <div key={key} className="border-t border-blue-100 pt-2">
+              <label className="flex gap-2 items-center"><input type="checkbox" checked={selected}
+                aria-label={person.name + " in " + d.name} onChange={e => update(d, {
+                  members: e.target.checked ? [...d.members, key] : d.members.filter(k => k !== key),
+                  roles: d.roles?.filter(r => r.key !== key),
+                })}/>{person.name} <span className="text-xs text-slate-500">{person.title}</span></label>
+              {selected && <div className="pl-5 mt-2 space-y-2">
+                <input className={field} aria-label={"Role for " + person.name + " in " + d.name} placeholder="Department role"
+                  value={role?.title || ""} maxLength={120} onChange={e => edit({ title: e.target.value })}/>
+                <textarea className={field} aria-label={"Responsibilities for " + person.name + " in " + d.name}
+                  placeholder="Responsibilities" rows={2} value={role?.responsibilities || ""} maxLength={1500}
+                  onChange={e => edit({ responsibilities: e.target.value })}/>
+              </div>}
+            </div>;
+          })}
+        </details>
+      </section>;
     })}
+    <button type="button" className={plainButton} disabled={departments.length >= 100}
+      onClick={() => change([...departments, { id: crypto.randomUUID(), name: "", theme: "Ocean", members: [] }])}>
+      <Plus size={16}/>Add department
+    </button>
   </fieldset>;
 }
 

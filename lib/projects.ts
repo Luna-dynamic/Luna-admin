@@ -7,8 +7,15 @@ export type Milestone = {
   finishedAt?: string; signedBy?: string; evidence?: string;
 };
 export type Attachment = { id: string; name: string; size: number };
-export type MilestoneComment = { id: string; parentId?: string; milestone: string; author: string; at: string; message: string; files: Attachment[] };
-export type ProjectDepartment = { id: string; name: string; members: string[] };
+export type Mention = { id: string; name: string };
+export type MilestoneComment = { id: string; parentId?: string; milestone?: string; guest?: string; guestName?: string; mentions?: Mention[]; author: string; at: string; message: string; files: Attachment[] };
+export const departmentThemes = {
+  Ocean: "#0369a1", Sky: "#0284c7", Royal: "#1d4ed8", Navy: "#172554", Crimson: "#be123c",
+  Coral: "#d54435", Teal: "#0f766e", Forest: "#15803d", Violet: "#6d28d9", Plum: "#9333a3",
+  Amber: "#b45309", Graphite: "#334155",
+} as const;
+export type DepartmentTheme = keyof typeof departmentThemes;
+export type ProjectDepartment = { id: string; name: string; members: string[]; theme?: DepartmentTheme; roles?: ProjectAssignment[] };
 export type ProjectAssignment = { key: string; title: string; responsibilities: string };
 export type UpdateLink = { label: string; url: string };
 export type UpdatePost = {
@@ -64,8 +71,8 @@ export type Forecast = { revenue: number; direct: number; operating: number; dep
 export type Decision = { id: string; kind: "gate" | "change" | "capital" | "contract" | "acceptance" | "milestone" | "plan";
   plan?: ProjectPlan; title: string; reason: string; phase: number; target?: string; days?: number; cost?: number;
   definition?: Charter; requestedBy: string; requester: string; at: string;
-  state: "Pending" | "Approved" | "Rejected"; decidedBy?: string; decidedAt?: string; note?: string;
-  canDecide?: boolean };
+  state: "Pending" | "Approved" | "Rejected" | "Withdrawn"; decidedBy?: string; decidedAt?: string; note?: string;
+  canDecide?: boolean; canEdit?: boolean; reviewer?: string };
 export type Blocker = { id: string; title: string; task?: string; escalated: boolean; reporter: string;
   resolved?: string; at: string };
 export type Health = "Red" | "Amber" | "Green" | "Unrated";
@@ -80,14 +87,16 @@ export type ProjectRights = {
   rawFinance: boolean; canGate: boolean; canRequest: boolean; canChange: boolean;
 };
 export type ProjectAudit = { at: string; actor: string; role: string; description: string; revision: number };
+export type GateCheck = { label: string; ready: boolean; tab: string };
 export type ProjectDetail = {
+  readiness?: GateCheck[];
   project: Project; people: Member[]; tasks: ProjectTask[]; documents: ProjectDoc[];
   selected?: string; userId: string; admin: boolean; rights: ProjectRights;
   decisions: Decision[]; blockers: Blocker[]; ledger: LedgerRow[]; shares: Share[];
-  posts: UpdatePost[]; autoTeamUpdates?: boolean; autoDocuments?: boolean; comments: MilestoneComment[]; member: boolean; shareholderPolicy?: ShareholderPolicy; externalPeople: Member[]; audit: ProjectAudit[]; shared?: Pick<Share, "terms" | "value" | "currency">;
+  posts: UpdatePost[]; autoTeamUpdates?: boolean; autoDocuments?: boolean; comments: MilestoneComment[]; contacts: Mention[]; conversationGuests: Mention[]; member: boolean; shareholderPolicy?: ShareholderPolicy; externalPeople: Member[]; audit: ProjectAudit[]; shared?: Pick<Share, "terms" | "value" | "currency">;
 };
 export type Portfolio = { projects: Project[]; people: Member[]; admin: boolean; rights: ProjectRights;
-  inbox: { project: string; avatar?: string; name: string; title: string; tab: string }[] };
+  inbox: { project: string; avatar?: string; name: string; title: string; tab: string; decision?: string }[] };
 export function phaseOf(p: Pick<Project, "status" | "phase">) {
   if (p.phase) return p.phase;
   if (p.status === "Completed" || p.status === "Archived") return 5;

@@ -11,19 +11,19 @@ const audienceLabels: Record<string, string> = { team: "Project team", managemen
 
 export function PostCard({ post, data }: { post: UpdatePost; data: ProjectDetail }) {
   const milestone = data.project.milestones.find(m => m.id === post.milestone);
-  return <article className="space-y-3 border-t border-slate-200 pt-4">
+  return <article className="space-y-3 border-t border-blue-200 pt-4">
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
       <div className="flex flex-wrap gap-2 items-center">
-        <span className="rounded-md bg-slate-100 px-2 py-1 font-semibold">{post.kind}</span>
+        <span className="rounded-md bg-blue-50 px-2 py-1 font-semibold">{post.kind}</span>
         {post.author && <span>{post.author} · {post.role}</span>}
         {data.rights.tier !== 5 && <span>{(post.audiences || [post.audience || "team"]).map(a => audienceLabels[a]).join(" · ")}</span>}
       </div>
       <time dateTime={post.at}>{new Date(post.at).toLocaleString()}</time>
     </div>
     <h3 className="font-semibold break-words">{post.title}</h3>
-    {milestone && <a className="text-orange-700 text-sm" href={"?tab=Milestones&milestone=" + milestone.id}>{milestone.title}</a>}
+    {milestone && <a className="text-blue-700 text-sm" href={"?tab=Milestones&milestone=" + milestone.id}>{milestone.title}</a>}
     <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{post.message}</p>
-    {post.nextSteps && <div className="rounded-lg bg-slate-50 p-3 text-sm"><b>Next steps</b>
+    {post.nextSteps && <div className="rounded-lg bg-sky-50 p-3 text-sm"><b>Next steps</b>
       <p className="whitespace-pre-wrap break-words">{post.nextSteps}</p></div>}
     {post.links.map((link, i) => {
       const url = typeof link === "string" ? link : link.url;
@@ -64,7 +64,7 @@ export function Updates({ data, latest, compose }: { data: ProjectDetail; latest
     {project.update && (!latest || !results.length) && !kind && !target && !search &&
       <p className="whitespace-pre-wrap break-words text-sm">{project.update}</p>}
     {!results.length && !(project.update && !kind && !target && !search) && <p className="text-slate-500 text-sm">No updates in this view.</p>}
-    {latest && posts.length > 0 && <a className="text-sm font-medium text-orange-700" href="?tab=Updates">View all updates ({posts.length})</a>}
+    {latest && posts.length > 0 && <a className="text-sm font-medium text-blue-700" href="?tab=Updates">View all updates ({posts.length})</a>}
   </section>;
 }
 
@@ -106,7 +106,7 @@ export function UpdateComposer({ data, close, publish, milestone, errorMessage }
           {shares.map(s => <label className="block" key={s.position}><input name="recipients" type="checkbox" value={s.position}/>
             {" "}{data.externalPeople.find(a => a.positionId === s.position)?.name || s.label} · {s.role}</label>)}
         </div>}
-        {data.autoTeamUpdates && <p className="rounded-lg bg-amber-50 p-3 text-amber-900">
+        {data.autoTeamUpdates && <p className="rounded-lg bg-red-50 p-3 text-red-900">
           Team-only updates and their attachments are shared automatically with recipients who follow this project.
         </p>}
       </fieldset>
@@ -126,7 +126,7 @@ export function UpdateComposer({ data, close, publish, milestone, errorMessage }
             onChange={e => setLinks(links.map((l, j) => j === i ? { ...l, url: e.target.value } : l))}/>
           <button aria-label={"Remove link " + (i + 1)} type="button" onClick={() => setLinks(links.filter((_, j) => j !== i))}><X size={16}/></button>
         </div>)}
-        {links.length < 8 && <button type="button" className="text-orange-700" onClick={() => setLinks([...links, { label: "", url: "" }])}>Add link</button>}
+        {links.length < 8 && <button type="button" className="text-blue-700" onClick={() => setLinks([...links, { label: "", url: "" }])}>Add link</button>}
       </fieldset>
 
       {errorMessage && <p role="alert" className="text-red-700">{errorMessage}</p>}

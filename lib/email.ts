@@ -43,6 +43,16 @@ const truncateText = (text: string, maxLength: number = 300): string => {
   return truncated + '...';
 };
 
+export async function sendProjectMention(email: string, actor: string, path: string, id: string) {
+  const link = new URL(path, getEnvironmentVariable("APP_ORIGIN")).href;
+  const subject = actor.replace(/[\r\n]+/g, " ").slice(0, 120) + " just mentioned you in a comment";
+  const { error } = await resend.emails.send({
+    from: process.env.FROM_EMAIL || "no-reply@lunadynamic.com",
+    to: email, subject, text: subject + ".\n\nOpen conversation\n" + link,
+  }, { idempotencyKey: "project-mention/" + id });
+  if (error) throw error;
+}
+
 export async function sendLoginCode(email: string, code: string) {
   const { error } = await resend.emails.send({
     from: process.env.FROM_EMAIL || 'no-reply@lunadynamic.com',

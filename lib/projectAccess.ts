@@ -62,6 +62,13 @@ export function projectMember(user: IUser, p: StoredProject) {
     (p.members.includes(String(user._id)) || p.owner === String(user._id));
 }
 
+export function discussionAccess(user: IUser, p: StoredProject) {
+  const rights = rightsFor(user, p);
+  const guest = rights.tier === 5 || rights.readOnly;
+  const team = projectMember(user, p) || rights.manage || rights.board;
+  return { guest, team, allowed: guest || team };
+}
+
 export function projectShare(user: IUser, p: StoredProject) {
   const role = projectRole(user);
   return p.shares?.find(s => s.position === user.organization?.selected && s.holder === String(user._id) && s.role === role.role);
