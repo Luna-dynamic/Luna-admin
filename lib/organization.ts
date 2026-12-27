@@ -35,7 +35,7 @@ const details = z.object({
 
 export const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("setup"), founders: z.array(account).length(founderCount) }).strict(),
-  z.object({ action: z.literal("create"), rank: z.number().int().min(1).max(8), details }).strict(),
+  z.object({ action: z.literal("create"), rank: z.number().int().min(1).max(8), details, supervisorOverride: id.optional() }).strict(),
   z.object({ action: z.literal("change"), target: id, details, reason }).strict(),
   z.object({ action: z.literal("delete"), target: id, reason }).strict(),
   z.object({ action: z.literal("approve"), request: id }).strict(),
@@ -155,12 +155,13 @@ export function boardAppointment(request: Proposal) {
 
 export function canDecide(actor: Position, request: Proposal, positions: Position[]) {
   if (request.approved.includes(actor.id) || request.bypassed.includes(actor.id)) return false;
+  if (request.kind === "delete") return actor.rank === 0 && inTerm(actor);
   if (request.kind === "appoint" || (request.before?.rank === 1 && request.kind === "change")) return actor.rank === 0;
   if (boardAppointment(request)) return actor.rank === 0 && actor.holder !== request.initiatedByHolder;
   const proposer = positions.find(p => p.id === request.initiatedBy);
   if (!proposer || actor.holder === (request.initiatedByHolder || proposer.holder) || !inTerm(actor)) return false;
   if (request.approved.some(id => positions.find(p => p.id === id)?.holder === actor.holder)) return false;
-  if (request.kind === "delete") return actor.rank === 0;
+
   if (actor.rank === 0) return true;
   return request.routes.some(route => route.some(id => {
     if (request.approved.includes(id) || request.bypassed.includes(id)) return false;

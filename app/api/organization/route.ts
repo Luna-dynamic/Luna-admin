@@ -160,6 +160,10 @@ async function update(request: Request) {
           };
         }), { session });
       }
+      if (audit.some(e => e.action === "Deleted")) return "Position removed from Company structure.";
+      if (action.action === "approve" && state.pending.some(r => r.id === action.request && r.kind === "delete")) {
+        return "Your approval is recorded. The position remains until the required approvals are received.";
+      }
       return action.action === "change" && audit.some(e => e.action === "Changed") ? "Vacancy updated." : "Saved.";
     });
     return NextResponse.json({ message });

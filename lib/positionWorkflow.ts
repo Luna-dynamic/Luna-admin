@@ -90,6 +90,7 @@ export function applyCommand(state: Organization, actor: Position, input: Exclud
 
   requireRule(find(actor.id)?.holder === actor.holder && actor.rank !== 8, "Select an authorized position.");
   if (input.action === "create") {
+    requireRule(!input.supervisorOverride || (!registrationSupervisor && input.rank >= 2 && input.rank <= 7), "This position cannot override its reporting line.");
     const creator = registrationSupervisor ?? actor;
     let supervisor = creator;
     if (!registrationSupervisor && input.rank >= 2 && input.rank <= 7) {
@@ -97,9 +98,10 @@ export function applyCommand(state: Organization, actor: Position, input: Exclud
       const available = branch.filter(p => inTerm(p) && (!activeAccounts || activeAccounts.has(p.holder)) &&
         !pending.some(r => r.target === p.id && r.kind === "delete"));
       const matches = reportingOptions(available, input.rank, input.details.department);
-      requireRule(matches.length, "No active senior position is available for this department in your reporting line.");
-      const selected = matches.length === 1 ? matches[0] : matches.find(p => p.id === input.details.parent);
-      requireRule(selected, "Choose a supervisor from the matching senior positions.");
+      const selected = input.supervisorOverride
+        ? available.find(p => p.id === input.supervisorOverride && p.rank > 0 && canCreate(p, input.rank))
+        : matches.length === 1 ? matches[0] : matches.find(p => p.id === input.details.parent);
+      requireRule(selected, "Select an active senior officer within your reporting line.");
       supervisor = selected;
     }
     requireRule(canCreate(creator, input.rank), "Choose an eligible level below the supervisor.");
@@ -133,6 +135,7 @@ export function applyCommand(state: Organization, actor: Position, input: Exclud
     requireRule(!pending.some(r => r.before && r.before.parent !== r.after?.parent && r.after &&
       branchOf(positions, r.before).includes(before!)), "Wait for the reporting line change to be resolved.");
     if (input.action === "delete") {
+      requireRule(before.rank !== 1, "Use a CEO handover to replace the CEO.");
       requireRule(branchOf(positions, actor).includes(before), "Choose a position within your reporting line.");
       checkRemoval(state, before);
     } else {
@@ -179,7 +182,7 @@ export function applyCommand(state: Organization, actor: Position, input: Exclud
       }
     }
     record("Approved");
-    const vote = boardAppointment(request) || request.kind === "appoint" || before?.rank === 1 && request.kind === "change";
+    const vote = request.kind === "delete" || boardAppointment(request) || request.kind === "appoint" || before?.rank === 1 && request.kind === "change";
     if (vote && request.approved.length < majority) return audit;
     if (!vote && request.kind === "change") {
       for (const route of request.routes) {
@@ -200,6 +203,7 @@ export function applyCommand(state: Organization, actor: Position, input: Exclud
     }
     state.pending = pending.filter(r => r !== request);
     if (request.kind === "delete") {
+      requireRule(before?.rank !== 1 && before?.rank !== 0, "Executive succession requires a handover.");
       checkRemoval(state, before!);
       state.positions = positions.filter(p => p.id !== before!.id);
       record("Deleted");

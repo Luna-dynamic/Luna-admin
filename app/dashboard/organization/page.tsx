@@ -241,7 +241,7 @@ function Organization() {
             {current.holder ? "Transfer ownership" : "Assign person"}
           </button>}
           {(canPropose(actor, current) || data.handoverTargets.includes(current.id)) && <button className={plainButton} onClick={() => { setDetailsOpen(false); setEditor({ rank: current.rank, position: current }); }}>Edit position</button>}
-          <button className="text-red-700 px-3 text-sm" onClick={() => reason("delete", current.id)}>Request deletion</button>
+          {current.rank > 1 && current.id !== actor.id && <button className="text-red-700 px-3 text-sm" onClick={() => reason("delete", current.id)}>Request deletion</button>}
         </div>}
       </div>
     </Drawer>}
@@ -256,10 +256,22 @@ function Organization() {
         <p className="text-sm">{positionName(r.initiatedBy)} · {r.reason}</p>
         {boardAppointment(r) || r.kind === "appoint" || (r.kind === "change" && r.before?.rank === 1)
           ? <p>{r.approved.length} of {majority} required founder votes</p>
-          : <p className="text-sm text-orange-800">Awaiting {requiresFounderReview(r)
+          : r.kind !== "delete" && <p className="text-sm text-orange-800">Awaiting {requiresFounderReview(r)
             ? "founder approval" : nextReviewers(r).map(positionName).join(" and ")}</p>}
         {r.approved.length > 0 && <p className="text-sm text-emerald-800 flex items-center gap-2"><CircleCheck size={16}/>Approved by {r.approved.map(positionName).join(", ")}</p>}
         {r.bypassed.length > 0 && <p className="text-sm">Covered by senior approval · {r.bypassed.map(positionName).join(", ")}</p>}
+        {r.kind === "delete" && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 p-4">
+          <div>
+            <p className="font-semibold">Remove {(r.before ?? r.after)!.title} from Company structure</p>
+            <p className="text-sm">This removes the position only. {r.approved.length} of {majority} founder approvals received.</p>
+            {r.approved.includes(actor.id) && <p className="text-sm text-emerald-800">Your approval is recorded.</p>}
+            {actor.rank !== 0 && <p className="text-sm">A founder must approve this request.</p>}
+          </div>
+          {decisions.includes(r.id) && <button disabled={busy} className="rounded-lg bg-red-700 px-4 py-2 text-white hover:bg-red-800 disabled:opacity-50"
+            onClick={() => {
+              if (confirm("Approve removal of this position from Company structure?")) void save({ action: "approve", request: r.id });
+            }}>Approve deletion</button>}
+        </div>}
         <details open={decisions.includes(r.id)}>
           <summary className="cursor-pointer text-sm font-medium">Review position details</summary>
           <div className="grid md:grid-cols-2 gap-5 pt-3">
@@ -268,11 +280,7 @@ function Organization() {
           </div>
         </details>
         {decisions.includes(r.id) && <div className="flex flex-wrap gap-3">
-          <button className={mainButton} disabled={busy} onClick={() => {
-            if (r.kind !== "delete" || confirm("Permanently remove this position from the company structure?")) {
-              void save({ action: "approve", request: r.id });
-            }
-          }}>{r.kind === "delete" ? "Approve deletion" : "Approve"}</button>
+          {r.kind !== "delete" && <button className={mainButton} disabled={busy} onClick={() => save({ action: "approve", request: r.id })}>Approve</button>}
           <button className={plainButton} disabled={busy} onClick={() => reason("reject", r.id)}>Reject</button>
         </div>}
       </article>)}
@@ -362,6 +370,8 @@ function PositionEditor({ data, editor, busy, save, close, feedback, transfer }:
     }));
   const matches = reportingOptions(candidates, rank, department);
   const supervisor = matches.length === 1 ? matches[0] : undefined;
+  const eligible = candidates.filter(s => s.rank > 0 && canCreate(s, rank))
+    .sort((a, b) => b.rank - a.rank || a.department.localeCompare(b.department));
   const today = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
   const departmentNames = [...new Set([...Object.keys(departments), ...data.positions.map(position => position.department)])];
   const [holder, setHolder] = useState(p?.holder || "");
@@ -373,6 +383,7 @@ function PositionEditor({ data, editor, busy, save, close, feedback, transfer }:
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const reason = String(form.get("reason"));
+    const supervisorOverride = !p && rank > 1 && rank < 8 ? String(form.get("parent") || "") : "";
     form.delete("reason");
     if (!form.get("projectRole")) form.delete("projectRole");
     const details = {
@@ -381,7 +392,7 @@ function PositionEditor({ data, editor, busy, save, close, feedback, transfer }:
       parent: rank === 1 ? "" : form.get("parent") || supervisor?.id || actor.id,
     } as Details;
     const action: Command = p ? { action: "change", target: p.id, details, reason }
-      : { action: "create", rank, details };
+      : { action: "create", rank, details, ...(supervisorOverride && supervisorOverride !== supervisor?.id && { supervisorOverride }) };
     void save(action);
   }
 
@@ -431,14 +442,19 @@ function PositionEditor({ data, editor, busy, save, close, feedback, transfer }:
         </datalist>
         <span className="block text-slate-600 font-normal">Select an existing department or type a new name.</span>
       </label>
-      {!p && rank > 1 && rank < 8 && <div className={label}>
+      {!p && rank > 1 && rank < 8 && <label className={label}>
         <span>Reports to</span>
-        {supervisor ? <p className="font-normal">{supervisor.title} &middot; {supervisor.department} &middot; {supervisor.name}</p>
-          : matches.length ? <select name="parent" required className={field} key={matches.map(s => s.id).join(",")}>
-            <option value="">Choose a senior officer</option>
-            {matches.map(s => <option key={s.id} value={s.id}>{s.title} &middot; {s.name}</option>)}
-          </select> : <p className="text-red-700 font-normal">No active senior officer is available in your reporting line for this department.</p>}
-      </div>}
+        <select name="parent" required className={field} key={rank + ":" + department} defaultValue={supervisor?.id || ""}>
+          {!supervisor && <option value="">Choose a senior officer</option>}
+          {eligible.map(s => <option key={s.id} value={s.id}>
+            {s.id === supervisor?.id ? "Automatic - " : ""}{s.name} &middot; {s.title} &middot; {s.department}
+          </option>)}
+        </select>
+        <span className="block text-sm font-normal text-slate-600">
+          {supervisor ? "The recommended supervisor is selected. You can choose another senior officer in your reporting line."
+            : eligible.length ? "Select a supervisor from your reporting line." : "No eligible senior officer is available."}
+        </span>
+      </label>}
       {p && !p.holder && <p className="text-sm text-slate-600">Vacancy details save immediately. Changes to reporting or permissions require approval.</p>}
       {p && rank > 1 && <label className={label}>Reports to<select name="parent" className={field} defaultValue={p.parent}>
         {supervisors.filter(s => s.holder && canCreate(s, rank)).map(s =>
@@ -466,7 +482,7 @@ function PositionEditor({ data, editor, busy, save, close, feedback, transfer }:
       </label>}
       {p && <label className={label}>Reason for change<textarea name="reason" className={field} required minLength={3} maxLength={500}/></label>}
       {feedback}
-      <button className={mainButton} disabled={busy || (!p && rank > 1 && rank < 8 && !matches.length)}>{p ? p.holder ? "Submit for approval" : "Save changes" : rank === 1 ? "Submit nomination" : "Create position"}</button>
+      <button className={mainButton} disabled={busy || (!p && rank > 1 && rank < 8 && !eligible.length)}>{p ? p.holder ? "Submit for approval" : "Save changes" : rank === 1 ? "Submit nomination" : "Create position"}</button>
     </form>}
   </Drawer>;
 }
