@@ -128,6 +128,7 @@ export function applyCommand(state: Organization, actor: Position, input: Exclud
   } else if (input.action === "change" || input.action === "delete") {
     before = find(input.target);
     requireRule(before && before.rank !== 0, "Founder positions are fixed.");
+    requireRule(!state.handovers?.some(h => h.target === before!.id), "Finish or cancel the open handover first.");
     requireRule(!pending.some(r => r.target === before!.id), "This position already has an open request.");
     requireRule(!pending.some(r => r.before && r.before.parent !== r.after?.parent && r.after &&
       branchOf(positions, r.before).includes(before!)), "Wait for the reporting line change to be resolved.");
@@ -135,9 +136,11 @@ export function applyCommand(state: Organization, actor: Position, input: Exclud
       requireRule(branchOf(positions, actor).includes(before), "Choose a position within your reporting line.");
       checkRemoval(state, before);
     } else {
-      requireRule(canPropose(actor, before), "Only the direct supervisor can propose this change.");
+      const vacant = !before.holder && before.rank > 1 && branchOf(positions, actor).includes(before) &&
+        (actor.rank <= 2 || actor.id === before.parent);
+      requireRule(vacant || canPropose(actor, before), "Only the direct supervisor can propose this change.");
       after = { ...input.details, id: before.id, rank: before.rank };
-      requireRule(!before.holder || after.holder, "Choose a holder for an occupied position.");
+      requireRule(before.holder === after.holder, "Use Assign person or Start handover to change a holder.");
       validatePosition(positions, after);
       if (after.parent !== before.parent) {
         const affected = branchOf(positions, before);
@@ -146,6 +149,14 @@ export function applyCommand(state: Organization, actor: Position, input: Exclud
       }
       requireRule(Object.keys(after).some(k => after![k as keyof Position] !== before![k as keyof Position]),
         "Change at least one position detail.");
+      if (vacant && before.parent === after.parent && before.projectRole === after.projectRole &&
+          before.financialApproval === after.financialApproval && !!before.paymentOfficer === !!after.paymentOfficer &&
+          !!before.externalRelations === !!after.externalRelations) {
+        state.positions = positions.map(p => p.id === before!.id ? after! : p);
+        record("Changed", input.reason);
+        return audit;
+      }
+      requireRule(canPropose(actor, before), "Ask the direct supervisor to request changes to reporting or permissions.");
     }
   } else {
     request = pending.find(r => r.id === input.request);

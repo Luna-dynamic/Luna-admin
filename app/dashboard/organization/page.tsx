@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { Handovers, HandoverForm } from "@/components/admin/Handovers";
 import { useAuth } from "@/context/AuthContext";
 import { ChevronRight, CircleCheck, FolderTree, Plus, UserRound } from "lucide-react";
 import { departments } from "@/lib/access";
@@ -21,6 +22,8 @@ type Data = {
   actor: Position;
   people: Person[];
   positions: Position[];
+  handoverTargets: string[];
+  openHandovers: string[];
   reporting: string[];
   supervisors: Pick<Position, "id" | "holder" | "department" | "title" | "rank">[];
   pending: Proposal[];
@@ -53,6 +56,7 @@ function Organization() {
   const [tab, setTab] = useState("Positions");
   const [positionSearch, setPositionSearch] = useState("");
   const [selected, setSelected] = useState("");
+  const [handover, setHandover] = useState<Position>();
   const [editor, setEditor] = useState<Editor>();
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -68,7 +72,7 @@ function Organization() {
   }
   useEffect(() => { load().catch(error => setMessage(error.message)); }, []);
   useEffect(() => {
-    setTab(section && ["Registrations", "Requests", "Audit history"].includes(section) ? section : "Positions");
+    setTab(section && ["Registrations", "Requests", "Handovers", "Audit history"].includes(section) ? section : "Positions");
   }, [section]);
 
   async function save(action: Command) {
@@ -94,7 +98,7 @@ function Organization() {
         await checkAuth();
       }
       await load();
-      if (action.action === "delete" || action.action === "change" || (action.action === "create" && action.rank === 1)) {
+      if (action.action === "delete" || action.action === "change" && result.message !== "Vacancy updated." || (action.action === "create" && action.rank === 1)) {
         setTab("Requests");
       }
       setMessage(result.message);
@@ -164,6 +168,7 @@ function Organization() {
     const p = positions.find(p => p.id === id) || data.supervisors.find(p => p.id === id);
     return p ? p.title + " · " + person(p.holder) : "Reporting officer";
   };
+  const transferring = data.openHandovers.includes(current.id);
   const waiting = pending.some(r => r.target === current.id);
   const ceoChosen = positions.some(p => p.rank === 1) || pending.some(r => r.kind === "appoint");
   const childrenOf = (id: string) => positions.filter(p => p.parent === id && p.rank > 0).sort((a, b) => a.rank - b.rank);
@@ -208,7 +213,7 @@ function Organization() {
       </div>
     </header>
     <nav className="flex flex-wrap gap-5 border-b" aria-label="Company structure">
-      {["Positions", ...(user?.access?.registrations || tab === "Registrations" ? ["Registrations"] : []), "Requests", "Audit history"].map(name => <button key={name} aria-current={name === tab}
+      {["Positions", ...(user?.access?.registrations || tab === "Registrations" ? ["Registrations"] : []), "Requests", "Handovers", "Audit history"].map(name => <button key={name} aria-current={name === tab}
         className={"border-b-2 pb-3 text-sm font-semibold " + (name === tab ? "border-orange-600 text-orange-700" : "border-transparent text-slate-500")}
         onClick={() => {
           setTab(name);
@@ -235,17 +240,22 @@ function Organization() {
       <section className={panel + " space-y-4"}>
         <div className="flex flex-wrap gap-2 items-center justify-between">
           <h2 className="text-2xl font-semibold">{current.title}</h2>
+          {transferring && <button className="text-orange-700 text-sm" onClick={() => setTab("Handovers")}>Handover in progress</button>}
           {waiting && <button className="text-orange-700 text-sm" onClick={() => setTab("Requests")}>Pending request</button>}
         </div>
         <p className="flex gap-2 items-center text-sm"><UserRound size={17}/>{person(current.holder)} · {current.department}</p>
         {current.parent && <p className="text-sm text-slate-600">Reports to {positionName(current.parent)}</p>}
         {current.rank > 0 && <PositionDetails position={current} person={person} parent={positionName}/>}
-        {current.rank > 0 && !waiting && <div className="flex flex-wrap gap-2 pt-3 border-t">
-          {canPropose(actor, current) && <button className={plainButton} onClick={() => setEditor({ rank: current.rank, position: current })}>{current.holder ? "Propose changes" : "Assign person"}</button>}
+        {current.rank > 0 && !waiting && !transferring && <div className="flex flex-wrap gap-2 pt-3 border-t">
+          {data.handoverTargets.includes(current.id) && <button className={mainButton} onClick={() => setHandover(current)}>
+            {current.holder ? "Start handover" : "Assign person"}
+          </button>}
+          {(canPropose(actor, current) || !current.holder && data.handoverTargets.includes(current.id)) && <button className={plainButton} onClick={() => setEditor({ rank: current.rank, position: current })}>Edit position</button>}
           <button className="text-red-700 px-3 text-sm" onClick={() => reason("delete", current.id)}>Request deletion</button>
         </div>}
       </section>
     </div>}
+    {tab === "Handovers" && <Handovers showEmpty/>}
     {tab === "Requests" && <section className="space-y-4">
       {!pending.length && <p className={panel}>No open requests.</p>}
       {pending.map(r => <article className={panel + " space-y-3"} key={r.id}>
@@ -298,6 +308,12 @@ function Organization() {
         </div>
       </details>)}
     </section>}
+    {handover && <HandoverForm position={handover} close={() => setHandover(undefined)} saved={() => {
+      setHandover(undefined);
+      if (handover.holder) setTab("Handovers");
+      else setMessage("Position assigned.");
+      void load();
+    }}/> }
     {editor && <PositionEditor data={data} editor={editor} busy={busy} close={() => setEditor(undefined)}
       save={save} feedback={feedback}/>}
   </main>;
@@ -373,16 +389,18 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
       {rank === 1 && <label className={label}>Selection method<select className={field} name="appointment" defaultValue={p?.appointment}>
         {appointmentMethods.map(t => <option key={t}>{t}</option>)}
       </select></label>}
+      {!p && <>
       <label className={label}>Find a verified account<input type="search" className={field} value={search}
         placeholder="Name or PF number" onChange={e => setSearch(e.target.value)}/></label>
       {rank > 1 && rank < 8 && <button type="button" className="text-orange-700 font-semibold hover:underline"
         onClick={() => setHolder(actor.holder)}>Assign to me</button>}
-      <select className={field} required={!!p?.holder} aria-label="Position holder" value={holder} onChange={e => setHolder(e.target.value)}>
-        <option value="">{p?.holder ? "Choose a person" : "Vacant (assign later)"}</option>
+      <select className={field} aria-label="Position holder" value={holder} onChange={e => setHolder(e.target.value)}>
+        <option value="">Vacant (assign later)</option>
         {options.map(person => <option key={person._id} value={person._id}>{person.name} {person.pfNumber} {person.email}</option>)}
       </select>
-      {rank > 1 && rank < 8 && holder === actor.holder && <p className="text-slate-600">
-        This position reports to your {actor.title} role. Use Switch access level to work in either position.
+      </>}
+      {!p && rank > 1 && rank < 8 && holder === actor.holder && <p className="text-slate-600">
+        Use Switch access level to work in either position.
       </p>}
       {rank === 1 && <p className="text-slate-500">A new candidate can register at /auth and verify their email before nomination. Four founder votes are required.</p>}
       <label className={label}>Department
@@ -401,6 +419,7 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
             {matches.map(s => <option key={s.id} value={s.id}>{s.title} &middot; {s.name}</option>)}
           </select> : <p className="text-red-700 font-normal">No active senior officer is available in your reporting line for this department.</p>}
       </div>}
+      {p && !p.holder && <p className="text-sm text-slate-600">Vacancy details save immediately. Changes to reporting or permissions require approval.</p>}
       {p && rank > 1 && <label className={label}>Reports to<select name="parent" className={field} defaultValue={p.parent}>
         {supervisors.filter(s => s.holder && canCreate(s, rank)).map(s =>
           <option key={s.id} value={s.id}>{s.title} · {s.department} · {data.people.find(a => a._id === s.holder)?.name}</option>)}
@@ -427,7 +446,7 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
       </label>}
       {p && <label className={label}>Reason for change<textarea name="reason" className={field} required minLength={3} maxLength={500}/></label>}
       {feedback}
-      <button className={mainButton} disabled={busy || (!p && rank > 1 && rank < 8 && !matches.length)}>{p ? "Submit for approval" : rank === 1 ? "Submit nomination" : "Create position"}</button>
+      <button className={mainButton} disabled={busy || (!p && rank > 1 && rank < 8 && !matches.length)}>{p ? p.holder ? "Submit for approval" : "Save changes" : rank === 1 ? "Submit nomination" : "Create position"}</button>
     </form>
   </Drawer>;
 }

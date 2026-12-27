@@ -9,53 +9,15 @@ import { organizationStore } from "@/lib/organizationStore";
 import { applyCommand, establish, PolicyError } from "@/lib/positionWorkflow";
 import User, { type IUser } from "@/models/User";
 import Notification from "@/models/Notification";
-import Task from "@/models/Task";
-import Project from "@/models/Project";
-import { recordProjectAction } from "@/lib/projectMutation";
+import { canStart } from "@/lib/handovers";
+import { reconcileWork } from "@/lib/reconcileWork";
 import { preserveGuestAccess } from "@/lib/preserveGuestAccess";
-import FinancialRecord from "@/models/FinancialRecord";
-import type { ClientSession } from "mongoose";
 
 type Request = NextRequest & { user: IUser };
 const fail = (message: string, status = 403) => NextResponse.json({ message }, { status });
 const input = z.object({ revision: z.number().int().nonnegative(), action: command, registration: z.boolean().optional() }).strict();
 const directory = () => User.find({ isActive: true, isEmailVerified: true })
   .select("name pfNumber email").sort({ name: 1 }).lean<IUser[]>();
-
-async function reconcileWork(user: IUser, state: Organization, event: Audit, person: IUser | undefined, session: ClientSession) {
-  const positionId = event.position;
-  const open = { positionId, status: { $in: ["pending", "in_progress"] } };
-  const projects = { memberPositions: positionId, status: { $nin: ["Completed", "Archived"] } };
-  if (event.action === "Deleted") {
-    if (await Task.exists(open).session(session) || await Project.exists(projects).session(session) ||
-        await FinancialRecord.exists({ positionId, status: { $in: ["draft", "pending", "approved"] } }).session(session)) {
-      throw new PolicyError("Resolve open tasks, projects and financial records before removing this position.");
-    }
-    return;
-  }
-  if (event.action !== "Changed" || !person || !event.after || !event.before) return;
-  if (event.before.department !== event.after.department || event.before.holder !== event.after.holder) {
-    await Task.updateMany(open, { $set: {
-      assignedTo: { userId: person._id, name: person.name, email: person.email, role: person.role },
-      department: event.after.department,
-    } }, { session });
-  }
-  if (event.before.holder === event.after.holder) return;
-  const byPosition = new Map(state.positions.map(p => [p.id, p.holder]));
-  for (const project of await Project.find(projects).session(session)) {
-    const members = project.memberPositions.map((id: string) => byPosition.get(id) ?? (/^[0-9a-f]{24}$/i.test(id) ? id : undefined));
-    if (members.some((id: string | undefined) => !id)) throw new PolicyError("Review project membership before this handover.");
-    await recordProjectAction(session, user, String(project._id), project.revision + 1, "Position handover to " + person.name);
-    await Project.updateOne({ _id: project._id }, {
-      $set: { members: [...new Set(members)], ...(project.ownerPosition === positionId ? { owner: event.after.holder } : {}) },
-      $inc: { revision: 1 },
-      $push: { activity: { at: new Date(), actor: event.actor, description: "Position handover to " + person.name } },
-    }, { session });
-  }
-  if (event.before.holder) {
-    await User.updateOne({ _id: event.before.holder, activePosition: positionId }, { $set: { activePosition: "" } }, { session });
-  }
-}
 
 async function list({ user, nextUrl }: Request) {
   const { company, history } = await organizationStore();
@@ -89,6 +51,8 @@ async function list({ user, nextUrl }: Request) {
     { actorId: actor.id }, { recipient: actor.id },
   ] }).sort({ _id: -1 }).skip((page - 1) * 50).limit(51).toArray();
   return NextResponse.json({
+    openHandovers: (state.handovers || []).filter(h => visible.has(h.target)).map(h => h.target),
+    handoverTargets: positions.filter(p => canStart(state, actor, p) && !state.handovers?.some(h => h.target === p.id)).map(p => p.id),
     reporting: positions.filter(p => inTerm(p) && people.some(person => String(person._id) === p.holder) &&
       !state.pending.some(r => r.target === p.id && r.kind === "delete")).map(p => p.id),
     revision: state.revision, actor, positions, pending, audit: audit.slice(0, 50), more: audit.length > 50,
@@ -109,7 +73,7 @@ async function update(request: Request) {
   if (result.data.registration) return fail("Use Registration approvals to review the applicant and complete HR verification.");
   const { company, connection, history } = await organizationStore();
   try {
-    await connection.transaction(async session => {
+    const message = await connection.transaction(async session => {
       const current = await company.findOne({ _id: "company" }, { session });
       if ((current?.revision ?? 0) !== revision) throw new PolicyError("The structure changed. Reload and review it again.");
       let state: Organization;
@@ -128,7 +92,13 @@ async function update(request: Request) {
             throw new PolicyError("Complete the applicant's registration in Registration approvals before assigning a position.");
           }
         }
-        state = { revision: current.revision, positions: current.positions, pending: current.pending };
+        state = { revision: current.revision, positions: current.positions, pending: current.pending, handovers: current.handovers ?? [] };
+        if (action.action === "approve" && current.pending.some(p => p.id === action.request && p.before && p.after && p.before.holder !== p.after.holder)) {
+          throw new PolicyError("Reject this earlier request and use the handover process.");
+        }
+        if (action.action === "create" && action.details.holder && current.handovers?.some(h => h.to === action.details.holder)) {
+          throw new PolicyError("Resolve the incoming handover before assigning another position.");
+        }
         const accounts = action.action === "create" && action.rank >= 2 && action.rank <= 7
           ? await User.find({ _id: { $in: current.positions.map(p => p.holder).filter(Boolean) },
               isActive: true, isEmailVerified: true }).select("_id").session(session).lean()
@@ -190,8 +160,9 @@ async function update(request: Request) {
           };
         }), { session });
       }
+      return action.action === "change" && audit.some(e => e.action === "Changed") ? "Vacancy updated." : "Saved.";
     });
-    return NextResponse.json({ message: "Saved." });
+    return NextResponse.json({ message });
   } catch (error) {
     if (error instanceof PolicyError) return fail(error.message, 409);
     if ((error as { code?: number }).code === 11000) return fail("The structure changed. Reload and try again.", 409);

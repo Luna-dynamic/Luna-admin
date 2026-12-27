@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { RegistrationStatus } from "@/components/admin/RegistrationStatus";
+import { Handovers } from "@/components/admin/Handovers";
 import { useAuth } from "@/context/AuthContext";
 import { ArrowRight, LogOut, UserRound } from "lucide-react";
 import { panel, plainButton } from "@/components/projects/ProjectForms";
@@ -55,6 +56,7 @@ export default function PositionPage() {
           {choice.label}<ArrowRight size={17} className="shrink-0"/>
         </button>)}
       </div>}
+      {user.profileComplete && <Handovers/>}
       {message && <p role="alert" className="text-red-700">{message}</p>}
       <button className="text-sm flex items-center gap-2 text-slate-600" onClick={logout}><LogOut size={16}/>Sign out</button>
     </section>

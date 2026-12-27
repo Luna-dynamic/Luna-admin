@@ -59,7 +59,7 @@ export type Proposal = {
   bypassed: string[];
   requestedAt: string;
 };
-export type Organization = { revision: number; positions: Position[]; pending: Proposal[]; registrations?: import("./registrations").Registration[] };
+export type Organization = { revision: number; positions: Position[]; pending: Proposal[]; handovers?: import("./handovers").Handover[]; registrations?: import("./registrations").Registration[] };
 export type Audit = {
   at: string; by: string; actor: string; actorId?: string; action: string; subject: string;
   position: string; request?: string; reason?: string; before?: Position; after?: Position;

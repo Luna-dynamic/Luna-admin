@@ -141,10 +141,10 @@ async function getUsersHandler(request: NextRequest) {
     const { company } = await organizationStore();
     const structure = await company.findOne({ _id: "company" }, { projection: {
       "positions.holder": 1, "positions.rank": 1, "positions.starts": 1, "positions.ends": 1,
-      "positions.title": 1, "positions.department": 1, "pending.after.holder": 1,
+      "positions.title": 1, "positions.department": 1, "pending.after.holder": 1, "handovers.to": 1,
     } });
     const protectedUsers = new Set([...(structure?.positions || []).map(p => p.holder),
-      ...(structure?.pending || []).map(r => r.after?.holder)]);
+      ...(structure?.pending || []).map(r => r.after?.holder), ...(structure?.handovers || []).map(h => h.to)]);
     const accountIds = users.map(user => String(user._id));
     const projectAccounts = new Set<string>();
     if (structure) {

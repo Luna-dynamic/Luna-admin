@@ -54,6 +54,7 @@ export function stageOf(item?: Registration): Stage {
 export function awaitingAssignments(state: Organization) {
   const assigned = new Set(state.positions.map(p => p.holder).filter(Boolean));
   for (const request of state.pending) if (request.after?.holder) assigned.add(request.after.holder);
+  for (const h of state.handovers || []) assigned.add(h.to);
   return assigned;
 }
 

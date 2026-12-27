@@ -92,6 +92,10 @@ const Sidebar: React.FC<SidebarProps> = ({
         router.push("/profile");
       },
     },
+    ...(user?.access ? [{
+      id: "handovers", label: "Position handovers", icon: LucideWorkflow,
+      action: () => router.push("/dashboard/position"),
+    }] : []),
     ...(!user?.access || user.access.mode === "position" ? [{
       id: "workspace",
       label: "My workspace",

@@ -46,6 +46,6 @@ export function sessionAccess(user: IUser) {
 export async function positionHolder(id: string) {
   const { company } = await organizationStore();
   return !!await company.findOne({
-    _id: "company", $or: [{ "positions.holder": id }, { "pending.after.holder": id }],
+    _id: "company", $or: [{ "positions.holder": id }, { "pending.after.holder": id }, { "handovers.to": id }],
   }, { projection: { _id: 1 } });
 }
