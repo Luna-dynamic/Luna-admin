@@ -33,14 +33,11 @@ export default function PositionPage() {
         {user.avatar ? <img alt="" className="w-12 h-12 rounded-full object-cover" src={user.avatar}/> : <UserRound size={32}/>}
         <div><p className="font-semibold">{user.name}</p><p className="text-sm text-slate-500">{user.email}</p></div>
       </div>
-      <h1 className="text-2xl font-bold">{access?.mode === "waiting" ? user.profileComplete ? "Registration pending approval" : "Complete profile verification" :
+      <h1 className="text-2xl font-bold">{access?.mode === "waiting" ? "Pending Profile Activation & Verification" :
         access?.mode === "special" ? selected?.label || (access.projectRole === "Project member" ? "Project member" : "Shared project access") : "Choose your access level"}</h1>
       {access?.mode === "waiting" && <>
-        <p>Your email is verified. A company executive or your assigned supervisor can approve your registration.</p>
-        <div className="flex flex-wrap gap-2">
-          <a href="/profile" className={plainButton}>{user.profileComplete ? "My profile" : "Complete Profile Verification"}</a>
-          <button className={plainButton} onClick={() => window.location.replace("/dashboard")}>Check registration status</button>
-        </div>
+        <p className="whitespace-pre-wrap">Your email is verified. Please complete profile  identity verification while our team configures your account permissions and workspace access.</p>
+        <a href="/profile" className={plainButton}>Complete Profile Verification</a>
       </>}
       {access?.mode === "special" && <div className="space-y-3">
         {!user.profileComplete && <p>Complete your personal profile to open your assigned projects.</p>}
