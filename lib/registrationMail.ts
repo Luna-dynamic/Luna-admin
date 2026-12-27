@@ -1,6 +1,6 @@
 import { Resend } from "resend";
 import { membershipFiles } from "./membershipDocuments";
-import { documentTypes, documentLabels } from "./membershipTemplates";
+import { documentTypes, documentLabels, type DocumentType } from "./membershipTemplates";
 import type { ClientSession } from "mongoose";
 import Notification from "@/models/Notification";
 import User, { type IUser } from "@/models/User";
@@ -11,17 +11,20 @@ type Notice = {
   title: string;
   message: string;
   welcome?: boolean;
+  documents?: DocumentType[];
+  requestId?: string;
 };
 
 export async function notifyRegistration(session: ClientSession, actor: IUser, holder: string, notices: Notice[]) {
   if (!notices.length) return [];
   const person = (user: IUser) => ({ userId: user._id, name: user.name, email: user.email });
   const records = await Notification.insertMany(notices.map(n => ({
+    ...(n.requestId && { _id: n.requestId }),
     type: "role_changed", priority: "high", title: n.title, message: n.message,
     actor: person(actor), recipient: person(n.recipient),
-    actionUrl: n.welcome ? "/dashboard" : n.position ? "/dashboard/organization?tab=Registrations&holder=" + holder : "/dashboard/position",
+    actionUrl: n.documents ? "/profile" : n.welcome ? "/dashboard" : n.position ? "/dashboard/organization?tab=Registrations&holder=" + holder : "/dashboard/position",
     metadata: { position: n.position || holder, registration: holder, registrationMail: true,
-      welcome: !!n.welcome, emailStatus: "pending" },
+      welcome: !!n.welcome, ...(n.documents && { resendDocuments: n.documents }), emailStatus: "pending" },
   })), { session });
   return records.map(item => String(item._id));
 }
@@ -43,6 +46,7 @@ export async function hasNewerNotice(item: { recipient: { userId: unknown }; cre
   return !!await Notification.exists({
     "metadata.registrationMail": true,
     "metadata.registration": item.metadata?.registration,
+    "metadata.resendDocuments": item.metadata?.resendDocuments ?? { $exists: false },
     "recipient.userId": item.recipient.userId,
     createdAt: { $gt: item.createdAt },
   });
@@ -101,8 +105,17 @@ export async function sendRegistrationEmails(holder?: string, ids?: string[]) {
       } else if (person && item.actionUrl) {
         const link = registrationUrl(item.actionUrl);
         const welcome = !!item.metadata?.welcome;
-        const files = welcome ? await membershipFiles(String(person._id), item.metadata?.position) : undefined;
-        const attachments = files && documentTypes.map(type => ({
+        const resend: DocumentType[] | undefined = item.metadata?.resendDocuments;
+        const selected = welcome ? documentTypes : resend;
+        const files = selected ? await membershipFiles(String(person._id), item.metadata?.position) : undefined;
+        if (resend && (!files || resend.some(type => !files[type]))) {
+          await Notification.updateOne({ _id: item._id }, {
+            $set: { "metadata.emailStatus": "failed", "metadata.emailProblem": "The original membership documents are unavailable." },
+            $inc: { "metadata.emailAttempts": 1 },
+          });
+          continue;
+        }
+        const attachments = files && selected?.map(type => ({
           filename: documentLabels[type] + ".pdf", content: Buffer.from(files[type].buffer).toString("base64"),
           contentType: "application/pdf",
         }));
@@ -113,7 +126,7 @@ export async function sendRegistrationEmails(holder?: string, ids?: string[]) {
           ? "Welcome to Luna Dynamics! We’re so glad you’re here. Your registration is complete, and you’re officially part of our team.\n\n" +
             message + (attachments ? "\n\nYour membership certificate and service agreement are attached. You can also download them from My profile." : "") + "\n\nWe’re excited to learn from you and see what we’ll accomplish together. Take your time getting to know your workspace, and please reach out to your supervisor whenever you need a hand."
           : message;
-        const action = welcome ? "Open your workspace" : item.actionUrl.startsWith("/dashboard/organization") ? "Review applicant profile" : "View registration status";
+        const action = resend ? "Open my profile" : welcome ? "Open your workspace" : item.actionUrl.startsWith("/dashboard/organization") ? "Review applicant profile" : "View registration status";
         const closing = welcome ? "With a warm welcome,\nThe Luna Dynamics team" : "Luna Dynamics";
         const text = [greeting, body, action + "\n" + link, closing].join("\n\n");
         const html = `<div style="font-family:Arial,sans-serif;color:#142752;line-height:1.6;max-width:620px;margin:auto;padding:24px">

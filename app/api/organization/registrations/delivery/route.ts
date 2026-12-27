@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createHash } from "node:crypto";
 import { Resend } from "resend";
 import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
 import { organizationStore } from "@/lib/organizationStore";
 import { registrationAccess } from "@/lib/registrations";
-import { deliverNotices, hasNewerNotice, registrationEmailCopy } from "@/lib/registrationMail";
+import { deliverNotices, hasNewerNotice, notifyRegistration, registrationEmailCopy } from "@/lib/registrationMail";
+import { documentLabels, documentTypes } from "@/lib/membershipTemplates";
+import type { CompletedRegistration } from "@/lib/membershipDocuments";
+import User from "@/models/User";
 import Notification from "@/models/Notification";
 import type { IUser } from "@/models/User";
 
@@ -15,11 +19,11 @@ async function scope(user: IUser) {
   const { company } = await organizationStore();
   const state = await company.findOne({ _id: "company" });
   if (!state) return;
-  const { actor, oversight } = registrationAccess(user, state);
+  const { actor, oversight, hr } = registrationAccess(user, state);
   if (!oversight && !actor) return;
   return {
     "metadata.registrationMail": true,
-    ...(!oversight && { "actor.userId": user._id }),
+    ...(!oversight && { "actor.userId": user._id, ...(!hr && { "metadata.resendDocuments": { $exists: false } }) }),
   };
 }
 
@@ -74,12 +78,65 @@ export const GET = withAuth(async ({ user }: Request) => {
   return NextResponse.json({ records, provider });
 });
 
+const documentRequest = z.object({
+  holder: z.string().regex(/^[a-f0-9]{24}$/), position: z.string().uuid(), email: z.string().email(),
+  documents: z.array(z.enum(documentTypes)).min(1).max(2).refine(items => new Set(items).size === items.length),
+  requestId: z.string().uuid(),
+}).strict();
+
+async function resendDocuments(user: IUser, input: z.infer<typeof documentRequest>) {
+  const { company, connection, history } = await organizationStore();
+  const { holder, position, email, documents, requestId } = input;
+  const selected = documentTypes.filter(type => documents.includes(type));
+  const label = selected.map(type => documentLabels[type].toLowerCase()).join(" and ");
+  // A repeated HTTP request must reuse the same outbox record and provider idempotency key.
+  const id = createHash("sha256").update(JSON.stringify([user._id, holder, position, requestId])).digest("hex").slice(0, 24);
+  try {
+    const result = await connection.transaction(async session => {
+      const state = await company.findOne({ _id: "company" }, { session });
+      if (!state) return denied();
+      const { actor, hr } = registrationAccess(user, state);
+      if (!actor || !hr) return denied();
+      const completed = await connection.db!.collection<CompletedRegistration>("registration_records").findOne(
+        { holder }, { session, sort: { completedAt: -1 }, projection: { position: 1, documents: 1, documentVersion: 1 } });
+      if (!completed?.documentVersion || completed.position !== position || selected.some(type => !completed.documents?.[type])) {
+        return NextResponse.json({ message: "The original PDFs are unavailable. Refresh the completed registration." }, { status: 409 });
+      }
+      const person = await User.findOne({ _id: holder, isActive: true, isEmailVerified: true, email })
+        .select("name email").session(session);
+      if (!person) return NextResponse.json({ message: "The member needs an active account and a verified email. Reopen the profile to check the address." }, { status: 409 });
+      if (await Notification.exists({ _id: id }).session(session)) return null;
+      await notifyRegistration(session, user, holder, [{
+        recipient: person, position, requestId: id, documents: selected, title: "Your " + label,
+        message: "We’ve attached your original " + label + ". You can also download " + (selected.length === 1 ? "it" : "them") + " from My profile.",
+      }]);
+      await history.insertOne({ at: new Date().toISOString(), actor: actor.title, actorId: actor.id, by: actor.holder,
+        subject: person.name, position, action: "Membership documents requested for resend",
+        message: label + " · Version " + completed.documentVersion + " · " + person.email }, { session });
+      return null;
+    });
+    if (result) return result;
+  } catch (error) {
+    if ((error as { code?: number }).code !== 11000) throw error;
+  }
+  const message = await deliverNotices(holder, [id]);
+  const notice = await Notification.findById(id).select("metadata.emailStatus metadata.emailProblem").lean();
+  const status = notice?.metadata?.emailStatus;
+  const problem = notice?.metadata?.emailProblem;
+  return NextResponse.json({ message: status === "sent" ? "Resend accepted the email for " + email + ". Delivery is unconfirmed." :
+    problem ? problem + " Check Email delivery for details." : message, status });
+}
+
 export const POST = withAuth(async (request: Request) => {
+  const body = await request.json().catch(() => null);
+  const resend = documentRequest.safeParse(body);
+  if (resend.success) return resendDocuments(request.user, resend.data);
   const query = await scope(request.user);
   if (!query) return denied();
-  const input = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).strict().safeParse(await request.json().catch(() => null));
-  if (!input.success) return NextResponse.json({ message: "Select an email to retry." }, { status: 400 });
+  const input = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).strict().safeParse(body);
+  if (!input.success) return NextResponse.json({ message: "Select an email to retry or choose the membership documents to send." }, { status: 400 });
   const item = await Notification.findOne({ ...query, _id: input.data.id, "metadata.emailStatus": { $in: ["retry", "failed", "pending"] } });
+  if (item?.metadata?.resendDocuments && request.user.organization?.mode === "system") return denied();
   if (!item || await hasNewerNotice(item)) {
     return NextResponse.json({ message: "Only the latest unsent message for this registration and recipient can be retried." }, { status: 409 });
   }

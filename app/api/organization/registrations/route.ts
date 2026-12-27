@@ -78,7 +78,7 @@ export const GET = withAuth(async ({ user, nextUrl }: Request) => {
     }
     const item = completed || cases.get(holder);
     if (((archive || assigned.has(holder)) && !completed) || !visible(item)) return fail("This profile is unavailable for your position.");
-    const person = completed ? await User.findById(holder).select(applicantFields) : await applicant(holder);
+    const person = completed ? await User.findById(holder).select(applicantFields + " isActive isEmailVerified") : await applicant(holder);
     if (!person) return fail("This registration is unavailable.", 404);
     const current = !completed && canReviewCase(actor, positions, item);
     if (current && stageOf(item) === "hr" && !person.pfNumber) person.pfNumber = await ensurePF(person);
@@ -126,7 +126,9 @@ export const GET = withAuth(async ({ user, nextUrl }: Request) => {
       return [{ kind: entry.kind, by: describe(by), target: describe(target), message: entry.message, at: entry.at }];
     });
     return NextResponse.json({
-      actor: actor.id, intake, hr, completedAt: completed?.completedAt, documentVersion: completed?.documentVersion, suggestionOnly, nominations, canSuggest: !completed && canSuggestSupervisor(actor, item),
+      actor: actor.id, intake, hr, completedAt: completed?.completedAt, documentVersion: completed?.documentVersion,
+      ...(completed && { documentPosition: completed.position, canResend: person.isActive && person.isEmailVerified }),
+      suggestionOnly, nominations, canSuggest: !completed && canSuggestSupervisor(actor, item),
       canAssign: !completed && canAssignSupervisor(actor, item), reviewers: responsible.map(describe), recipients: recipients.map(describe),
       projectOptions: current && stage === "supervisor" ? await registrationProjectOptions(actor, state.positions) : [],
       chooseVP: !completed && intake && needsVP(item), revision: state.revision, review: completed ? "" : reviewToken(person, actor, state.revision, positions, accounts), current, stage, warning,

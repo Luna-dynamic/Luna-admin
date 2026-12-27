@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Mail, RefreshCw, UserRound, UserRoundPlus } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { canCreate, ranks, type Details } from "@/lib/organization";
+import { documentLabels, documentTypes, type DocumentType } from "@/lib/membershipTemplates";
 import { requests, stages, type Stage, type Registration, type RequestKind } from "@/lib/registrations";
 import { dates, Drawer, field, mainButton, panel, plainButton } from "@/components/projects/ProjectForms";
 
@@ -27,7 +28,7 @@ type Review = {
   request?: Registration["request"]; responses: NonNullable<Registration["responses"]>;
   supervisors: (Officer & { vp?: Officer; reviewingVPs: string[] })[];
   canAssign: boolean; reviewers: Officer[]; recipients: Officer[];
-  actor: string; intake: boolean; hr: boolean; completedAt?: string; documentVersion?: number; suggestionOnly: boolean; canSuggest: boolean; chooseVP: boolean;
+  actor: string; intake: boolean; hr: boolean; completedAt?: string; documentVersion?: number; documentPosition?: string; canResend?: boolean; suggestionOnly: boolean; canSuggest: boolean; chooseVP: boolean;
   nominations: { kind: "nominate" | "consult"; by: Officer; target: Officer; message: string; at: string }[];
 };
 
@@ -226,6 +227,61 @@ function IdentityNumber({ path }: { path: string }) {
   </div>;
 }
 
+function IssuedDocuments({ review, holder, path }: { review: Review; holder: string; path: string }) {
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState<DocumentType[]>([...documentTypes]);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const requestId = useRef<string | undefined>(undefined);
+  const { email, name } = review.profile;
+  if (!review.documentVersion) return <p className="text-slate-600">No membership PDFs were issued for this registration.</p>;
+
+  async function send() {
+    if (busy || !selected.length || !review.canResend) return;
+    setBusy(true);
+    setMessage("");
+    requestId.current ??= crypto.randomUUID();
+    try {
+      const result = await request("/delivery", { holder, position: review.documentPosition, email,
+        documents: selected, requestId: requestId.current });
+      setMessage(result.message);
+      requestId.current = undefined;
+      setOpen(false);
+    } catch (error) {
+      setMessage((error as Error).message);
+    } finally { setBusy(false); }
+  }
+
+  return <section className="space-y-3 rounded-xl border border-blue-100 p-3">
+    <h4 className="font-semibold">Issued documents · Version {review.documentVersion}</h4>
+    <div className="flex flex-wrap gap-3 font-medium text-blue-800">
+      {documentTypes.map(type => <a key={type} className="underline" href={path + "&document=" + type}>{documentLabels[type]}</a>)}
+    </div>
+    {!review.canResend ? <p className="text-amber-800">Resending requires an active account and a verified email address.</p> :
+      !open ? <button type="button" className={plainButton} onClick={() => { setOpen(true); setMessage(""); }}>
+        <Mail size={16}/>Resend documents
+      </button> : <div className="space-y-3 rounded-xl bg-blue-50 p-3">
+        <p className="break-words">Send the original PDFs to <strong>{name}</strong> at <strong>{email}</strong>.</p>
+        <fieldset className="space-y-2">
+          <legend className="font-medium">Choose attachments</legend>
+          {documentTypes.map(type => <label key={type} className="flex items-center gap-2">
+            <input type="checkbox" checked={selected.includes(type)} disabled={busy} onChange={event => {
+              setSelected(event.target.checked ? [...selected, type] : selected.filter(value => value !== type));
+              requestId.current = undefined;
+            }}/>{documentLabels[type]}
+          </label>)}
+        </fieldset>
+        <div className="flex flex-wrap gap-2">
+          <button className={mainButton} type="button" disabled={!selected.length || busy} onClick={send}>
+            {busy ? "Sending…" : "Send selected documents"}
+          </button>
+          <button type="button" className={plainButton} disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+        </div>
+      </div>}
+    {message && <p role="status" className="break-words text-blue-900">{message}</p>}
+  </section>;
+}
+
 function ProfileReview({ review, holder, submit, busy, close, message }: ActionProps & { close: () => void; message: string }) {
   const { profile, stage, assignment, current, warning } = review;
   const { user } = useAuth();
@@ -264,13 +320,7 @@ function ProfileReview({ review, holder, submit, busy, close, message }: ActionP
         </div>)}
       </dl>}
       {review.hr && profile.identitySubmitted && <IdentityNumber path={path}/>}
-      {review.hr && review.documentVersion && <section className="space-y-2 rounded-xl border border-blue-100 p-3">
-        <h4 className="font-semibold">Issued documents · Version {review.documentVersion}</h4>
-        <div className="flex flex-wrap gap-3 font-medium text-blue-800">
-          <a className="underline" href={path + "&document=certificate"}>Membership certificate</a>
-          <a className="underline" href={path + "&document=agreement"}>Service agreement</a>
-        </div>
-      </section>}
+      {review.hr && review.completedAt && <IssuedDocuments review={review} holder={holder} path={path}/>}
       {review.suggestionOnly && <p className="text-slate-600">Registered {dates(profile.createdAt)}. Full profile access begins when you are assigned to review this applicant.</p>}
       {!review.completedAt && review.request?.kind !== "declined" && !review.suggestionOnly && !decision && <button className={plainButton} type="button"
         onClick={() => actions.current?.scrollIntoView({ block: "start" })}>View review actions</button>}
