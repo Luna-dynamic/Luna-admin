@@ -11,6 +11,7 @@ import type { StoredProject } from "./projectAccess";
 export class NotificationScheduler {
   static async processAllScheduledNotifications() {
     const db = await connectDB();
+    await sendRegistrationEmails();
     const now = new Date();
     const cutoff = new Date(now.getTime() - 24 * 3600000);
     const tasks = await Task.find({
@@ -65,7 +66,6 @@ export class NotificationScheduler {
       }
     }
     await sendMentionEmails();
-    await sendRegistrationEmails();
     return { sent };
   }
 }

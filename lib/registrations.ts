@@ -1,4 +1,4 @@
-import { ancestors, branchOf, canCreate, inTerm, type Command, type Organization, type Position } from "./organization";
+import { ancestors, canCreate, inTerm, type Command, type Organization, type Position } from "./organization";
 import type { IUser } from "@/models/User";
 
 export const registrationRoles = ["normal", "moderator", "partner", "corporate"];
@@ -27,6 +27,15 @@ export type RequestKind = keyof typeof requests;
 export type ReviewRequest = { kind: RequestKind; message: string; meeting?: string; at: string };
 export type Appointment = Extract<Command, { action: "create" }>;
 export type Evidence = { id: string; name: string; size: number };
+export type SupervisionRequest = {
+  kind: "nominate" | "consult";
+  by: string;
+  byHolder: string;
+  target: string;
+  targetHolder: string;
+  message: string;
+  at: string;
+};
 export type Registration = {
   holder: string;
   stage?: Stage;
@@ -36,6 +45,8 @@ export type Registration = {
   requesterPosition?: string;
   vicePresident?: string;
   vpHolder?: string;
+  designatedVP?: boolean;
+  supervision?: SupervisionRequest[];
   rank?: number;
   title?: string;
   department?: string;
@@ -64,7 +75,7 @@ export function isHrVicePresident(position: Position) {
 }
 
 export function canReviewRegistrations(actor: Position, registrations: Registration[] = []) {
-  return actor.rank <= 3 || registrations.some(r => r.supervisor === actor.id && r.supervisorHolder === actor.holder);
+  return actor.rank <= 5 || registrations.some(r => r.supervisor === actor.id && r.supervisorHolder === actor.holder);
 }
 
 export function registrationAccess(user: IUser, state: Organization) {
@@ -73,15 +84,26 @@ export function registrationAccess(user: IUser, state: Organization) {
   const intake = !!actor && actor.rank <= 3;
   const oversight = user.organization?.mode === "system";
   const allowed = oversight || !!actor && canReviewRegistrations(actor, state.registrations);
-  const branch = actor && intake ? branchOf(state.positions, actor) : [];
-  const supervisors = branch.filter(p => p.rank >= 4 && p.rank <= 6 && inTerm(p) &&
-    !state.pending.some(r => r.target === p.id && r.kind === "delete"));
-  return { actor, intake, oversight, allowed, supervisors };
+  return { actor, intake, oversight, allowed };
 }
 
 export function reportingVP(positions: Position[], supervisor: Position) {
-  const vp = ancestors(positions, supervisor).find(p => p.rank === 3);
-  if (vp && vp.holder !== supervisor.holder && inTerm(vp)) return vp;
+  return ancestors(positions, supervisor).find(p => p.rank === 3 && p.holder !== supervisor.holder && inTerm(p));
+}
+
+export function reviewingVP(positions: Position[], supervisor: Position, item: Registration) {
+  const direct = reportingVP(positions, supervisor);
+  if (direct || !item.designatedVP) return direct;
+  return positions.find(p => p.rank === 3 && p.id === item.vicePresident && p.holder === item.vpHolder &&
+    p.holder !== supervisor.holder);
+}
+
+export function canSuggestSupervisor(actor: Position | undefined, item?: Registration) {
+  return !!actor && actor.rank <= 5 && stageOf(item) === "intake" && !item?.request;
+}
+
+export function needsVP(item?: Registration) {
+  return !!item && stageOf(item) === "vp" && !item.vicePresident && !item.request;
 }
 
 export function reviewers(positions: Position[], item: Registration) {
@@ -91,7 +113,7 @@ export function reviewers(positions: Position[], item: Registration) {
   const supervisor = positions.find(p => p.id === item.supervisor && p.holder === item.supervisorHolder);
   if (!supervisor) return [];
   if (stage === "supervisor") return [supervisor];
-  const vp = reportingVP(positions, supervisor);
+  const vp = reviewingVP(positions, supervisor, item);
   return vp && vp.id === item.vicePresident && vp.holder === item.vpHolder ? [vp] : [];
 }
 
@@ -100,11 +122,14 @@ export function reviewCase(positions: Position[], item?: Registration) {
   if (!item || item.request?.kind === "declined") return item;
   const stage = stageOf(item);
   const supervisor = positions.find(p => p.id === item.supervisor && p.holder === item.supervisorHolder);
-  const vp = supervisor && reportingVP(positions, supervisor);
-  if (stage !== "intake" && (!supervisor || !vp || !item.rank || !canCreate(supervisor, item.rank) ||
-      stage !== "supervisor" && (vp.id !== item.vicePresident || vp.holder !== item.vpHolder))) {
+  const vp = supervisor && reviewingVP(positions, supervisor, item);
+  if (stage !== "intake" && (!supervisor || !item.rank || !canCreate(supervisor, item.rank) ||
+      stage !== "supervisor" && item.vicePresident && (vp?.id !== item.vicePresident || vp.holder !== item.vpHolder))) {
     return { ...item, stage: "intake" as const, proposal: undefined, request: undefined,
-      advice: "The previous reporting line is unavailable. Select a supervisor with an active Vice President." };
+      advice: "The supervisor or reviewing VP has changed. Please review the assignment again." };
+  }
+  if (stage === "vp" && !item.vicePresident && vp) {
+    return { ...item, vicePresident: vp.id, vpHolder: vp.holder };
   }
   if (stage === "intake" && item.request && !reviewers(positions, item).length) {
     return { ...item, request: undefined, advice: "The original reviewer is unavailable. Review the profile again." };

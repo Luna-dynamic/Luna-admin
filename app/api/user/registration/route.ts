@@ -1,10 +1,10 @@
-import { after, NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { mongo } from "mongoose";
 import { withAuth } from "@/lib/api-middleware";
 import { organizationStore } from "@/lib/organizationStore";
 import { awaitingAssignments, reviewCase, reviewers, stageOf, stages } from "@/lib/registrations";
 import { applicant, downloadEvidence, evidenceFiles, officers, profileVersion, saveRegistration } from "@/lib/registrationStore";
-import { notifyRegistration, sendRegistrationEmails } from "@/lib/registrationMail";
+import { notifyRegistration, deliverNotices } from "@/lib/registrationMail";
 import { readFiles } from "@/lib/projectFiles";
 import type { IUser } from "@/models/User";
 
@@ -67,12 +67,12 @@ export const POST = withAuth(async (request: Request) => {
     await saveRegistration(state, item, session);
     await history.insertOne({ at, by: holder, actor: person.name, position: recipients[0].id,
       subject: person.name, action: "Registration information received", message: stages[stageOf(item)] }, { session });
-    await notifyRegistration(session, user, holder, recipients.map(p => ({
+    return notifyRegistration(session, user, holder, recipients.map(p => ({
       recipient: accounts.get(p.holder)!, position: p.id, title: "Registration response received",
       message: person.name + " responded to your request. Open the profile to review the reply.",
     })));
-    return NextResponse.json({ message: "Your reply was sent to the reviewer." });
   });
-  if (result.ok) after(() => sendRegistrationEmails(holder).catch(() => console.error("Registration email delivery failed")));
-  return result;
+  if (result instanceof NextResponse) return result;
+  await deliverNotices(holder, result);
+  return NextResponse.json({ message: "Your reply was sent to the reviewer." });
 }, { setup: true });

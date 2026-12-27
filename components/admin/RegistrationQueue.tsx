@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { RefreshCw, UserRound, UserRoundPlus } from "lucide-react";
+import { Mail, RefreshCw, UserRound, UserRoundPlus } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { canCreate, ranks, type Details } from "@/lib/organization";
 import { requests, stages, type Stage, type Registration, type RequestKind } from "@/lib/registrations";
@@ -10,12 +10,13 @@ import { dates, Drawer, field, mainButton, panel, plainButton } from "@/componen
 const endpoint = "/api/organization/registrations";
 const label = "block space-y-1 font-medium";
 type Candidate = {
-  holder: string; name: string; email: string; pfNumber?: string; createdAt: string;
+  holder: string; name: string; email?: string; pfNumber?: string; createdAt: string;
+  nomination: boolean; chooseVP: boolean;
   profileComplete: boolean; current: boolean; stage: Stage; status?: RequestKind; reviewer?: string; advice: boolean;
 };
 type Officer = { id: string; name: string; title: string; department: string; rank: number };
 type Profile = {
-  name: string; email: string; phone?: string; createdAt: string; pfNumber?: string; complete: boolean;
+  name: string; email?: string; phone?: string; createdAt: string; pfNumber?: string; complete: boolean;
   photo: boolean; country?: string; city?: string; postalCode?: string; dateOfBirth?: string;
   idKind?: string; identitySubmitted: boolean;
 };
@@ -23,7 +24,9 @@ type Review = {
   revision: number; review: string; stage: Stage; current: boolean; warning: string; profile: Profile;
   assignment?: { rank?: number; title?: string; department?: string; supervisor?: Officer; vp?: Officer; details?: Details; advice?: string };
   request?: Registration["request"]; responses: NonNullable<Registration["responses"]>;
-  supervisors: (Officer & { vp: Officer })[];
+  supervisors: (Officer & { vp?: Officer })[];
+  actor: string; intake: boolean; suggestionOnly: boolean; canSuggest: boolean; chooseVP: boolean;
+  nominations: { kind: "nominate" | "consult"; by: Officer; target: Officer; message: string; at: string }[];
 };
 
 const fields = [
@@ -42,7 +45,8 @@ async function request(path: string, body?: object) {
 
 export function RegistrationQueue({ refresh, holder }: { holder?: string; refresh: () => Promise<void> }) {
   const { checkAuth } = useAuth();
-  const [queue, setQueue] = useState<{ oversight: boolean; rows: Candidate[] }>();
+  const [queue, setQueue] = useState<{ oversight: boolean; intake: boolean; rows: Candidate[] }>();
+  const [delivery, setDelivery] = useState(false);
   const [message, setMessage] = useState("");
   const [search, setSearch] = useState("");
   const [filterId, setFilterId] = useState(holder);
@@ -90,11 +94,15 @@ export function RegistrationQueue({ refresh, holder }: { holder?: string; refres
       <h2 className="flex items-center gap-2 font-semibold text-xl"><UserRoundPlus size={20} className="text-blue-700"/>
         Registration approvals {queue && <span className="text-sm bg-blue-50 text-blue-900 rounded-full px-3 py-1">{queue.rows.length}</span>}
       </h2>
-      <button className={plainButton} disabled={busy} onClick={load}><RefreshCw size={16}/>Refresh</button>
+      <div className="flex flex-wrap gap-2">
+        <button className={plainButton} onClick={() => setDelivery(true)}><Mail size={16}/>Email delivery</button>
+        <button className={plainButton} disabled={busy} onClick={load}><RefreshCw size={16}/>Refresh</button>
+      </div>
     </div>
     <p className="text-sm text-slate-600">{queue?.oversight
       ? "Registration status is available here. Select a company position to review profiles and make decisions."
-      : "Open the applicant’s profile first. The assigned supervisor, their Vice President and the HR Vice President review the registration in order."}</p>
+      : queue?.intake ? "Open a profile to assign a supervisor anywhere in the company, request advice or review a recommendation."
+      : "Open an applicant summary to request supervision or recommend an officer. Assigned supervisors can review the full profile."}</p>
     {filterId && <button className="text-sm text-blue-700 font-medium" onClick={() => setFilterId(undefined)}>Show all registrations</button>}
     {!filterId && !!queue?.rows.length && <input type="search" aria-label="Search registrations" className={field}
       placeholder="Search by name, staff number or email" value={search} onChange={e => setSearch(e.target.value)}/>}
@@ -107,23 +115,76 @@ export function RegistrationQueue({ refresh, holder }: { holder?: string; refres
         <p className="text-sm text-blue-900">{person.status ? requests[person.status] : stages[person.stage]}
           {person.reviewer && " · " + person.reviewer}{person.current && !person.status && " · Your review"}</p>
         {!person.profileComplete && <p className="text-sm text-red-700">Profile incomplete</p>}
-        {person.advice && <p className="text-sm text-blue-700">Recommendations received</p>}
+        {person.chooseVP && <p className="text-sm text-blue-700">Choose a reviewing Vice President</p>}
+        {(person.advice || person.nomination) && <p className="text-sm text-blue-700">Supervision requests and recommendations</p>}
       </div>
       {!queue?.oversight && <button className={person.current ? mainButton : plainButton} disabled={busy} onClick={() => open(person.holder)}>
-        <UserRound size={16}/>View profile
+        <UserRound size={16}/>{queue?.intake || person.current ? "View profile" : "View applicant summary"}
       </button>}
     </article>)}
+    {delivery && <EmailDelivery close={() => setDelivery(false)}/>}
     {selected && <ProfileReview {...selected} submit={submit} busy={busy} message={message} close={() => {
       if (!busy) { setSelected(undefined); setMessage(""); }
     }}/>}
   </section>;
 }
 
+type Delivery = {
+  id: string; title: string; recipient: string; at: string; status: string; problem: string; event: string; retry: boolean;
+};
+const deliveryLabels: Record<string, string> = {
+  failed: "Failed", retry: "Awaiting retry", pending: "Queued", sending: "Sending", skipped: "Skipped",
+  sent: "Accepted by Resend", delivered: "Delivered to recipient’s mail server", bounced: "Recipient server rejected the email",
+  delivery_delayed: "Delivery delayed", opened: "Opened", clicked: "Link clicked", complained: "Reported as spam",
+  queued: "Queued by Resend", suppressed: "Suppressed by Resend", canceled: "Cancelled",
+};
+
+function EmailDelivery({ close }: { close: () => void }) {
+  const [log, setLog] = useState<{ records: Delivery[]; provider: string }>();
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function load(id?: string) {
+    setBusy(true);
+    setMessage("");
+    try {
+      if (id) setMessage((await request("/delivery", { id })).message);
+      setLog(await request("/delivery"));
+    } catch (error) {
+      setMessage((error as Error).message);
+    } finally { setBusy(false); }
+  }
+  useEffect(() => { void load(); }, []);
+
+  return <Drawer title="Email delivery" close={close}>
+    <div className="space-y-4 text-sm">
+      <div className="flex flex-wrap justify-between items-center gap-3">
+        <p className="text-slate-600">Recent registration emails</p>
+        <button className={plainButton} disabled={busy} onClick={() => load()}><RefreshCw size={16}/>Refresh</button>
+      </div>
+      {message && <p role="status">{message}</p>}
+      {log?.provider && <p className="rounded-lg bg-orange-50 p-3 text-orange-900">{log.provider}</p>}
+      {log?.records.length === 0 && <p>No registration emails found.</p>}
+      {log?.records.map(item => <article key={item.id} className="space-y-1 border-t border-blue-100 pt-3">
+        <h3 className="font-semibold break-words">{item.title}</h3>
+        <p className="text-slate-600">{item.recipient} · {new Date(item.at).toLocaleString("en-GB", { timeZone: "Africa/Nairobi" })}</p>
+        <p className={item.problem || ["bounced", "failed", "suppressed"].includes(item.event) ? "text-red-700" : "text-blue-900"}>
+          {deliveryLabels[item.event || item.status] || item.event || item.status}
+          {item.status === "sent" && (!item.event || item.event === "sent") && " · Delivery unconfirmed"}
+        </p>
+        {item.problem && <p className="text-red-700">{item.problem}</p>}
+        {item.retry && <button disabled={busy} className="text-blue-700 underline" onClick={() => load(item.id)}>Retry email</button>}
+      </article>)}
+    </div>
+  </Drawer>;
+}
+
 type ActionProps = { review: Review; holder: string; submit: (action: object) => Promise<void>; busy: boolean };
 
 function ProfileReview({ review, holder, submit, busy, close, message }: ActionProps & { close: () => void; message: string }) {
   const { profile, stage, assignment, current, warning } = review;
-  const [decision, setDecision] = useState<"refer" | "supervisor" | "request" | "advise">();
+  const [decision, setDecision] = useState<"refer" | "supervisor" | "request" | "advise" | "self" | "nominate" | "consult">();
+  const [preferred, setPreferred] = useState("");
   const path = endpoint + "?holder=" + holder;
   const details = [
     ["Email", profile.email], ["Phone", profile.phone], ["Staff number", profile.pfNumber],
@@ -133,7 +194,7 @@ function ProfileReview({ review, holder, submit, busy, close, message }: ActionP
     ["Registered", dates(profile.createdAt)],
   ];
   const blocked = !profile.complete || !!review.request || !!warning;
-  return <Drawer title="Applicant profile" close={close}>
+  return <Drawer title={review.suggestionOnly ? "Applicant summary" : "Applicant profile"} close={close}>
     <div className="space-y-5 text-sm">
       <header className="flex items-center gap-4">
         {profile.photo ? <img src={path + "&photo=1"} alt="Applicant photo" className="h-20 w-20 rounded-2xl object-cover"/> :
@@ -144,15 +205,16 @@ function ProfileReview({ review, holder, submit, busy, close, message }: ActionP
           <p className={profile.complete ? "text-emerald-700" : "text-red-700"}>{profile.complete ? "Profile complete" : "Profile incomplete"}</p>
         </div>
       </header>
-      <dl className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-4">
+      {!review.suggestionOnly && <dl className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-4">
         {details.map(([key, value]) => <div key={key} className="min-w-0 break-words">
           <dt className="text-slate-500">{key}</dt><dd className="font-medium">{value || "Not provided"}</dd>
         </div>)}
-      </dl>
+      </dl>}
+      {review.suggestionOnly && <p className="text-slate-600">Registered {dates(profile.createdAt)}. Full profile access begins when you are assigned to review this applicant.</p>}
       {assignment?.title && <section className="space-y-1 rounded-xl bg-blue-50 p-4">
         <h3 className="font-semibold">{assignment.title} · {assignment.department}</h3>
         <p>Supervisor · {assignment.supervisor?.name || "Unavailable"} · {assignment.supervisor?.title}</p>
-        <p>Vice President · {assignment.vp?.name || "Unavailable"} · {assignment.vp?.title}</p>
+        <p>Reviewing VP · {assignment.vp ? assignment.vp.name + " · " + assignment.vp.title : "To be selected"}</p>
         {assignment.details && <details open className="pt-2">
           <summary className="cursor-pointer font-semibold">Position details</summary>
           <p className="pt-2">Starts {dates(assignment.details.starts)}{assignment.details.ends && " · Ends " + dates(assignment.details.ends)}</p>
@@ -171,11 +233,30 @@ function ProfileReview({ review, holder, submit, busy, close, message }: ActionP
         <p className="whitespace-pre-wrap break-words">{reply.message}</p>
         {reply.files.map(file => <a key={file.id} href={path + "&file=" + file.id} download className="block text-blue-700 underline break-words">{file.name}</a>)}
       </div>)}
+      {review.nominations.length > 0 && <section className="space-y-3">
+        <h3 className="font-semibold">Supervision requests and recommendations</h3>
+        {review.nominations.map(entry => <div className="rounded-lg border border-blue-100 p-3" key={entry.at + entry.target.id}>
+          <p className="font-medium">{entry.kind === "consult" ? entry.by.name + " requested advice from " + entry.target.name :
+            entry.by.id === entry.target.id ? entry.by.name + " offered to supervise" : entry.by.name + " recommended " + entry.target.name}</p>
+          <p className="text-slate-600">{entry.target.title} · {entry.target.department}</p>
+          <p className="whitespace-pre-wrap break-words">{entry.message}</p>
+          {!decision && !blocked && current && stage === "intake" && entry.kind === "nominate" &&
+            <button className="mt-2 font-medium text-blue-700 underline" onClick={() => { setPreferred(entry.target.id); setDecision("refer"); }}>Use recommendation</button>}
+        </div>)}
+      </section>}
+      {!profile.complete && stage === "intake" && current && !review.request && <p className="text-slate-700">The applicant needs to complete their profile before assignment. You can ask them to do that now.</p>}
       {warning && <p className="text-red-700">{warning}</p>}
       {message && <p role="alert" className="text-red-700">{message}</p>}
-      {!current && !review.request && <p className="text-slate-600">This review is with another officer.</p>}
+      {!current && !review.request && !review.canSuggest && !review.chooseVP && <p className="text-slate-600">This review is with another officer.</p>}
+      {review.chooseVP && <form className="space-y-3" onSubmit={event => {
+        event.preventDefault();
+        void submit({ type: "selectVP", vicePresident: new FormData(event.currentTarget).get("vicePresident") });
+      }}>
+        <VPSelection review={review} supervisorId={assignment?.supervisor?.id} required/>
+        <button className={mainButton} disabled={busy}>Send to Vice President</button>
+      </form>}
       {current && !decision && <div className="flex flex-wrap gap-2 border-t pt-4">
-        {!blocked && stage === "intake" && <button className={mainButton} onClick={() => setDecision("refer")}>Assign supervisor</button>}
+        {!blocked && stage === "intake" && <button className={mainButton} onClick={() => { setPreferred(""); setDecision("refer"); }}>Assign supervisor</button>}
         {!blocked && stage === "supervisor" && <button className={mainButton} onClick={() => setDecision("supervisor")}>Review position and approve</button>}
         {!blocked && (stage === "vp" || stage === "hr") && <button className={mainButton} disabled={busy} onClick={() => submit({ type: "approve" })}>
           {stage === "vp" ? "Approve and send to HR" : "Verify and complete registration"}
@@ -185,7 +266,14 @@ function ProfileReview({ review, holder, submit, busy, close, message }: ActionP
         {stage !== "intake" && <button className={plainButton} disabled={busy} onClick={() => setDecision("advise")}>Recommend changes</button>}
         <button className={plainButton} disabled={busy} onClick={() => setDecision("request")}>Request information, hold or decline</button>
       </div>}
-      {decision === "refer" && <Assignment review={review} holder={holder} submit={submit} busy={busy}/>}
+      {review.canSuggest && !decision && <div className="flex flex-wrap gap-2">
+        <button className={plainButton} disabled={busy} onClick={() => setDecision("self")}>Request to supervise</button>
+        <button className={plainButton} disabled={busy} onClick={() => setDecision("nominate")}>Recommend a supervisor</button>
+        {review.intake && <button className={plainButton} disabled={busy} onClick={() => setDecision("consult")}>Ask a director or manager</button>}
+      </div>}
+      {decision === "refer" && <Assignment review={review} holder={holder} submit={submit} busy={busy} preferred={preferred}/>}
+      {(decision === "self" || decision === "nominate" || decision === "consult") &&
+        <SupervisionForm review={review} holder={holder} submit={submit} busy={busy} kind={decision}/>}
       {decision === "supervisor" && <SupervisorApproval review={review} holder={holder} submit={submit} busy={busy}/>}
       {(decision === "advise" || decision === "request") && <Feedback advise={decision === "advise"} incomplete={!profile.complete} submit={submit} busy={busy}/>}
       {decision && <button className={plainButton} onClick={() => setDecision(undefined)} disabled={busy}>Back to profile</button>}
@@ -193,26 +281,71 @@ function ProfileReview({ review, holder, submit, busy, close, message }: ActionP
   </Drawer>;
 }
 
-function Assignment({ review, submit, busy }: ActionProps) {
+function SupervisionForm({ review, submit, busy, kind }: ActionProps & { kind: "nominate" | "consult" | "self" }) {
+  const consult = kind === "consult";
+  const options = review.supervisors.filter(p => consult ? [4, 5].includes(p.rank) && p.id !== review.actor : true);
+  return <form className="space-y-4 border-t pt-4" onSubmit={event => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    void submit({ type: consult ? "consult" : "nominate", target: kind === "self" ? review.actor : data.get("target"),
+      message: data.get("message") });
+  }}>
+    {kind !== "self" && <label className={label}>{consult ? "Ask a director or manager" : "Recommended supervisor"}
+      <select className={field} required name="target">
+        <option value="">Choose an officer</option>
+        {options.map(p => <option key={p.id} value={p.id}>{p.name} · {p.title} · {p.department}</option>)}
+      </select>
+    </label>}
+    <label className={label}>{consult ? "What would you like advice on?" : "Reason for the recommendation"}
+      <textarea className={field} name="message" required rows={3} minLength={3} maxLength={750}
+        placeholder={consult ? "Describe the position or team you have in mind" : "Describe the proposed role and why this supervisor is a good fit"}/>
+    </label>
+    <p className="text-slate-600">{consult ? "The officer can respond with a recommendation from this profile." :
+      "A Vice President or more senior officer will review the request and choose the supervisor."}</p>
+    <button className={mainButton} disabled={busy || kind !== "self" && !options.length}>
+      {consult ? "Request advice" : kind === "self" ? "Send supervision request" : "Send recommendation"}
+    </button>
+  </form>;
+}
+
+function VPSelection({ review, supervisorId, required }: { review: Review; supervisorId?: string; required?: boolean }) {
+  const officer = review.supervisors.find(p => p.id === supervisorId);
+  const options = review.supervisors.filter(p => p.rank === 3 && p.id !== officer?.id);
+  return <div className="space-y-2 rounded-xl bg-blue-50 p-3">
+    <p>{required ? "Select the VP who will review this registration." :
+      "This supervisor has no separate VP in their reporting line. You can assign the supervisor now and select a reviewing VP later."}</p>
+    <label className={label}>Reviewing Vice President
+      <select className={field} name="vicePresident" required={required}>
+        <option value="">{required ? "Choose a Vice President" : "Choose later"}</option>
+        {options.map(p => <option key={p.id} value={p.id}>{p.name} · {p.title} · {p.department}</option>)}
+      </select>
+    </label>
+    {!options.length && <p>Another VP must be available before this registration can advance to HR.</p>}
+  </div>;
+}
+
+function Assignment({ review, submit, busy, preferred }: ActionProps & { preferred: string }) {
   const previous = review.assignment;
-  const [id, setId] = useState(previous?.supervisor?.id || "");
+  const [id, setId] = useState(preferred || previous?.supervisor?.id || "");
   const supervisor = review.supervisors.find(p => p.id === id);
   return <form className="space-y-4 border-t pt-4" onSubmit={event => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    void submit({ type: "refer", supervisor: id, rank: Number(form.get("rank")), title: form.get("title"), department: form.get("department") });
+    void submit({ type: "refer", supervisor: id, rank: Number(form.get("rank")), title: form.get("title"),
+      department: form.get("department"), vicePresident: form.get("vicePresident") || undefined });
   }}>
     <label className={label}>Supervisor
       <select required className={field} value={id} onChange={e => setId(e.target.value)}>
         <option value="">Choose a supervisor</option>
-        {review.supervisors.map(s => <option key={s.id} value={s.id}>{s.name} ? {s.title} ? {s.department}</option>)}
+        {review.supervisors.map(s => <option key={s.id} value={s.id}>{s.name} · {s.title} · {s.department}</option>)}
       </select>
     </label>
     {supervisor && <div key={id} className="space-y-4">
-      <p>Next reviewer ? {supervisor.vp.name} ? {supervisor.vp.title}</p>
+      {supervisor.vp ? <p>Next reviewer · {supervisor.vp.name} · {supervisor.vp.title}</p> :
+        <VPSelection review={review} supervisorId={supervisor.id}/>}
       <label className={label}>Position level
         <select required className={field} name="rank" defaultValue={previous?.rank && canCreate(supervisor, previous.rank) ? previous.rank : 7}>
-          {ranks.map((name, rank) => canCreate(supervisor, rank) && <option key={rank} value={rank}>{name}</option>)}
+          {ranks.map((name, rank) => rank >= 3 && rank <= 7 && canCreate(supervisor, rank) && <option key={rank} value={rank}>{name}</option>)}
         </select>
       </label>
       <label className={label}>Position title<input required className={field} name="title" maxLength={100} defaultValue={previous?.title}/></label>
@@ -253,7 +386,7 @@ function SupervisorApproval({ review, holder, submit, busy }: ActionProps) {
     {fields.map(([key, name]) => <label key={key} className={label}>{name}
       <textarea className={field} name={key} rows={2} required minLength={3} maxLength={1500}/>
     </label>)}
-    <button className={mainButton} disabled={busy}>Approve and send to Vice President</button>
+    <button className={mainButton} disabled={busy}>{assignment.vp ? "Approve and send to Vice President" : "Approve supervisor review"}</button>
   </form>;
 }
 
@@ -282,7 +415,7 @@ function Feedback({ advise, incomplete, submit, busy }: { advise: boolean; incom
           kind === "documents" ? "List each document you need" : "Explain the decision and what the applicant should do next"}/>
     </label>
     <p className="text-slate-600">{advise ? "This returns the case for supervisor assignment." :
-      "The applicant will receive this message by email."}</p>
+      "This message will appear in the applicant’s registration status and be sent by email."}</p>
     <button className={advise || kind !== "declined" ? mainButton : mainButton + " bg-red-700 hover:bg-red-800"} disabled={busy}>
       {advise ? "Send recommendations" : labels[kind]}
     </button>
