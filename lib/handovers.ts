@@ -24,7 +24,7 @@ export function canOversee(positions: Position[], actor: Position, target: Posit
 
 export function canStart(state: Organization, actor: Position, target: Position) {
   return target.rank > 0 && inTerm(actor) && (target.holder
-    ? actor.id === target.id || (actor.rank <= 2 && canOversee(state.positions, actor, target))
+    ? actor.rank <= 2 && (actor.id === target.id || canOversee(state.positions, actor, target))
     : target.rank > 1 && requiredApprovals(target) === 1 && canOversee(state.positions, actor, target));
 }
 

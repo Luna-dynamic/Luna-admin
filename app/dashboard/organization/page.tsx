@@ -218,9 +218,9 @@ function Organization() {
         {current.rank > 0 && <PositionDetails position={current} person={person} parent={positionName}/>}
         {current.rank > 0 && !waiting && !transferring && <div className="flex flex-wrap gap-2 pt-3 border-t">
           {data.handoverTargets.includes(current.id) && <button className={mainButton} onClick={() => { setDetailsOpen(false); setHandover(current); }}>
-            {current.holder ? "Start handover" : "Assign person"}
+            {current.holder ? "Transfer ownership" : "Assign person"}
           </button>}
-          {(canPropose(actor, current) || !current.holder && data.handoverTargets.includes(current.id)) && <button className={plainButton} onClick={() => { setDetailsOpen(false); setEditor({ rank: current.rank, position: current }); }}>Edit position</button>}
+          {(canPropose(actor, current) || data.handoverTargets.includes(current.id)) && <button className={plainButton} onClick={() => { setDetailsOpen(false); setEditor({ rank: current.rank, position: current }); }}>Edit position</button>}
           <button className="text-red-700 px-3 text-sm" onClick={() => reason("delete", current.id)}>Request deletion</button>
         </div>}
       </div>
@@ -285,7 +285,10 @@ function Organization() {
       void load();
     }}/> }
     {editor && <PositionEditor data={data} editor={editor} busy={busy} close={() => setEditor(undefined)}
-      save={save} feedback={feedback}/>}
+      save={save} feedback={feedback} transfer={() => {
+        setEditor(undefined);
+        setHandover(editor.position);
+      }}/>}
   </main>;
 }
 
@@ -307,9 +310,9 @@ function PositionDetails({ position: p, person, parent }: {
   </dl>;
 }
 
-function PositionEditor({ data, editor, busy, save, close, feedback }: {
+function PositionEditor({ data, editor, busy, save, close, feedback, transfer }: {
   data: Data; editor: Editor; busy: boolean; save: (action: Command) => Promise<void>; close: () => void;
-  feedback: React.ReactNode;
+  feedback: React.ReactNode; transfer: () => void;
 }) {
   const { position: p } = editor;
   const { actor, supervisors } = data;
@@ -344,8 +347,16 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
   }
 
   const chooseLevel = !p && rank > 1 && rank < 8;
-  return <Drawer title={chooseLevel ? "Create position" : (p ? "Change " : rank === 1 ? "Nominate " : "Create ") + ranks[rank]} close={close}>
-    <form onSubmit={submit} className="space-y-4 text-sm">
+  const canTransfer = p?.holder && data.handoverTargets.includes(p.id);
+  const canEdit = !p || canPropose(actor, p) || (!p.holder && data.handoverTargets.includes(p.id));
+  return <Drawer title={p ? "Edit position" : chooseLevel ? "Create position" : (rank === 1 ? "Nominate " : "Create ") + ranks[rank]} close={close}>
+    {p && canTransfer && <section className="mb-5 space-y-3 rounded-xl border border-blue-200 bg-blue-50 p-4">
+      <p className="font-semibold">{p.title} &middot; {p.department}</p>
+      <p className="text-sm">Current holder {data.people.find(person => person._id === p.holder)?.name || "Unavailable"}</p>
+      <button type="button" className={mainButton} disabled={busy} onClick={transfer}>Transfer ownership</button>
+      <p className="text-sm text-slate-600">The current holder releases the position, a supervisor authorizes it, and the incoming person accepts.</p>
+    </section>}
+    {canEdit && <form onSubmit={submit} className="space-y-4 text-sm">
       {chooseLevel && <label className={label}>Position level
         <select className={field} value={rank} onChange={e => setRank(Number(e.target.value))}>
           {ranks.map((name, level) => level > 1 && level < 8 && canCreate(actor, level) &&
@@ -417,6 +428,6 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
       {p && <label className={label}>Reason for change<textarea name="reason" className={field} required minLength={3} maxLength={500}/></label>}
       {feedback}
       <button className={mainButton} disabled={busy || (!p && rank > 1 && rank < 8 && !matches.length)}>{p ? p.holder ? "Submit for approval" : "Save changes" : rank === 1 ? "Submit nomination" : "Create position"}</button>
-    </form>
+    </form>}
   </Drawer>;
 }

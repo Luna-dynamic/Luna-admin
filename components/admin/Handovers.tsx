@@ -78,7 +78,7 @@ export function HandoverForm({ position, close, saved }: { position: Position; c
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const vacant = !position.holder;
-  const title = vacant ? "Assign person" : "Start handover";
+  const title = vacant ? "Assign person" : "Transfer ownership";
   useEffect(() => {
     let cancelled = false;
     setTo("");
@@ -117,7 +117,7 @@ export function HandoverForm({ position, close, saved }: { position: Position; c
       {!vacant && <label className="block">Handover notes<textarea name="notes" required minLength={3} maxLength={1500}
         className={field} rows={5} placeholder="Outstanding work, deadlines and records to hand over"/></label>}
       {error && <p role="alert" className="text-red-700">{error}</p>}
-      <button disabled={busy || !to || revision === undefined} className={mainButton}>{title}</button>
+      <button disabled={busy || !to || revision === undefined} className={mainButton}>{vacant ? title : "Start handover"}</button>
     </form>
   </Drawer>;
 }
