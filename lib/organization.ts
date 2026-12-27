@@ -75,6 +75,7 @@ export type Access = {
   branch: Position[];
   legacyHolders: string[];
   approvals: boolean;
+  peopleDirectory?: boolean;
   registrations?: boolean;
 };
 
@@ -94,7 +95,7 @@ export function branchOf(positions: Position[], current: Position) {
   return positions.filter(p => p.id === current.id || ancestors(positions, p).some(a => a.id === current.id));
 }
 
-export function inTerm(p: Position, today = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10)) {
+export function inTerm<T extends Pick<Position, "holder" | "rank" | "starts" | "ends">>(p: T, today = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10)) {
   return !!p.holder && (p.rank === 0 || (p.starts <= today && (!p.ends || p.ends >= today)));
 }
 

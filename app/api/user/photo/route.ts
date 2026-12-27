@@ -8,7 +8,7 @@ async function photo(request: NextRequest & { user: IUser }) {
   const { user: viewer } = request;
   const access = viewer.organization;
   const inBranch = viewer.profileComplete && access?.mode === "position" &&
-    access.branch.some(position => position.holder === id);
+    (access.peopleDirectory || access.branch.some(position => position.holder === id));
   if (!id || !/^[a-f0-9]{24}$/i.test(id) || (String(viewer._id) !== id && !fullAdmin(viewer) && !inBranch)) {
     return new NextResponse(null, { status: 403 });
   }

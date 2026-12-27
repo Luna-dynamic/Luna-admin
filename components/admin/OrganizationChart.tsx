@@ -2,12 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronsDownUp, ChevronsUpDown, Maximize2, Minus, Plus, Search, UserRound } from "lucide-react";
-import { inTerm, ranks, type Position, type Proposal } from "@/lib/organization";
+import { inTerm, ranks, type Proposal } from "@/lib/organization";
+import type { ChartPosition } from "@/lib/people";
 import { field, panel, plainButton } from "@/components/projects/ProjectForms";
 import styles from "./OrganizationChart.module.css";
 
 type ChartProps = {
-  positions: Position[];
+  positions: ChartPosition[];
   pending: Proposal[];
   handovers?: string[];
   person: (holder: string) => string;
@@ -48,8 +49,8 @@ export function OrganizationChart({ positions, pending, handovers, person, super
   const term = query.trim().toLowerCase();
   const today = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
   const byId = new Map(positions.map(p => [p.id, p]));
-  const children = new Map<string, Position[]>();
-  const roots: Position[] = [];
+  const children = new Map<string, ChartPosition[]>();
+  const roots: ChartPosition[] = [];
   const owners = positions.filter(p => p.rank === 0);
   const waiting = new Set(pending.map(r => r.target));
 
@@ -71,7 +72,7 @@ export function OrganizationChart({ positions, pending, handovers, person, super
     const text = [p.title, person(p.holder), p.department, ranks[p.rank], p.projectRole].join(" ").toLowerCase();
     if (!text.includes(term)) continue;
     matches.add(p.id);
-    let parent: Position | undefined = p;
+    let parent: ChartPosition | undefined = p;
     while (parent && !visible.has(parent.id)) {
       visible.add(parent.id);
       parent = byId.get(parent.parent);
@@ -114,7 +115,7 @@ export function OrganizationChart({ positions, pending, handovers, person, super
     setCollapsed(next);
   }
 
-  function card(p: Position) {
+  function card(p: ChartPosition) {
     const active = selected === p.id;
     const match = !!term && matches.has(p.id);
     const name = person(p.holder);
@@ -134,7 +135,7 @@ export function OrganizationChart({ positions, pending, handovers, person, super
     </button>;
   }
 
-  function branch(p: Position): React.ReactNode {
+  function branch(p: ChartPosition): React.ReactNode {
     const reports = (children.get(p.id) ?? []).filter(child => visible.has(child.id));
     const expanded = !!term || !collapsed.has(p.id);
     return <div className={styles.branch} key={p.id}>

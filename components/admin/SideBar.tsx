@@ -76,12 +76,13 @@ const Sidebar: React.FC<SidebarProps> = ({
   ];
   const system = { id: "system", label: "System overview", icon: ShieldCheck, description: "Account and sign-in activity", href: "/system" };
   const documents = { id: "company-documents", label: "Company Documents", icon: FolderLock, description: "Private company records", href: "/company-documents" };
+  const people = { id: "people", label: "People Directory", icon: Users, description: "Company-wide staff directory", href: "/people" };
   const registrations = { id: "registrations", label: "Registration approvals", icon: Users, description: "Review signups and assign supervisors", href: "/organization?tab=Registrations" };
   const visibleItems = user?.access?.mode === "special" ? [workGroup] : user?.access?.mode === "system"
     ? [system, ...(user.access.registrations ? [registrations] : []), ...sidebarItems.filter(item => ["users", "logs"].includes(item.id)), structure]
     : user?.fullAdmin
     ? [system, structure, ...sidebarItems, relations[1], workGroup, staff, work]
-    : [work, ...(user?.access?.registrations ? [registrations] : []), ...(user?.access ? [structure] : []), ...(nav?.companyDocuments ? [documents] : []), workGroup, finance, ...(nav?.relations ? relations : []), ...actions.filter(item => item.show), ...(user?.canManageStaff ? [staff] : [])];
+    : [work, ...(user?.access?.peopleDirectory ? [people] : []), ...(user?.access?.registrations ? [registrations] : []), ...(user?.access ? [structure] : []), ...(nav?.companyDocuments ? [documents] : []), workGroup, finance, ...(nav?.relations ? relations : []), ...actions.filter(item => item.show), ...(user?.canManageStaff ? [staff] : [])];
 
   const profileMenuItems = [
     {

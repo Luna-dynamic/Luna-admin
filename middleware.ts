@@ -8,7 +8,7 @@ interface AuthResult {
   user?: {
     id: string;
     role: "admin" | "user" | "normal" | "partner" | "moderator" | "corporate" | "super_admin";
-    access?: Pick<import("@/lib/organization").Access, "mode" | "projectRole" | "choices" | "selected" | "approvals">;
+    access?: Pick<import("@/lib/organization").Access, "mode" | "projectRole" | "choices" | "selected" | "approvals" | "peopleDirectory">;
     fullAdmin: boolean;
     profileComplete: boolean;
     canManageStaff: boolean;
@@ -174,6 +174,7 @@ function checkRouteAccess(pathname: string, user?: AuthResult["user"]) {
   // Restricted accounts use the scoped workspace and delegated staff tools.
   if (pathname.startsWith("/dashboard")) {
     if (/^\/dashboard\/(partners|subscribers)(\/|$)/.test(pathname) && user.navigation?.relations) return { allowed: true };
+    if (pathname === "/dashboard/people" && user.access?.peopleDirectory) return { allowed: true };
     if (pathname === "/dashboard/organization" && user.access?.mode === "position") return { allowed: true };
     if (pathname === "/dashboard/position" && user.access) return { allowed: true };
     if (pathname === "/dashboard/expenditure/approval" && !user.navigation?.approvals) {

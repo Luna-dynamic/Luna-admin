@@ -1,5 +1,6 @@
 import { connectDB } from "@/lib/db";
 import { accessFor, type Audit, type Organization } from "@/lib/organization";
+import { isPeopleOfficer } from "@/lib/people";
 import { canReviewRegistrations } from "@/lib/registrations";
 import Project from "@/models/Project";
 import type { IUser } from "@/models/User";
@@ -30,6 +31,7 @@ export async function loadAccess(user: IUser) {
         access.projectRole = member ? "Project member" : "Guest";
       }
     }
+    access.peopleDirectory = access.mode === "position" && !!access.current && isPeopleOfficer(access.current);
     access.registrations = access.mode === "system" || access.mode === "position" &&
       !!access.current && canReviewRegistrations(access.current, state.registrations);
     user.organization = access;
@@ -40,7 +42,7 @@ export async function loadAccess(user: IUser) {
 export function sessionAccess(user: IUser) {
   const access = user.organization;
   if (!access) return {};
-  return { access: { mode: access.mode, projectRole: access.current?.projectRole || access.projectRole, choices: access.choices, selected: access.selected, approvals: access.approvals, registrations: access.registrations } };
+  return { access: { mode: access.mode, projectRole: access.current?.projectRole || access.projectRole, choices: access.choices, selected: access.selected, approvals: access.approvals, peopleDirectory: access.peopleDirectory, registrations: access.registrations } };
 }
 
 export async function positionHolder(id: string) {

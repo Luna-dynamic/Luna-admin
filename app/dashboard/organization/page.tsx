@@ -12,6 +12,7 @@ import {
   type Audit, type Command, type Details, type Position, type Proposal,
 } from "@/lib/organization";
 import { RegistrationQueue } from "@/components/admin/RegistrationQueue";
+import type { Directory } from "@/lib/people";
 import { HolderPhoto, OrganizationChart, ReportingLevels } from "@/components/admin/OrganizationChart";
 import { Drawer, dates, field, mainButton, panel, plainButton } from "@/components/projects/ProjectForms";
 
@@ -51,6 +52,7 @@ function Organization() {
   const section = params.get("tab");
   const holder = params.get("holder") || undefined;
   const { user, checkAuth } = useAuth();
+  const [company, setCompany] = useState<Directory>();
   const [data, setData] = useState<Data>();
   const [historyPage, setHistoryPage] = useState(1);
   const [historySearch, setHistorySearch] = useState("");
@@ -71,6 +73,19 @@ function Organization() {
     setHistoryPage(page);
     setHistorySearch(search);
   }
+  const entire = !!user?.access?.peopleDirectory && params.get("view") === "company" && tab === "Positions";
+  useEffect(() => {
+    if (!entire) return;
+    const controller = new AbortController();
+    setCompany(undefined);
+    setDetailsOpen(false);
+    fetch("/api/people", { cache: "no-store", signal: controller.signal }).then(async response => {
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message);
+      setCompany(result);
+    }).catch(error => { if (!controller.signal.aborted) setMessage(error.message); });
+    return () => controller.abort();
+  }, [entire]);
   useEffect(() => { load().catch(error => setMessage(error.message)); }, []);
   useEffect(() => {
     setDetailsOpen(false);
@@ -200,10 +215,15 @@ function Organization() {
     </nav>
     {feedback}
     {tab === "Registrations" && <RegistrationQueue key={holder} holder={holder} refresh={load}/>}
-    {tab === "Positions" && <OrganizationChart positions={positions} pending={pending} handovers={data.openHandovers} person={person}
+    {tab === "Positions" && user?.access?.peopleDirectory && <div className="flex flex-wrap gap-2">
+      <Link className={entire ? plainButton : mainButton} href="/dashboard/organization">My reporting line</Link>
+      <Link className={entire ? mainButton : plainButton} href="/dashboard/organization?view=company">Entire company</Link>
+    </div>}
+    {entire && company && <CompanyChart data={company}/>}
+    {tab === "Positions" && !entire && <OrganizationChart positions={positions} pending={pending} handovers={data.openHandovers} person={person}
       selected={current.id} supervisor={actor.parent ? positionName(actor.parent) : undefined}
       select={id => { setSelected(id); setDetailsOpen(true); }}/>}
-    {tab === "Positions" && detailsOpen && <Drawer title={current.title} close={() => setDetailsOpen(false)}>
+    {tab === "Positions" && !entire && detailsOpen && <Drawer title={current.title} close={() => setDetailsOpen(false)}>
       <div className="space-y-4">
         {transferring && <button className="text-orange-700 text-sm font-semibold" onClick={() => {
           setDetailsOpen(false);
@@ -290,6 +310,25 @@ function Organization() {
         setHandover(editor.position);
       }}/>}
   </main>;
+}
+
+function CompanyChart({ data }: { data: Directory }) {
+  const [selected, select] = useState("");
+  const names = new Map(data.people.map(person => [person.id, person.name]));
+  const name = (holder: string) => holder ? names.get(holder) || "Unavailable" : "Vacant";
+  const current = data.positions.find(p => p.id === selected);
+  const parent = data.positions.find(p => p.id === current?.parent);
+  return <>
+    <OrganizationChart positions={data.positions} pending={[]} person={name} selected={selected} select={select}/>
+    {current && <Drawer title={current.title} close={() => select("")}>
+      <div className="space-y-3">
+        <p className="flex items-center gap-2"><HolderPhoto holder={current.holder}/>{name(current.holder)}</p>
+        <p>{current.department}</p>
+        {parent && <p>Reports to {name(parent.holder)} &middot; {parent.title}</p>}
+        <Link className={plainButton} href="/dashboard/people">People Directory</Link>
+      </div>
+    </Drawer>}
+  </>;
 }
 
 function PositionDetails({ position: p, person, parent }: {
