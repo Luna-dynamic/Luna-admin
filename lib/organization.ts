@@ -122,6 +122,17 @@ export function accessFor(positions: Position[], userId: string, role: string, s
   } satisfies Access;
 }
 
+export function reportingOptions<T extends Pick<Position, "rank" | "department">>(
+  candidates: T[], rank: number, department: string,
+) {
+  const normalize = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
+  const senior = candidates.filter(p => p.rank > 0 && canCreate(p, rank));
+  const matching = senior.filter(p => normalize(p.department) === normalize(department));
+  if (!matching.length) return senior.filter(p => p.rank === 1);
+  const nearest = Math.max(...matching.map(p => p.rank));
+  return matching.filter(p => p.rank === nearest);
+}
+
 export function canCreate(parent: Pick<Position, "rank">, rank: number) {
   if (rank === 1) return parent.rank === 0;
   if (rank === 2 || rank === 8) return parent.rank === 1;

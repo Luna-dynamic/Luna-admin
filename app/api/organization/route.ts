@@ -115,6 +115,8 @@ async function list({ user, nextUrl }: Request) {
     { actorId: actor.id }, { recipient: actor.id },
   ] }).sort({ _id: -1 }).skip((page - 1) * 50).limit(51).toArray();
   return NextResponse.json({
+    reporting: positions.filter(p => inTerm(p) && people.some(person => String(person._id) === p.holder) &&
+      !state.pending.some(r => r.target === p.id && r.kind === "delete")).map(p => p.id),
     revision: state.revision, actor, positions, pending, audit: audit.slice(0, 50), more: audit.length > 50,
     people: people.filter(p => actor.rank < 7 || holders.has(String(p._id))).map(p => ({
       _id: p._id, name: p.name, pfNumber: p.pfNumber,
@@ -154,7 +156,11 @@ async function update(request: Request) {
           if (!active) throw new PolicyError("The selected supervisor is unavailable. Refresh the list.");
         }
         state = { revision: current.revision, positions: current.positions, pending: current.pending };
-        audit = applyCommand(state, actor, action, supervisor);
+        const accounts = action.action === "create" && action.rank >= 2 && action.rank <= 7
+          ? await User.find({ _id: { $in: current.positions.map(p => p.holder).filter(Boolean) },
+              isActive: true, isEmailVerified: true }).select("_id").session(session).lean()
+          : [];
+        audit = applyCommand(state, actor, action, supervisor, new Set(accounts.map(p => String(p._id))));
         state.revision++;
         if (current.registrations?.length) {
           const assigned = awaitingAssignments(state);

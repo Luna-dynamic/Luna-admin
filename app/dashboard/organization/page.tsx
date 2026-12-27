@@ -7,7 +7,7 @@ import { useAuth } from "@/context/AuthContext";
 import { ChevronRight, CircleCheck, FolderTree, Plus, UserRound } from "lucide-react";
 import { departments } from "@/lib/access";
 import {
-  boardAppointment, projectRoles, appointmentMethods, canCreate, canPropose, founderCount, majority, nextReviewers, ranks, requiresFounderReview,
+  reportingOptions, boardAppointment, projectRoles, appointmentMethods, canCreate, canPropose, founderCount, majority, nextReviewers, ranks, requiresFounderReview,
   type Audit, type Command, type Details, type Position, type Proposal,
 } from "@/lib/organization";
 import { canAssignRegistrationLevel } from "@/lib/registrations";
@@ -22,6 +22,7 @@ type Data = {
   actor: Position;
   people: Person[];
   positions: Position[];
+  reporting: string[];
   supervisors: Pick<Position, "id" | "holder" | "department" | "title" | "rank">[];
   pending: Proposal[];
   decisions: string[];
@@ -339,9 +340,16 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
   const eligible = registration?.supervisors || [];
   const initial = eligible.find(s => s.id === registration?.referral?.supervisor) ??
     eligible.find(s => s.id === actor.id) ?? eligible[0];
-  const [supervisor, setSupervisor] = useState(initial);
+
   const [department, setDepartment] = useState(registration?.referral?.department || p?.department || initial?.department || actor.department);
-  const [rank, setRank] = useState(initial && !canAssignRegistrationLevel(actor, initial, editor.rank) ? 7 : editor.rank);
+  const [rank, setRank] = useState(editor.rank);
+  const candidates = registration
+    ? eligible.filter(s => canAssignRegistrationLevel(actor, s, rank))
+    : data.positions.filter(s => data.reporting.includes(s.id)).map(s => ({
+      ...s, name: data.people.find(person => person._id === s.holder)?.name || "Unavailable",
+    }));
+  const matches = reportingOptions(candidates, rank, department);
+  const supervisor = matches.length === 1 ? matches[0] : undefined;
   const today = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
   const departmentNames = [...new Set([...Object.keys(departments), ...data.positions.map(position => position.department)])];
   const [holder, setHolder] = useState(registration?.holder || p?.holder || "");
@@ -358,7 +366,7 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
     const details = {
       ...Object.fromEntries(form), holder, financialApproval: form.has("financialApproval"),
       paymentOfficer: form.has("paymentOfficer"), externalRelations: form.has("externalRelations"),
-      parent: rank === 1 ? "" : form.get("parent") || actor.id,
+      parent: rank === 1 ? "" : form.get("parent") || supervisor?.id || actor.id,
     } as Details;
     const action: Command = p ? { action: "change", target: p.id, details, reason }
       : { action: "create", rank, details };
@@ -388,24 +396,12 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
         <p className="break-words">{registration.email}</p>
         <p>{registration.profileComplete ? "Profile complete" : "Profile completion is required before workspace access."}</p>
       </div>}
-      {registration && <label className={label}>Supervisor
-        <select name="parent" className={field} required value={supervisor?.id} onChange={event => {
-          const next = eligible.find(s => s.id === event.target.value);
-          if (!next) return;
-          if (department === supervisor?.department) setDepartment(next.department);
-          setSupervisor(next);
-          if (!canAssignRegistrationLevel(actor, next, rank)) setRank(7);
-        }}>
-          {eligible.map(s => <option key={s.id} value={s.id}>{s.name} · {s.title} · {s.department}</option>)}
-        </select>
-      </label>}
       {(chooseLevel || registration) && <label className={label}>Position level
         <select className={field} value={rank} onChange={e => setRank(Number(e.target.value))}>
-          {ranks.map((name, level) => level > 1 && (registration && supervisor
-            ? canAssignRegistrationLevel(actor, supervisor, level) : level < 8 && canCreate(actor, level)) &&
+          {ranks.map((name, level) => level > 1 && (registration
+            ? eligible.some(s => canAssignRegistrationLevel(actor, s, level)) : level < 8 && canCreate(actor, level)) &&
             <option key={name} value={level}>{name}</option>)}
         </select>
-        {!registration && <span className="block text-slate-600 font-normal">Reports directly to {actor.title}</span>}
       </label>}
       <label className={label}>Position title
         <input name="title" className={field} required maxLength={100} defaultValue={registration?.referral?.title ?? p?.title ?? (rank === 1 ? "CEO" : registration?.role === "partner" && rank === 8 ? "Partner" : "")}
@@ -436,6 +432,14 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
         </datalist>
         <span className="block text-slate-600 font-normal">Select an existing department or type a new name.</span>
       </label>
+      {!p && rank > 1 && (rank < 8 || registration) && <div className={label}>
+        <span>Reports to</span>
+        {supervisor ? <p className="font-normal">{supervisor.title} &middot; {supervisor.department} &middot; {supervisor.name}</p>
+          : matches.length ? <select name="parent" required className={field} key={matches.map(s => s.id).join(",")}>
+            <option value="">Choose a senior officer</option>
+            {matches.map(s => <option key={s.id} value={s.id}>{s.title} &middot; {s.name}</option>)}
+          </select> : <p className="text-red-700 font-normal">No active senior officer is available in your reporting line for this department.</p>}
+      </div>}
       {p && rank > 1 && <label className={label}>Reports to<select name="parent" className={field} defaultValue={p.parent}>
         {supervisors.filter(s => s.holder && canCreate(s, rank)).map(s =>
           <option key={s.id} value={s.id}>{s.title} · {s.department} · {data.people.find(a => a._id === s.holder)?.name}</option>)}
@@ -469,7 +473,7 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
       </label>}
       {p && <label className={label}>Reason for change<textarea name="reason" className={field} required minLength={3} maxLength={500}/></label>}
       {feedback}
-      <button className={mainButton} disabled={busy}>{p ? "Submit for approval" : rank === 1 ? "Submit nomination" : registration ? "Approve registration" : "Create position"}</button>
+      <button className={mainButton} disabled={busy || (!p && rank > 1 && (rank < 8 || !!registration) && !matches.length)}>{p ? "Submit for approval" : rank === 1 ? "Submit nomination" : registration ? "Approve registration" : "Create position"}</button>
     </form>
   </Drawer>;
 }

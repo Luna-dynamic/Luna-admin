@@ -1,5 +1,5 @@
 import {
-  boardAppointment, inTerm, ancestors, branchOf, canCreate, canDecide, canPropose, founderCount, majority, nextReviewers, requiresFounderReview,
+  reportingOptions, boardAppointment, inTerm, ancestors, branchOf, canCreate, canDecide, canPropose, founderCount, majority, nextReviewers, requiresFounderReview,
   type Audit, type Command, type Organization, type Position, type Proposal,
 } from "./organization";
 
@@ -64,7 +64,7 @@ function checkRemoval(state: Organization, target: Position) {
     "Resolve the outstanding requests involving this position first.");
 }
 
-export function applyCommand(state: Organization, actor: Position, input: Exclude<Command, { action: "setup" }>, registrationSupervisor?: Position) {
+export function applyCommand(state: Organization, actor: Position, input: Exclude<Command, { action: "setup" }>, registrationSupervisor?: Position, activeAccounts?: Set<string>) {
   const { positions, pending } = state;
   const at = new Date().toISOString();
   const audit: Audit[] = [];
@@ -90,10 +90,23 @@ export function applyCommand(state: Organization, actor: Position, input: Exclud
 
   requireRule(find(actor.id)?.holder === actor.holder && actor.rank !== 8, "Select an authorized position.");
   if (input.action === "create") {
-    const supervisor = registrationSupervisor ?? actor;
-    requireRule(canCreate(supervisor, input.rank), "Choose an eligible level below the supervisor.");
+    const creator = registrationSupervisor ?? actor;
+    let supervisor = creator;
+    if (input.rank >= 2 && input.rank <= 7) {
+      const branch = registrationSupervisor && actor.rank > 2 ? [actor] : branchOf(positions, actor);
+      const available = branch.filter(p => inTerm(p) && (!activeAccounts || activeAccounts.has(p.holder)) &&
+        !pending.some(r => r.target === p.id && r.kind === "delete"));
+      const matches = reportingOptions(available, input.rank, input.details.department);
+      requireRule(matches.length, "No active senior position is available for this department in your reporting line.");
+      const selected = matches.length === 1 ? matches[0] : matches.find(p => p.id === input.details.parent);
+      requireRule(selected, "Choose a supervisor from the matching senior positions.");
+      requireRule(!registrationSupervisor || selected.id === registrationSupervisor.id, "Select the current senior officer for this department.");
+      supervisor = selected;
+    }
+    requireRule(canCreate(creator, input.rank), "Choose an eligible level below the supervisor.");
     after = { ...input.details, rank: input.rank, id: crypto.randomUUID() };
     requireRule(!registrationSupervisor || after.holder, "Choose a person for this registration.");
+    if (after.rank >= 2 && after.rank <= 7) after.parent = supervisor.id;
     requireRule(after.parent === (after.rank === 1 ? "" : supervisor.id), "Check the reporting line.");
     validatePosition(positions, after);
     requireRule(!["Director", "Shareholder"].includes(after.projectRole || ""),
