@@ -6,7 +6,7 @@ import { ancestors, branchOf, canCreate, command, inTerm, type Audit, type Posit
 import { applyCommand, PolicyError } from "@/lib/positionWorkflow";
 import { preserveGuestAccess } from "@/lib/preserveGuestAccess";
 import {
-  awaitingAssignments, canAssignSupervisor, canReviewCase, canSuggestSupervisor, eligibleRegistration, isHrVicePresident, needsVP, registrationAccess, reportingVP, reviewingVP,
+  approvalRecipients, awaitingAssignments, canAssignSupervisor, canReviewCase, canSuggestSupervisor, eligibleRegistration, isHrVicePresident, needsVP, registrationAccess, reportingVP, reviewingVP,
   requests, reviewCase, reviewers, stageOf, stages, type Registration,
 } from "@/lib/registrations";
 import { applicant, downloadEvidence, officers, profileVersion, reviewToken, saveRegistration } from "@/lib/registrationStore";
@@ -89,8 +89,8 @@ export const GET = withAuth(async ({ user, nextUrl }: Request) => {
     });
     const stage = stageOf(item);
     const responsible = item ? reviewers(positions, item) : [];
-    const hr = positions.filter(isHrVicePresident);
-    const warning = stage === "vp" && !hr.length && !needsVP(item) ? "An active HR Vice President is required before this case can advance." : "";
+    const recipients = current && item ? approvalRecipients(positions, item, vp) : [];
+    const warning = current && stage === "vp" && !recipients.length && !needsVP(item) ? "An active HR Vice President is required before this case can advance." : "";
     const nominations = (item?.supervision || []).flatMap(entry => {
       const by = positions.find(p => p.id === entry.by && p.holder === entry.byHolder);
       const target = positions.find(p => p.id === entry.target && p.holder === entry.targetHolder);
@@ -99,9 +99,9 @@ export const GET = withAuth(async ({ user, nextUrl }: Request) => {
     });
     return NextResponse.json({
       actor: actor.id, intake, suggestionOnly, nominations, canSuggest: canSuggestSupervisor(actor, item),
-      canAssign: canAssignSupervisor(actor, item), reviewers: responsible.map(describe),
+      canAssign: canAssignSupervisor(actor, item), reviewers: responsible.map(describe), recipients: recipients.map(describe),
       projectOptions: current && stage === "supervisor" ? await registrationProjectOptions(actor, state.positions) : [],
-      chooseVP: intake && needsVP(item), revision: state.revision, review: reviewToken(person, actor, state.revision), current, stage, warning,
+      chooseVP: intake && needsVP(item), revision: state.revision, review: reviewToken(person, actor, state.revision, positions, accounts), current, stage, warning,
       profile: { name: person.name, createdAt: person.createdAt, complete: !!person.profileComplete,
         ...(!suggestionOnly && { email: person.email, phone: person.phone, pfNumber: person.pfNumber, photo: !!person.avatar,
           country: person.country, city: person.city, postalCode: person.postalCode, dateOfBirth: person.dateOfBirth,
@@ -151,14 +151,17 @@ export const POST = withAuth(async (request: Request) => {
       }
       const person = await applicant(holder, session);
       if (!person || awaitingAssignments(state).has(holder)) return fail("This account is no longer awaiting approval.", 409);
-      if (review !== reviewToken(person, actor, revision)) return fail("Open the current profile before making a decision.", 409);
+      if (review !== reviewToken(person, actor, revision, positions, accounts)) {
+        return fail("The profile or reviewer list changed. Reopen the profile to confirm the recipients.", 409);
+      }
 
       const stage = stageOf(item);
       const at = new Date().toISOString();
       const current: Registration = item ? { ...item, stage } : { holder, stage, requestedBy: actor.holder, requesterPosition: actor.id, at };
       const supervisor = positions.find(p => p.id === current.supervisor && p.holder === current.supervisorHolder);
       const vp = supervisor && reviewingVP(positions, supervisor, current);
-      const hr = positions.filter(isHrVicePresident);
+      const recipients = approvalRecipients(positions, current, vp);
+      const recipientNames = recipients.map(p => accounts.get(p.holder)!.name).join(", ");
       const audit: Audit[] = [];
       const event: Audit = { at, actor: actor.title, by: actor.holder, actorId: actor.id, subject: person.name,
         position: actor.id, action: "", message: stages[stage] };
@@ -207,7 +210,7 @@ export const POST = withAuth(async (request: Request) => {
         current.designatedVP = true;
         event.action = "Reviewing Vice President designated";
         sendTo(selected, "Registration awaiting your approval");
-        message = "The Vice President has been notified.";
+        message = "Registration sent to " + accounts.get(selected.holder)!.name + " for Vice President review.";
       } else if (action.type === "request") {
         if (action.kind === "meeting" && (!action.meeting || Date.parse(action.meeting) <= Date.now())) {
           return fail("Choose a future meeting time and include the location or meeting link.", 400);
@@ -284,7 +287,8 @@ export const POST = withAuth(async (request: Request) => {
             }
           }
           if (!current.request) notices.push({ recipient: person, title: "Registration sent for supervisor review", message: "Your registration is now with your supervisor for review. We’ll let you know if any further information is needed." });
-          message = (replacing ? "Supervisor changed. Review restarted." : "Sent to the supervisor for review.") +
+          message = (replacing ? "Supervisor changed. Review restarted with " + accounts.get(selected.holder)!.name + "." :
+            "Sent to " + accounts.get(selected.holder)!.name + " for supervisor review.") +
             (current.request ? " " + requests[current.request.kind] + " remains in effect." : "");
         } else if (stage === "supervisor") {
           const proposal = action.proposal;
@@ -307,12 +311,12 @@ export const POST = withAuth(async (request: Request) => {
           current.vpHolder = vp?.holder;
           event.action = "Supervisor approved registration";
           if (vp) sendTo(vp, "Registration awaiting your approval");
-          else {
-            const assigning = positions.find(p => p.id === current.requesterPosition && p.holder === current.requestedBy);
-            if (assigning) notify(assigning, "Select a reviewing Vice President", person.name + " has passed supervisor review. Choose a VP to continue.");
+          else if (recipients.length) {
+            notify(recipients[0], "Select a reviewing Vice President", person.name + " has passed supervisor review. Choose a VP to continue.");
           }
           notices.push({ recipient: person, title: "Supervisor review complete", message: "Your supervisor has approved your registration. The next step is Vice President review." });
-          message = vp ? "Approved and sent to the reviewing Vice President." : "Supervisor approval recorded. A VP must be selected for the next review.";
+          message = vp ? "Approved and sent to " + recipientNames + " for Vice President review." :
+            "Supervisor approval recorded. " + (recipientNames ? recipientNames + " can select the reviewing VP." : "A VP must be selected for the next review.");
         } else if (stage === "vp" || stage === "hr") {
           if (!supervisor || !vp || vp.id !== current.vicePresident || vp.holder !== current.vpHolder || !current.proposal ||
               current.proposal.details.parent !== supervisor.id || current.proposal.details.holder !== holder || action.proposal || action.project) {
@@ -324,12 +328,12 @@ export const POST = withAuth(async (request: Request) => {
             return fail("The project or department name changed. Return the registration for supervisor review.", 409);
           }
           if (stage === "vp") {
-            if (!hr.length) return fail("No active HR Vice President is available. Keep the case pending until one is appointed.", 409);
+            if (!recipients.length) return fail("No active HR Vice President is available. Keep the case pending until one is appointed.", 409);
             current.stage = "hr";
             event.action = "Vice President approved registration";
-            for (const officer of hr) sendTo(officer, "Registration awaiting HR verification");
+            for (const officer of recipients) sendTo(officer, "Registration awaiting HR verification");
             notices.push({ recipient: person, title: "Registration sent to HR", message: "Your Vice President has approved your registration. HR will now complete the final verification." });
-            message = "Approved and sent to HR for final verification.";
+            message = "Approved and sent to " + recipientNames + " for HR verification.";
           } else {
             if (!isHrVicePresident(actor)) return fail("Only an HR Vice President can complete registration.");
             if (!person.profileComplete) return fail("The applicant must complete their profile before HR can activate membership.", 409);

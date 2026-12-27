@@ -26,7 +26,7 @@ type Review = {
   projectOptions: { id: string; name: string; relationship: string; departments: { id: string; name: string }[] }[];
   request?: Registration["request"]; responses: NonNullable<Registration["responses"]>;
   supervisors: (Officer & { vp?: Officer; reviewingVPs: string[] })[];
-  canAssign: boolean; reviewers: Officer[];
+  canAssign: boolean; reviewers: Officer[]; recipients: Officer[];
   actor: string; intake: boolean; suggestionOnly: boolean; canSuggest: boolean; chooseVP: boolean;
   nominations: { kind: "nominate" | "consult"; by: Officer; target: Officer; message: string; at: string }[];
 };
@@ -186,6 +186,19 @@ function EmailDelivery({ close }: { close: () => void }) {
 
 type ActionProps = { review: Review; holder: string; submit: (action: object) => Promise<void>; busy: boolean };
 
+function Recipients({ officers, heading }: { officers: Officer[]; heading: string }) {
+  return <section className="space-y-2 rounded-xl border border-blue-200 bg-blue-50 p-3 text-blue-950">
+    <h4 className="text-sm font-medium text-blue-800">{heading}</h4>
+    {officers.map(officer => <div key={officer.id} className="flex items-start gap-2">
+      <UserRound size={18} className="mt-0.5 shrink-0 text-blue-700"/>
+      <div className="min-w-0 break-words">
+        <p className="font-semibold">{officer.name}</p>
+        <p className="text-sm">{officer.title} · {officer.department}</p>
+      </div>
+    </div>)}
+  </section>;
+}
+
 function ProfileReview({ review, holder, submit, busy, close, message }: ActionProps & { close: () => void; message: string }) {
   const { profile, stage, assignment, current, warning } = review;
   const { user } = useAuth();
@@ -280,13 +293,17 @@ function ProfileReview({ review, holder, submit, busy, close, message }: ActionP
           event.preventDefault();
           void submit({ type: "selectVP", vicePresident: new FormData(event.currentTarget).get("vicePresident") });
         }}>
-          <VPSelection review={review} supervisorId={assignment?.supervisor?.id} required/>
-          <button className={mainButton} disabled={busy}>Send to Vice President</button>
+          <VPSelection review={review} supervisorId={assignment?.supervisor?.id} required busy={busy}/>
         </form>}
+        {!decision && current && !blocked && stage === "vp" && <Recipients officers={review.recipients} heading="Send to HR for final verification"/>}
+        {!decision && current && !blocked && stage === "hr" && <p className="text-slate-700">
+          Welcome email to <strong>{profile.name}</strong>. Registration notice to <strong>{assignment?.supervisor?.name}</strong>.
+        </p>}
         {!decision && (current || review.canAssign) && <div className="flex flex-wrap gap-2">
           {current && !blocked && stage === "supervisor" && <button className={mainButton} onClick={() => setDecision("supervisor")}>Review position and approve</button>}
           {current && !blocked && (stage === "vp" || stage === "hr") && <button className={mainButton} disabled={busy} onClick={() => submit({ type: "approve" })}>
-            {stage === "vp" ? "Approve and send to HR" : "Verify and complete registration"}
+            {stage === "vp" ? "Approve and send to " + (review.recipients.length === 1 ? review.recipients[0].name :
+              review.recipients.length + " HR reviewers") : "Verify and complete registration"}
           </button>}
           {review.canAssign && <button className={stage === "intake" || !current ? mainButton : plainButton}
             onClick={() => { setPreferred(""); setDecision("refer"); }}>
@@ -354,19 +371,22 @@ function SupervisionForm({ review, submit, busy, kind }: ActionProps & { kind: "
   </form>;
 }
 
-function VPSelection({ review, supervisorId, required }: { review: Review; supervisorId?: string; required?: boolean }) {
+function VPSelection({ review, supervisorId, required, busy }: { review: Review; supervisorId?: string; required?: boolean; busy?: boolean }) {
+  const [selectedId, select] = useState("");
   const officer = review.supervisors.find(p => p.id === supervisorId);
   const options = review.supervisors.filter(p => officer?.reviewingVPs.includes(p.id));
+  const selected = options.find(p => p.id === selectedId);
   return <div className="space-y-2 rounded-xl bg-blue-50 p-3">
     <p>{required ? "Select the VP who will review this registration." :
       "This supervisor has no separate VP in their reporting line. You can assign the supervisor now and select a reviewing VP later."}</p>
     <label className={label}>Reviewing Vice President
-      <select className={field} name="vicePresident" required={required}>
+      <select className={field} name="vicePresident" required={required} value={selectedId} onChange={e => select(e.target.value)}>
         <option value="">{required ? "Choose a Vice President" : "Choose later"}</option>
         {options.map(p => <option key={p.id} value={p.id}>{p.name} · {p.title} · {p.department}</option>)}
       </select>
     </label>
     {!options.length && <p>Another VP must be available before this registration can advance to HR.</p>}
+    {required && <button className={mainButton} disabled={!selected || busy}>{selected ? "Send to " + selected.name : "Select a Vice President"}</button>}
   </div>;
 }
 
@@ -407,6 +427,7 @@ function Assignment({ review, submit, busy, preferred }: ActionProps & { preferr
       <label className={label}>Department<input required className={field} name="department" minLength={2} maxLength={100}
         defaultValue={previous?.department || supervisor.department}/></label>
     </div>}
+    {supervisor && <Recipients officers={[supervisor]} heading={replacing ? "Restart review with" : "Send to supervisor"}/>}
     <button className={mainButton} disabled={!supervisor || busy}>{replacing ? "Change supervisor and restart review" : "Send to supervisor"}</button>
   </form>;
 }
@@ -481,7 +502,15 @@ function SupervisorApproval({ review, holder, submit, busy }: ActionProps) {
         </div>}
       </> : <p className="text-slate-600">Your current position has no eligible projects. You can continue with the registration.</p>}
     </fieldset>
-    <button className={mainButton} disabled={busy}>{assignment.vp ? "Approve and send to Vice President" : "Approve supervisor review"}</button>
+    {review.recipients.length > 0 && <Recipients officers={review.recipients}
+      heading={assignment.vp ? "Send to Vice President for review" : "Notify this officer to select a Vice President"}/>}
+    {!assignment.vp && !review.recipients.length && <p className="text-amber-800">
+      A senior officer will need to select a reviewing VP after you record your approval.
+    </p>}
+    <button className={mainButton} disabled={busy}>
+      {assignment.vp ? "Approve and send to " + assignment.vp.name :
+        review.recipients.length ? "Approve and notify " + review.recipients[0].name : "Record supervisor approval"}
+    </button>
   </form>;
 }
 

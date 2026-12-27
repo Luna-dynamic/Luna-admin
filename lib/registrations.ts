@@ -120,6 +120,15 @@ export function needsVP(item?: Registration) {
   return !!item && stageOf(item) === "vp" && !item.vicePresident && !item.request;
 }
 
+export function approvalRecipients(positions: Position[], item: Registration, vp?: Position) {
+  const stage = stageOf(item);
+  if (stage === "vp" && vp) return positions.filter(isHrVicePresident);
+  if (stage !== "supervisor") return [];
+  if (vp) return [vp];
+  // The assigning officer needs to select a VP when the reporting line has none.
+  return positions.filter(p => p.id === item.requesterPosition && p.holder === item.requestedBy && p.rank <= 3);
+}
+
 export function reviewers(positions: Position[], item: Registration) {
   const stage = stageOf(item);
   if (stage === "hr") return positions.filter(isHrVicePresident);

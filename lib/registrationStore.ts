@@ -15,10 +15,11 @@ export function profileVersion(person: IUser) {
   return createHmac("sha256", process.env.JWT_SECRET!).update("registration-profile:" + JSON.stringify(fields)).digest("hex");
 }
 
-// Bind each decision to the profile actually opened by this particular position holder.
-export function reviewToken(person: IUser, actor: Position, revision: number) {
+// A change to an officer's account can change the recipients without changing the company revision.
+export function reviewToken(person: IUser, actor: Position, revision: number, positions: Position[], accounts: Map<string, IUser>) {
+  const recipients = positions.map(p => [p.id, p.holder, accounts.get(p.holder)?.name, accounts.get(p.holder)?.email]);
   return createHmac("sha256", process.env.JWT_SECRET!)
-    .update(JSON.stringify(["registration-review", profileVersion(person), actor.id, actor.holder, revision])).digest("hex");
+    .update(JSON.stringify(["registration-review", profileVersion(person), actor.id, actor.holder, revision, recipients])).digest("hex");
 }
 
 export function applicant(holder: string, session?: ClientSession) {
