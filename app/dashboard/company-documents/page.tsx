@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Archive, ArchiveRestore, Download, Eye, FileText, FolderLock, Search, Upload } from "lucide-react";
+import { Archive, ArchiveRestore, Download, Eye, FileText, FolderLock, Pencil, Search, Upload } from "lucide-react";
 import { AttachmentPreview } from "@/components/projects/Attachments";
-import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Drawer, dates, field, mainButton, panel, plainButton } from "@/components/projects/ProjectForms";
 import { useAuth } from "@/context/AuthContext";
-import { documentCategories, maxDocumentBytes, type CompanyDocument } from "@/lib/companyDocuments";
+import { documentCategories, maxDocumentBytes, maxDocumentTitle, type CompanyDocument } from "@/lib/companyDocuments";
 
 const endpoint = "/api/company-documents";
 
@@ -56,6 +56,66 @@ function DocumentViewer({ doc }: { doc: CompanyDocument }) {
   </Dialog>;
 }
 
+function RenameDocument({ doc, saved }: { doc: CompanyDocument; saved: (title: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const title = String(new FormData(event.currentTarget).get("title")).trim();
+    if (!title) {
+      setError("Enter a document title.");
+      return;
+    }
+    if (title === doc.title) {
+      setOpen(false);
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      const result = await request({
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: doc._id, previousTitle: doc.title, title }),
+      });
+      saved(result.title);
+      setOpen(false);
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <Dialog open={open} onOpenChange={next => {
+    if (saving) return;
+    setError("");
+    setOpen(next);
+  }}>
+    <DialogTrigger className={plainButton} aria-label={"Rename " + doc.title}>
+      <Pencil size={16}/>Rename
+    </DialogTrigger>
+    <DialogContent className="text-blue-950" showCloseButton={!saving}>
+      <DialogTitle>Rename document</DialogTitle>
+      <DialogDescription className="break-words text-slate-600">Original filename {doc.name}</DialogDescription>
+      <form onSubmit={submit} className="space-y-4">
+        <label className="block space-y-2 text-sm font-medium">
+          <span>Document title</span>
+          <input className={field} name="title" defaultValue={doc.title} maxLength={maxDocumentTitle}
+            required disabled={saving} onFocus={event => event.currentTarget.select()}/>
+        </label>
+        {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+        <div className="flex flex-wrap gap-3">
+          <button className={mainButton} disabled={saving}>{saving ? "Saving…" : "Save title"}</button>
+          <DialogClose className={plainButton} disabled={saving}>Cancel</DialogClose>
+        </div>
+      </form>
+    </DialogContent>
+  </Dialog>;
+}
+
 function UploadDocument({ close, saved }: { close: () => void; saved: (document: CompanyDocument) => void }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -89,7 +149,7 @@ function UploadDocument({ close, saved }: { close: () => void; saved: (document:
       </label>
       <label className="block space-y-2 text-sm font-medium">
         <span>Document title</span>
-        <input className={field} name="title" placeholder="Use the filename by default" maxLength={180} disabled={saving}/>
+        <input className={field} name="title" placeholder="Use the filename by default" maxLength={maxDocumentTitle} disabled={saving}/>
       </label>
       <label className="block space-y-2 text-sm font-medium">
         <span>Category</span>
@@ -137,6 +197,11 @@ function Library() {
     setCategory("");
     setArchived(false);
     setNotice("Document uploaded.");
+  }
+
+  function renamed(id: string, title: string) {
+    setDocuments(current => current.map(item => item._id === id ? { ...item, title } : item));
+    setNotice("Document renamed.");
   }
 
   async function toggleArchive(doc: CompanyDocument) {
@@ -202,6 +267,7 @@ function Library() {
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <DocumentViewer doc={doc}/>
             <DocumentDownload doc={doc}/>
+            <RenameDocument doc={doc} saved={title => renamed(doc._id, title)}/>
             <button className="inline-flex items-center gap-2 rounded-lg px-3 py-2.5 font-medium text-blue-800 hover:bg-blue-50 disabled:opacity-50"
               disabled={!!changing} onClick={() => toggleArchive(doc)} aria-label={(doc.archived ? "Restore " : "Archive ") + doc.title}>
               {doc.archived ? <><ArchiveRestore size={16}/>Restore</> : <><Archive size={16}/>Archive</>}

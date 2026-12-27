@@ -3,7 +3,7 @@ import { mongo } from "mongoose";
 import { z } from "zod";
 import { isCompanyOwner } from "@/lib/access";
 import { withAuth } from "@/lib/api-middleware";
-import { documentCategories, maxDocumentBytes, type CompanyDocument } from "@/lib/companyDocuments";
+import { documentCategories, maxDocumentBytes, maxDocumentTitle, type CompanyDocument } from "@/lib/companyDocuments";
 import { connectDB } from "@/lib/db";
 import { download, readFiles } from "@/lib/projectFiles";
 import type { IUser } from "@/models/User";
@@ -14,13 +14,20 @@ type StoredDocument = CompanyDocument & {
   uploaderId: string;
   statusChangedBy?: string;
   statusChangedAt?: Date;
+  renamedBy?: string;
+  renamedAt?: Date;
 };
 
 const metadata = z.object({
-  title: z.string().trim().max(180),
+  title: z.string().trim().max(maxDocumentTitle),
   category: z.enum(documentCategories),
 });
 const archiveChange = z.object({ id: z.string().uuid(), archived: z.boolean() }).strict();
+const renameChange = z.object({
+  id: z.string().uuid(),
+  previousTitle: z.string().max(maxDocumentTitle),
+  title: metadata.shape.title.min(1),
+}).strict();
 
 async function documents(request: OwnerRequest) {
   const { user } = request;
@@ -47,16 +54,22 @@ async function documents(request: OwnerRequest) {
   }
 
   if (request.method === "PATCH") {
-    const change = archiveChange.safeParse(await request.json().catch(() => null));
-    if (!change.success) return NextResponse.json({ message: "Invalid archive request." }, { status: 400 });
-    const { id, archived } = change.data;
-    const result = await records.updateOne({ _id: id, archived: !archived }, {
-      $set: { archived, statusChangedBy: String(user._id), statusChangedAt: new Date() },
-    });
+    const change = z.union([archiveChange, renameChange]).safeParse(await request.json().catch(() => null));
+    if (!change.success) return NextResponse.json({ message: "Check the document title or archive request." }, { status: 400 });
+    const update = change.data;
+    const actor = String(user._id);
+    const now = new Date();
+    const result = "title" in update
+      ? await records.updateOne({ _id: update.id, title: update.previousTitle }, {
+          $set: { title: update.title, renamedBy: actor, renamedAt: now },
+        })
+      : await records.updateOne({ _id: update.id, archived: !update.archived }, {
+          $set: { archived: update.archived, statusChangedBy: actor, statusChangedAt: now },
+        });
     if (!result.matchedCount) {
       return NextResponse.json({ message: "This document has changed. Refresh the list and try again." }, { status: 409 });
     }
-    return NextResponse.json({ archived });
+    return NextResponse.json("title" in update ? { title: update.title } : { archived: update.archived });
   }
 
   const form = await request.formData().catch(() => null);
