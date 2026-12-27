@@ -77,6 +77,11 @@ export async function middleware(request: NextRequest) {
     if (!authResult.user?.profileComplete && pathname !== "/profile") {
       return createRedirectResponse(request, "/profile");
     }
+    if (/^\/dashboard\/company-documents(\/|$)/.test(pathname)) {
+      return authResult.user?.navigation?.companyDocuments
+        ? NextResponse.next()
+        : createRedirectResponse(request, "/dashboard");
+    }
     if (!authResult.user?.fullAdmin) {
       // Role-based access control
       const accessResult = checkRouteAccess(pathname, authResult.user);

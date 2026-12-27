@@ -121,11 +121,19 @@ export function workspaceTeams(user: Account) {
   return { teams, personal };
 }
 
+export function isCompanyOwner(user: Account) {
+  const access = user.organization;
+  const position = access?.current;
+  return access?.mode === "position" && position?.rank === 0 &&
+    position.id === access.selected && inTerm(position);
+}
+
 export function navigation(user: Account) {
   const { teams } = workspaceTeams(user);
   const can = (right: Right) => teams.some(a => a.rights.includes(right));
 
   return {
+    companyDocuments: isCompanyOwner(user),
     relations: !!user.organization?.current && (user.organization.current.rank <= 1 ||
       user.organization.branch.some(p => inTerm(p) && p.externalRelations)),
     payments: !!user.organization?.branch.some(p => inTerm(p) && p.paymentOfficer),

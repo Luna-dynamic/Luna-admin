@@ -1,7 +1,7 @@
 "use client";
 import React, { useState, useRef, useEffect } from "react";
 import {
-  Network, ShieldCheck,
+  Network, ShieldCheck, FolderLock,
   Users,
   Building2,
   Mail,
@@ -75,12 +75,13 @@ const Sidebar: React.FC<SidebarProps> = ({
     { id: "subscribers", label: "Subscribers", icon: Mail, description: "Email subscriptions", href: "/subscribers" },
   ];
   const system = { id: "system", label: "System overview", icon: ShieldCheck, description: "Account and sign-in activity", href: "/system" };
+  const documents = { id: "company-documents", label: "Company Documents", icon: FolderLock, description: "Private company records", href: "/company-documents" };
   const registrations = { id: "registrations", label: "Registrations", icon: Users, description: "Verified accounts and supervisor assignments", href: "/organization?tab=Registrations" };
   const visibleItems = user?.access?.mode === "special" ? [workGroup] : user?.access?.mode === "system"
     ? [system, ...(user.access.registrations ? [registrations] : []), ...sidebarItems.filter(item => ["users", "logs"].includes(item.id)), structure]
     : user?.fullAdmin
     ? [system, structure, ...sidebarItems, relations[1], workGroup, staff, work]
-    : [work, ...(user?.access?.registrations ? [registrations] : []), ...(user?.access ? [structure] : []), workGroup, finance, ...(nav?.relations ? relations : []), ...actions.filter(item => item.show), ...(user?.canManageStaff ? [staff] : [])];
+    : [work, ...(user?.access?.registrations ? [registrations] : []), ...(user?.access ? [structure] : []), ...(nav?.companyDocuments ? [documents] : []), workGroup, finance, ...(nav?.relations ? relations : []), ...actions.filter(item => item.show), ...(user?.canManageStaff ? [staff] : [])];
 
   const profileMenuItems = [
     {
