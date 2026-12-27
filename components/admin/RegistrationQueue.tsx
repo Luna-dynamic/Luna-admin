@@ -11,7 +11,7 @@ const endpoint = "/api/organization/registrations";
 const label = "block space-y-1 font-medium";
 type Candidate = {
   holder: string; name: string; email?: string; pfNumber?: string; createdAt: string;
-  nomination: boolean; chooseVP: boolean; canAssign: boolean;
+  nomination: boolean; chooseVP: boolean; canAssign: boolean; completed?: boolean;
   profileComplete: boolean; current: boolean; stage: Stage; status?: RequestKind; reviewer?: string; advice: boolean;
 };
 type Officer = { id: string; name: string; title: string; department: string; rank: number };
@@ -27,7 +27,7 @@ type Review = {
   request?: Registration["request"]; responses: NonNullable<Registration["responses"]>;
   supervisors: (Officer & { vp?: Officer; reviewingVPs: string[] })[];
   canAssign: boolean; reviewers: Officer[]; recipients: Officer[];
-  actor: string; intake: boolean; suggestionOnly: boolean; canSuggest: boolean; chooseVP: boolean;
+  actor: string; intake: boolean; hr: boolean; completedAt?: string; suggestionOnly: boolean; canSuggest: boolean; chooseVP: boolean;
   nominations: { kind: "nominate" | "consult"; by: Officer; target: Officer; message: string; at: string }[];
 };
 
@@ -47,7 +47,8 @@ async function request(path: string, body?: object) {
 
 export function RegistrationQueue({ refresh, holder }: { holder?: string; refresh: () => Promise<void> }) {
   const { checkAuth } = useAuth();
-  const [queue, setQueue] = useState<{ oversight: boolean; intake: boolean; rows: Candidate[] }>();
+  const [queue, setQueue] = useState<{ oversight: boolean; intake: boolean; hr: boolean; rows: Candidate[] }>();
+  const [archive, setArchive] = useState(false);
   const [delivery, setDelivery] = useState(false);
   const [message, setMessage] = useState("");
   const [search, setSearch] = useState("");
@@ -56,7 +57,7 @@ export function RegistrationQueue({ refresh, holder }: { holder?: string; refres
   const [busy, setBusy] = useState(false);
 
   async function load() {
-    try { setQueue(await request("")); }
+    try { setQueue(await request(archive ? "?archive=1" : "")); }
     catch (error) { setMessage((error as Error).message); }
   }
 
@@ -65,12 +66,12 @@ export function RegistrationQueue({ refresh, holder }: { holder?: string; refres
     void load();
     const timer = window.setInterval(() => { if (!document.hidden) void load(); }, 15000);
     return () => clearInterval(timer);
-  }, [selected]);
+  }, [selected, archive]);
 
   async function open(id: string) {
     setBusy(true);
     setMessage("");
-    try { setSelected({ holder: id, review: await request("?holder=" + id) }); }
+    try { setSelected({ holder: id, review: await request("?holder=" + id + (archive ? "&archive=1" : "")) }); }
     catch (error) { setMessage((error as Error).message); }
     finally { setBusy(false); }
   }
@@ -94,15 +95,20 @@ export function RegistrationQueue({ refresh, holder }: { holder?: string; refres
   return <section className={panel + " space-y-4"}>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="flex items-center gap-2 font-semibold text-xl"><UserRoundPlus size={20} className="text-blue-700"/>
-        Registration approvals {queue && <span className="text-sm bg-blue-50 text-blue-900 rounded-full px-3 py-1">{queue.rows.length}</span>}
+        {archive ? "Completed registrations" : "Registration approvals"} {queue && <span className="text-sm bg-blue-50 text-blue-900 rounded-full px-3 py-1">{queue.rows.length}</span>}
       </h2>
       <div className="flex flex-wrap gap-2">
         <button className={plainButton} onClick={() => setDelivery(true)}><Mail size={16}/>Email delivery</button>
         <button className={plainButton} disabled={busy} onClick={load}><RefreshCw size={16}/>Refresh</button>
       </div>
     </div>
+    {queue?.hr && <button className={plainButton}
+      onClick={() => { setArchive(!archive); setSearch(""); setFilterId(undefined); setMessage(""); }}>
+      {archive ? "Back to approvals" : "Completed registrations"}
+    </button>}
     <p className="text-sm text-slate-600">{queue?.oversight
       ? "System access shows registration status. Choose a company position to review profiles and make decisions."
+      : queue?.hr ? "HR can view applicant profiles and documents throughout registration and after completion."
       : queue?.intake ? "Open a profile to assign a supervisor anywhere in the company, request advice or review a recommendation."
       : "Open an applicant summary to request supervision or recommend an officer. Assigned supervisors can review the full profile."}</p>
     {queue?.oversight && <a className={plainButton} href="/dashboard/position">Switch access level</a>}
@@ -110,12 +116,12 @@ export function RegistrationQueue({ refresh, holder }: { holder?: string; refres
     {!filterId && !!queue?.rows.length && <input type="search" aria-label="Search registrations" className={field}
       placeholder="Search by name, staff number or email" value={search} onChange={e => setSearch(e.target.value)}/>}
     {message && !selected && <p role="status" className="rounded-lg bg-blue-50 p-3 text-sm">{message}</p>}
-    {queue && !rows.length && <p className="text-sm text-slate-600">{filterId ? "This registration is no longer in your queue." : search ? "No matching registrations." : "No registrations awaiting review."}</p>}
+    {queue && !rows.length && <p className="text-sm text-slate-600">{filterId ? "This registration is no longer in your queue." : search ? "No matching registrations." : archive ? "No completed registrations." : "No registrations awaiting review."}</p>}
     {rows.map(person => <article key={person.holder} className="flex flex-wrap items-center justify-between gap-3 border-t border-blue-100 pt-4">
       <div className="min-w-0 space-y-1">
         <h3 className="font-semibold break-words">{person.name}</h3>
         <p className="text-sm text-slate-600 break-words">{[person.pfNumber, person.email, dates(person.createdAt)].filter(Boolean).join(" · ")}</p>
-        <p className="text-sm text-blue-900">{person.status ? requests[person.status] : stages[person.stage]}
+        <p className="text-sm text-blue-900">{person.completed ? "Registration completed" : person.status ? requests[person.status] : stages[person.stage]}
           {person.reviewer && " · " + person.reviewer}{person.current && !person.status && " · Your review"}</p>
         {!person.profileComplete && <p className="text-sm text-red-700">Profile incomplete · Required for final HR verification</p>}
         {person.canAssign && !person.current && <p className="text-sm text-blue-700">{person.stage === "intake" ? "You can assign a supervisor" : "You can change the supervisor"}</p>}
@@ -123,7 +129,7 @@ export function RegistrationQueue({ refresh, holder }: { holder?: string; refres
         {(person.advice || person.nomination) && <p className="text-sm text-blue-700">Supervision requests and recommendations</p>}
       </div>
       {!queue?.oversight && <button className={person.current ? mainButton : plainButton} disabled={busy} onClick={() => open(person.holder)}>
-        <UserRound size={16}/>{queue?.intake || person.current ? "View profile" : "View applicant summary"}
+        <UserRound size={16}/>{queue?.hr || queue?.intake || person.current ? "View profile" : "View applicant summary"}
       </button>}
     </article>)}
     {delivery && <EmailDelivery close={() => setDelivery(false)}/>}
@@ -199,6 +205,27 @@ function Recipients({ officers, heading }: { officers: Officer[]; heading: strin
   </section>;
 }
 
+function IdentityNumber({ path }: { path: string }) {
+  const [number, setNumber] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function toggle() {
+    if (number) { setNumber(""); return; }
+    setBusy(true);
+    setError("");
+    try { setNumber((await request(path.slice(endpoint.length) + "&identity=1")).number); }
+    catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+  return <div className="flex flex-wrap items-center gap-3">
+    <button type="button" className={plainButton} disabled={busy} onClick={toggle}>
+      {number ? "Hide identity number" : "View identity number"}
+    </button>
+    {number && <span className="font-semibold break-all">{number}</span>}
+    {error && <p role="alert" className="text-red-700">{error}</p>}
+  </div>;
+}
+
 function ProfileReview({ review, holder, submit, busy, close, message }: ActionProps & { close: () => void; message: string }) {
   const { profile, stage, assignment, current, warning } = review;
   const { user } = useAuth();
@@ -208,7 +235,7 @@ function ProfileReview({ review, holder, submit, busy, close, message }: ActionP
     if (decision || message) actions.current?.scrollIntoView({ block: "start" });
   }, [decision, message]);
   const [preferred, setPreferred] = useState("");
-  const path = endpoint + "?holder=" + holder;
+  const path = endpoint + "?holder=" + holder + (review.completedAt ? "&archive=1" : "");
   const details = [
     ["Email", profile.email], ["Phone", profile.phone], ["Staff number", profile.pfNumber],
     ["Date of birth", profile.dateOfBirth && dates(profile.dateOfBirth)],
@@ -227,7 +254,7 @@ function ProfileReview({ review, holder, submit, busy, close, message }: ActionP
           <UserRound className="h-16 w-16 rounded-2xl bg-blue-50 p-3 text-blue-700"/>}
         <div className="min-w-0 break-words">
           <h3 className="font-bold text-xl">{profile.name}</h3>
-          <p className="text-blue-700">{stages[stage]}</p>
+          <p className="text-blue-700">{review.completedAt ? "Completed · " + dates(review.completedAt) : review.request?.kind === "declined" ? requests.declined : stages[stage]}</p>
           <p className={profile.complete ? "text-emerald-700" : "text-red-700"}>{profile.complete ? "Profile complete" : "Profile incomplete"}</p>
         </div>
       </header>
@@ -236,8 +263,9 @@ function ProfileReview({ review, holder, submit, busy, close, message }: ActionP
           <dt className="text-slate-500">{key}</dt><dd className="font-medium">{value || "Not provided"}</dd>
         </div>)}
       </dl>}
+      {review.hr && profile.identitySubmitted && <IdentityNumber path={path}/>}
       {review.suggestionOnly && <p className="text-slate-600">Registered {dates(profile.createdAt)}. Full profile access begins when you are assigned to review this applicant.</p>}
-      {!review.suggestionOnly && !decision && <button className={plainButton} type="button"
+      {!review.completedAt && review.request?.kind !== "declined" && !review.suggestionOnly && !decision && <button className={plainButton} type="button"
         onClick={() => actions.current?.scrollIntoView({ block: "start" })}>View review actions</button>}
       {assignment?.supervisor && <section className="space-y-1 rounded-xl bg-blue-50 p-4">
         <h3 className="font-semibold">{assignment.title || "Position title to be confirmed"} · {assignment.department}</h3>
@@ -285,7 +313,7 @@ function ProfileReview({ review, holder, submit, busy, close, message }: ActionP
         </p>}
         {warning && <p className="text-red-700">{warning}</p>}
         {message && <p role="alert" className="text-red-700">{message}</p>}
-        {!current && !review.canSuggest && !review.chooseVP && !review.suggestionOnly && <p className="text-slate-700">
+        {!review.completedAt && review.request?.kind !== "declined" && !current && !review.canSuggest && !review.chooseVP && !review.suggestionOnly && <p className="text-slate-700">
           {reviewer ? "Next reviewer · " + reviewer.name + " · " + reviewer.title : "Waiting for an eligible reviewer."}
           {switchRole && <a className="block text-blue-700 underline" href="/dashboard/position">Switch to {reviewer.title} to continue</a>}
         </p>}

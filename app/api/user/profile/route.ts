@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createCipheriv, createHash, randomBytes } from "node:crypto";
+import { encryptIdentity } from "@/lib/profileIdentity";
 import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
 import User, { IUser } from "@/models/User";
@@ -54,14 +54,7 @@ async function save(request: Request) {
     changes.avatar = "/api/user/photo?id=" + user._id + "&v=" + Date.now();
   } else if (first) return error("Upload a profile photo.");
   if (idNumber) {
-    const secret = process.env.PROFILE_ENCRYPTION_KEY || process.env.JWT_SECRET;
-    if (!secret) throw new Error("Profile encryption is unavailable.");
-    const key = createHash("sha256").update("luna-profile-id:").update(secret).digest();
-    const nonce = randomBytes(12);
-    const cipher = createCipheriv("aes-256-gcm", key, nonce);
-    cipher.setAAD(Buffer.from(String(user._id)));
-    const encrypted = Buffer.concat([cipher.update(idNumber), cipher.final()]);
-    changes.idNumber = Buffer.concat([nonce, cipher.getAuthTag(), encrypted]).toString("base64");
+    changes.idNumber = encryptIdentity(String(user._id), idNumber);
   } else {
     const previous = await User.findById(user._id).select("+idKind");
     if (previous.idKind !== details.idKind) return error("Enter the new document number.");

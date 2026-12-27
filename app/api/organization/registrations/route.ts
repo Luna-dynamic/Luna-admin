@@ -9,10 +9,11 @@ import {
   approvalRecipients, awaitingAssignments, canAssignSupervisor, canReviewCase, canSuggestSupervisor, eligibleRegistration, isHrVicePresident, needsVP, registrationAccess, reportingVP, reviewingVP,
   requests, reviewCase, reviewers, stageOf, stages, type Registration,
 } from "@/lib/registrations";
-import { applicant, downloadEvidence, officers, profileVersion, reviewToken, saveRegistration } from "@/lib/registrationStore";
+import { applicant, applicantFields, downloadEvidence, officers, profileVersion, reviewToken, saveRegistration } from "@/lib/registrationStore";
 import { notifyRegistration, deliverNotices } from "@/lib/registrationMail";
 import { addRegistrationMember, registrationProjectOptions, reviewRegistrationProject } from "@/lib/registrationProjects";
 import { ProjectError } from "@/lib/projectMutation";
+import { readIdentity } from "@/lib/profileIdentity";
 import type { StoredProject } from "@/lib/projectAccess";
 import User, { type IUser } from "@/models/User";
 
@@ -45,31 +46,47 @@ const input = z.object({
 }).strict();
 
 export const GET = withAuth(async ({ user, nextUrl }: Request) => {
-  const { company } = await organizationStore();
+  const { company, connection, history } = await organizationStore();
   const state = await company.findOne({ _id: "company" });
   if (!state) return fail("Register the founders to start reviewing applications.", 409);
-  const { actor, intake, oversight, allowed } = registrationAccess(user, state);
+  const { actor, intake, oversight, allowed, hr } = registrationAccess(user, state);
   if (!allowed) return fail("Registration review is unavailable.");
   const assigned = awaitingAssignments(state);
   const { positions, accounts } = await officers(state);
   const cases = new Map((state.registrations || []).map(r => [r.holder, reviewCase(positions, r)]));
+  const archive = nextUrl.searchParams.get("archive") === "1";
+  if (archive && !hr) return fail("Registration history is available to HR.");
+  const records = connection.db!.collection<Registration & { completedAt: string }>("registration_records");
   const line = actor ? branchOf(positions, actor) : [];
-  const visible = (item?: Registration) => oversight || canReviewCase(actor, positions, item) ||
+  const visible = (item?: Registration) => hr || oversight || canReviewCase(actor, positions, item) ||
     canSuggestSupervisor(actor, item) || canAssignSupervisor(actor, item) || intake && needsVP(item) ||
     !!actor && !!item && (item.supervisor === actor.id && item.supervisorHolder === actor.holder ||
       intake && (item.requestedBy === actor.holder || line.some(p => p.id === item.supervisor)));
   const holder = nextUrl.searchParams.get("holder");
   if (holder !== null) {
-    const item = cases.get(holder);
-    if (!actor || !account.safeParse(holder).success || assigned.has(holder) || !visible(item)) {
-      return fail("This profile is unavailable for your position.");
-    }
-    const person = await applicant(holder);
+    if (!actor || !account.safeParse(holder).success) return fail("This profile is unavailable for your position.");
+    const completed = hr && (archive || assigned.has(holder)) ? await records.findOne({ holder }, { sort: { completedAt: -1 } }) : null;
+    const item = completed || cases.get(holder);
+    if (((archive || assigned.has(holder)) && !completed) || !visible(item)) return fail("This profile is unavailable for your position.");
+    const person = completed ? await User.findById(holder).select(applicantFields) : await applicant(holder);
     if (!person) return fail("This registration is unavailable.", 404);
-    const current = canReviewCase(actor, positions, item);
-    const suggestionOnly = !intake && !current;
-    const canReadEvidence = current || intake && !!item &&
+    const current = !completed && canReviewCase(actor, positions, item);
+    const suggestionOnly = !hr && !intake && !current;
+    const canReadEvidence = hr || current || intake && !!item &&
       (item.requestedBy === actor.holder || line.some(p => p.id === item.supervisor));
+    if (nextUrl.searchParams.get("identity") === "1") {
+      if (!hr) return fail("Only HR can view the identity number.");
+      if (!person.idNumber) return fail("No identity number was submitted.", 404);
+      let number: string;
+      try {
+        number = readIdentity(holder, person.idNumber);
+      } catch {
+        return fail("The identity number could not be verified. Ask the applicant to update their profile.", 409);
+      }
+      await history.insertOne({ at: new Date().toISOString(), actor: actor.title, actorId: actor.id, by: actor.holder,
+        action: "Viewed registration identity number", subject: person.name, position: actor.id });
+      return NextResponse.json({ number }, { headers: { "Cache-Control": "private, no-store" } });
+    }
     const file = nextUrl.searchParams.get("file");
     if ((file && !canReadEvidence) || (suggestionOnly && nextUrl.searchParams.has("photo"))) {
       return fail("These files are restricted to the reviewing team.");
@@ -83,12 +100,12 @@ export const GET = withAuth(async ({ user, nextUrl }: Request) => {
     const describe = (p: Position) => ({ id: p.id, name: accounts.get(p.holder)?.name, title: p.title, department: p.department, rank: p.rank });
     const supervisor = positions.find(p => p.id === item?.supervisor && p.holder === item?.supervisorHolder);
     const vp = supervisor && item && reviewingVP(positions, supervisor, item);
-    const choices = positions.map(p => {
+    const choices = positions.filter(p => p.rank <= 6).map(p => {
       const officer = reportingVP(positions, p);
       return { ...describe(p), vp: officer && describe(officer), reviewingVPs: positions.filter(v => v.rank === 3 && v.holder !== p.holder).map(v => v.id) };
     });
     const stage = stageOf(item);
-    const responsible = item ? reviewers(positions, item) : [];
+    const responsible = item && !completed && item.request?.kind !== "declined" ? reviewers(positions, item) : [];
     const recipients = current && item ? approvalRecipients(positions, item, vp) : [];
     const warning = current && stage === "vp" && !recipients.length && !needsVP(item) ? "An active HR Vice President is required before this case can advance." : "";
     const nominations = (item?.supervision || []).flatMap(entry => {
@@ -98,10 +115,10 @@ export const GET = withAuth(async ({ user, nextUrl }: Request) => {
       return [{ kind: entry.kind, by: describe(by), target: describe(target), message: entry.message, at: entry.at }];
     });
     return NextResponse.json({
-      actor: actor.id, intake, suggestionOnly, nominations, canSuggest: canSuggestSupervisor(actor, item),
-      canAssign: canAssignSupervisor(actor, item), reviewers: responsible.map(describe), recipients: recipients.map(describe),
+      actor: actor.id, intake, hr, completedAt: completed?.completedAt, suggestionOnly, nominations, canSuggest: !completed && canSuggestSupervisor(actor, item),
+      canAssign: !completed && canAssignSupervisor(actor, item), reviewers: responsible.map(describe), recipients: recipients.map(describe),
       projectOptions: current && stage === "supervisor" ? await registrationProjectOptions(actor, state.positions) : [],
-      chooseVP: intake && needsVP(item), revision: state.revision, review: reviewToken(person, actor, state.revision, positions, accounts), current, stage, warning,
+      chooseVP: !completed && intake && needsVP(item), revision: state.revision, review: completed ? "" : reviewToken(person, actor, state.revision, positions, accounts), current, stage, warning,
       profile: { name: person.name, createdAt: person.createdAt, complete: !!person.profileComplete,
         ...(!suggestionOnly && { email: person.email, phone: person.phone, pfNumber: person.pfNumber, photo: !!person.avatar,
           country: person.country, city: person.city, postalCode: person.postalCode, dateOfBirth: person.dateOfBirth,
@@ -111,23 +128,25 @@ export const GET = withAuth(async ({ user, nextUrl }: Request) => {
       request: suggestionOnly ? undefined : item?.request, responses: canReadEvidence ? item?.responses || [] : [], supervisors: choices,
     });
   }
-  const people = await User.find({ ...eligibleRegistration, _id: { $nin: [...assigned] } })
+  const completed = archive ? await records.distinct("holder") : [];
+  const people = await User.find(archive ? { _id: { $in: completed } } : { ...eligibleRegistration, _id: { $nin: [...assigned] } })
     .select("name pfNumber email profileComplete createdAt").sort({ createdAt: -1 }).lean<IUser[]>();
-  const rows = people.flatMap(person => {
+  const rows = people.filter(person => visible(cases.get(String(person._id)))).map(person => {
     const id = String(person._id);
     const item = cases.get(id);
-    if (!visible(item)) return [];
-    return [{
+    if (archive) return { holder: id, name: person.name, createdAt: person.createdAt, pfNumber: person.pfNumber,
+      email: person.email, profileComplete: !!person.profileComplete, completed: true };
+    return {
       holder: id, name: person.name, createdAt: person.createdAt,
-      ...((intake || oversight || canReviewCase(actor, positions, item)) && { pfNumber: person.pfNumber, email: person.email }),
+      ...((hr || intake || oversight || canReviewCase(actor, positions, item)) && { pfNumber: person.pfNumber, email: person.email }),
       nomination: !!item?.supervision?.some(r => intake || r.target === actor?.id || r.by === actor?.id),
       chooseVP: intake && needsVP(item), canAssign: canAssignSupervisor(actor, item),
       profileComplete: !!person.profileComplete, stage: stageOf(item), status: item?.request?.kind,
       current: canReviewCase(actor, positions, item), advice: !!item?.advice,
-      reviewer: item && reviewers(positions, item).map(p => accounts.get(p.holder)?.name).join(", "),
-    }];
+      reviewer: item && item.request?.kind !== "declined" && reviewers(positions, item).map(p => accounts.get(p.holder)?.name).join(", "),
+    };
   });
-  return NextResponse.json({ rows, oversight, intake });
+  return NextResponse.json({ rows, oversight, intake, hr });
 });
 
 export const POST = withAuth(async (request: Request) => {
@@ -177,7 +196,7 @@ export const POST = withAuth(async (request: Request) => {
 
       if (action.type === "nominate" || action.type === "consult") {
         const target = positions.find(p => p.id === action.target);
-        if (!target || action.type === "consult" && (!intake || ![4, 5].includes(target.rank))) {
+        if (!target || target.rank > 6 || action.type === "consult" && (!intake || ![4, 5].includes(target.rank))) {
           return fail("Choose an active director or manager to consult.");
         }
         if (action.type === "consult" && target.holder === actor.holder) return fail("Select another officer to consult.");

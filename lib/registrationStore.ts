@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { mongo, type ClientSession } from "mongoose";
 import { organizationStore } from "@/lib/organizationStore";
 import { inTerm, type Organization, type Position } from "@/lib/organization";
-import { eligibleRegistration, type Evidence, type Registration } from "@/lib/registrations";
+import { eligibleRegistration, isHrPosition, type Evidence, type Registration } from "@/lib/registrations";
 import { download } from "@/lib/projectFiles";
 import User, { type IUser } from "@/models/User";
 
@@ -27,7 +27,7 @@ export function applicant(holder: string, session?: ClientSession) {
 }
 
 export async function officers(state: Organization, session?: ClientSession) {
-  const positions = state.positions.filter(p => inTerm(p) && p.rank <= 6 &&
+  const positions = state.positions.filter(p => inTerm(p) && (p.rank <= 6 || isHrPosition(p)) &&
     !state.pending.some(r => r.target === p.id && r.kind === "delete"));
   const people = await User.find({ _id: { $in: positions.map(p => p.holder) }, isActive: true, isEmailVerified: true })
     .select("name email").session(session || null).lean<IUser[]>();

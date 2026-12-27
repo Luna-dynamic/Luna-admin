@@ -78,22 +78,27 @@ export function awaitingAssignments(state: Organization) {
   return assigned;
 }
 
-export function isHrVicePresident(position: Position) {
-  return position.rank === 3 && /\b(?:h\.?r\.?|human resources?|human capital|people (?:and|&) culture|people operations)\b/i
+export function isHrPosition(position: Position) {
+  return position.rank < 8 && /\b(?:h\.?r\.?|human resources?|human capital|people (?:and|&) culture|people operations|people team|chief people officer)\b/i
     .test(position.title + " " + position.department);
 }
 
+export function isHrVicePresident(position: Position) {
+  return position.rank === 3 && isHrPosition(position);
+}
+
 export function canReviewRegistrations(actor: Position, registrations: Registration[] = []) {
-  return actor.rank <= 5 || registrations.some(r => r.supervisor === actor.id && r.supervisorHolder === actor.holder);
+  return actor.rank <= 5 || isHrPosition(actor) || registrations.some(r => r.supervisor === actor.id && r.supervisorHolder === actor.holder);
 }
 
 export function registrationAccess(user: IUser, state: Organization) {
   const actor = state.positions.find(p => user.organization?.mode === "position" &&
     p.id === user.organization.selected && p.holder === String(user._id) && inTerm(p));
   const intake = !!actor && actor.rank <= 3;
+  const hr = !!actor && isHrPosition(actor) && !state.pending.some(r => r.target === actor.id && r.kind === "delete");
   const oversight = user.organization?.mode === "system";
   const allowed = oversight || !!actor && canReviewRegistrations(actor, state.registrations);
-  return { actor, intake, oversight, allowed };
+  return { actor, intake, oversight, hr, allowed };
 }
 
 export function reportingVP(positions: Position[], supervisor: Position) {
