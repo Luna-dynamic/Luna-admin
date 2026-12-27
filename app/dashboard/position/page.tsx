@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { RegistrationStatus } from "@/components/admin/RegistrationStatus";
 import { useAuth } from "@/context/AuthContext";
 import { ArrowRight, LogOut, UserRound } from "lucide-react";
 import { panel, plainButton } from "@/components/projects/ProjectForms";
@@ -33,12 +34,13 @@ export default function PositionPage() {
         {user.avatar ? <img alt="" className="w-12 h-12 rounded-full object-cover" src={user.avatar}/> : <UserRound size={32}/>}
         <div><p className="font-semibold">{user.name}</p><p className="text-sm text-slate-500">{user.email}</p></div>
       </div>
-      <h1 className="text-2xl font-bold">{access?.mode === "waiting" ? "Pending Profile Activation & Verification" :
+      <h1 className="text-2xl font-bold">{access?.mode === "waiting" ? user.profileComplete ? "Registration status" : "Pending Profile Activation & Verification" :
         access?.mode === "special" ? selected?.label || (access.projectRole === "Project member" ? "Project member" : "Shared project access") : "Choose your access level"}</h1>
       {access?.mode === "waiting" && <>
-        <p className="whitespace-pre-wrap">Your email is verified. Please complete profile  identity verification while our team configures your account permissions and workspace access.</p>
-        <a href="/profile" className={plainButton}>Complete Profile Verification</a>
+        {!user.profileComplete && <p className="whitespace-pre-wrap">Your email is verified. Please complete profile  identity verification while our team configures your account permissions and workspace access.</p>}
+        <RegistrationStatus/>
       </>}
+      {access?.mode === "special" && !access.choices.length && <RegistrationStatus/>}
       {access?.mode === "special" && <div className="space-y-3">
         {!user.profileComplete && <p>Complete your personal profile to open your assigned projects.</p>}
         <div className="flex flex-wrap gap-2">

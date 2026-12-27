@@ -3,6 +3,7 @@ import Notification from "@/models/Notification";
 import Task from "@/models/Task";
 import Project from "@/models/Project";
 import { sendMentionEmails } from "./projectMentionEmails";
+import { sendRegistrationEmails } from "./registrationMail";
 import { notifyMilestones } from "./projectNotifications";
 import { deadline, businessDate } from "./projects";
 import type { StoredProject } from "./projectAccess";
@@ -64,6 +65,7 @@ export class NotificationScheduler {
       }
     }
     await sendMentionEmails();
+    await sendRegistrationEmails();
     return { sent };
   }
 }

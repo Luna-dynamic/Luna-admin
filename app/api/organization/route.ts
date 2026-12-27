@@ -4,7 +4,7 @@ import { withAuth } from "@/lib/api-middleware";
 import { canReservePF, companyEmail } from "@/lib/staffNumber";
 import { fullAdmin } from "@/lib/access";
 import { inTerm, command, branchOf, canCreate, canDecide, type Organization, type Audit } from "@/lib/organization";
-import { registrationSupervisor, awaitingAssignments, eligibleRegistration } from "@/lib/registrations";
+import { awaitingAssignments } from "@/lib/registrations";
 import { organizationStore } from "@/lib/organizationStore";
 import { applyCommand, establish, PolicyError } from "@/lib/positionWorkflow";
 import User, { type IUser } from "@/models/User";
@@ -12,6 +12,7 @@ import Notification from "@/models/Notification";
 import Task from "@/models/Task";
 import Project from "@/models/Project";
 import { recordProjectAction } from "@/lib/projectMutation";
+import { preserveGuestAccess } from "@/lib/preserveGuestAccess";
 import FinancialRecord from "@/models/FinancialRecord";
 import type { ClientSession } from "mongoose";
 
@@ -20,33 +21,6 @@ const fail = (message: string, status = 403) => NextResponse.json({ message }, {
 const input = z.object({ revision: z.number().int().nonnegative(), action: command, registration: z.boolean().optional() }).strict();
 const directory = () => User.find({ isActive: true, isEmailVerified: true })
   .select("name pfNumber email").sort({ name: 1 }).lean<IUser[]>();
-
-async function preserveGuestAccess(user: IUser, event: Audit, session: ClientSession) {
-  const position = event.after;
-  if (position?.rank !== 8 || !["Partner", "Guest"].includes(position.projectRole || "")) return;
-  const holder = position.holder;
-  // A named guest grant belongs to this account. Move it to the new position without widening its scope.
-  const projects = await Project.find({ shares: { $elemMatch: { holder, position: holder, role: "Guest" } } })
-    .select("revision shares decisions").session(session).lean<import("@/lib/projectAccess").StoredProject[]>();
-  for (const project of projects) {
-    const id = String(project._id);
-    const shares = project.shares!.map(s => s.holder === holder && s.position === holder && s.role === "Guest" ?
-      { ...s, role: position.projectRole, position: position.id } : s);
-    const decisions = project.decisions?.map(d => d.kind === "acceptance" && d.target === holder ? { ...d, target: position.id } : d);
-    const description = "Transferred existing guest access to " + position.title;
-    await Project.updateOne({ _id: project._id }, {
-      $set: { shares, decisions }, $inc: { revision: 1 },
-      $push: { activity: { at: new Date(), actor: user.name, description } },
-    }, { session });
-    await Project.db.collection("milestone_comments").updateMany({ project: id, guest: holder, guestPosition: holder },
-      { $set: { guestPosition: position.id } }, { session });
-    await Project.db.collection("project_updates").updateMany({ project: id, recipients: holder },
-      { $set: { "recipients.$": position.id } }, { session });
-    await Notification.updateMany({ "recipient.userId": holder, "metadata.project": id, "metadata.position": holder },
-      { $set: { "metadata.position": position.id } }, { session });
-    await recordProjectAction(session, user, id, (project.revision || 0) + 1, description, { holder, position: position.id });
-  }
-}
 
 async function reconcileWork(user: IUser, state: Organization, event: Audit, person: IUser | undefined, session: ClientSession) {
   const positionId = event.position;
@@ -132,6 +106,7 @@ async function update(request: Request) {
   const result = input.safeParse(await request.json().catch(() => null));
   if (!result.success) return fail("Check all position details, dates and the reason.", 400);
   const { action, revision } = result.data;
+  if (result.data.registration) return fail("Use Registration approvals to review the applicant and complete HR verification.");
   const { company, connection, history } = await organizationStore();
   try {
     await connection.transaction(async session => {
@@ -145,22 +120,20 @@ async function update(request: Request) {
       } else {
         const actor = current?.positions.find(p => p.id === user.organization?.selected && p.holder === String(user._id));
         if (!current || !actor || !inTerm(actor)) throw new PolicyError("Select an active position.");
-        let supervisor;
-        if (result.data.registration) {
-          if (action.action !== "create" || !action.details.holder) throw new PolicyError("Choose a position for this registration.");
-          supervisor = registrationSupervisor(current, user, action);
-          if (!supervisor) throw new PolicyError("Check the registration and choose an eligible supervisor in your reporting line.");
-          const person = await User.exists({ _id: action.details.holder, ...eligibleRegistration }).session(session);
-          if (!person) throw new PolicyError("Select an active, verified registration.");
-          const active = await User.exists({ _id: supervisor.holder, isActive: true, isEmailVerified: true }).session(session);
-          if (!active) throw new PolicyError("The selected supervisor is unavailable. Refresh the list.");
+        if ((action.action === "create" && action.rank !== 1 || action.action === "change") && action.details.holder &&
+            !current.positions.some(p => p.holder === action.details.holder)) {
+          const holder = action.details.holder;
+          const signup = await User.exists({ _id: holder, "agreement.acceptedAt": { $exists: true } }).session(session);
+          if (signup || current.registrations?.some(r => r.holder === holder)) {
+            throw new PolicyError("Complete the applicant's registration in Registration approvals before assigning a position.");
+          }
         }
         state = { revision: current.revision, positions: current.positions, pending: current.pending };
         const accounts = action.action === "create" && action.rank >= 2 && action.rank <= 7
           ? await User.find({ _id: { $in: current.positions.map(p => p.holder).filter(Boolean) },
               isActive: true, isEmailVerified: true }).select("_id").session(session).lean()
           : [];
-        audit = applyCommand(state, actor, action, supervisor, new Set(accounts.map(p => String(p._id))));
+        audit = applyCommand(state, actor, action, undefined, new Set(accounts.map(p => String(p._id))));
         state.revision++;
         if (current.registrations?.length) {
           const assigned = awaitingAssignments(state);
@@ -218,7 +191,7 @@ async function update(request: Request) {
         }), { session });
       }
     });
-    return NextResponse.json({ message: result.data.registration ? "Registration approved and supervisor assigned." : "Saved." });
+    return NextResponse.json({ message: "Saved." });
   } catch (error) {
     if (error instanceof PolicyError) return fail(error.message, 409);
     if ((error as { code?: number }).code === 11000) return fail("The structure changed. Reload and try again.", 409);

@@ -92,15 +92,14 @@ export function applyCommand(state: Organization, actor: Position, input: Exclud
   if (input.action === "create") {
     const creator = registrationSupervisor ?? actor;
     let supervisor = creator;
-    if (input.rank >= 2 && input.rank <= 7) {
-      const branch = registrationSupervisor && actor.rank > 2 ? [actor] : branchOf(positions, actor);
+    if (!registrationSupervisor && input.rank >= 2 && input.rank <= 7) {
+      const branch = branchOf(positions, actor);
       const available = branch.filter(p => inTerm(p) && (!activeAccounts || activeAccounts.has(p.holder)) &&
         !pending.some(r => r.target === p.id && r.kind === "delete"));
       const matches = reportingOptions(available, input.rank, input.details.department);
       requireRule(matches.length, "No active senior position is available for this department in your reporting line.");
       const selected = matches.length === 1 ? matches[0] : matches.find(p => p.id === input.details.parent);
       requireRule(selected, "Choose a supervisor from the matching senior positions.");
-      requireRule(!registrationSupervisor || selected.id === registrationSupervisor.id, "Select the current senior officer for this department.");
       supervisor = selected;
     }
     requireRule(canCreate(creator, input.rank), "Choose an eligible level below the supervisor.");
@@ -116,8 +115,8 @@ export function applyCommand(state: Organization, actor: Position, input: Exclud
       record("Created");
       if (registrationSupervisor) {
         requireRule(inTerm(after), "Choose dates that make the position active today.");
-        record("Registration approved", undefined, undefined, "Supervisor · " + supervisor.title);
-        notify(after.id, "Your registration was approved. Your position is " + after.title + ".");
+        record("Registration verified by HR", undefined, undefined, "Supervisor · " + supervisor.title);
+        notify(after.id, "Welcome to Luna Dynamics. Your registration is complete and your position is " + after.title + ".");
         if (supervisor.id !== actor.id) notify(supervisor.id, actor.title + " approved a registration for " + after.title + " in your team.");
       } else {
         notify(after.id, "You have been appointed as " + after.title + ".");

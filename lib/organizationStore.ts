@@ -1,6 +1,6 @@
 import { connectDB } from "@/lib/db";
 import { accessFor, type Audit, type Organization } from "@/lib/organization";
-import { canApproveRegistration } from "@/lib/registrations";
+import { canReviewRegistrations } from "@/lib/registrations";
 import Project from "@/models/Project";
 import type { IUser } from "@/models/User";
 
@@ -31,7 +31,7 @@ export async function loadAccess(user: IUser) {
       }
     }
     access.registrations = access.mode === "system" || access.mode === "position" &&
-      (canApproveRegistration(access.current) || !!state.registrations?.some(r => canApproveRegistration(access.current, r)));
+      !!access.current && canReviewRegistrations(access.current, state.registrations);
     user.organization = access;
   }
   return user;
