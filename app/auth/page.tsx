@@ -47,6 +47,26 @@ export default function AuthPage() {
     role: 'normal'
   });
 
+  const [policyVersion, setPolicyVersion] = useState<number>();
+  const [agreed, setAgreed] = useState(false);
+  const [reloadPolicies, setReloadPolicies] = useState(0);
+  useEffect(() => {
+    if (isLogin) return;
+    const controller = new AbortController();
+    setAgreed(false);
+    setPolicyVersion(undefined);
+    fetch("/api/policies", { cache: "no-store", signal: controller.signal })
+      .then(response => {
+        if (!response.ok) throw new Error();
+        return response.json();
+      })
+      .then(data => setPolicyVersion(data.version))
+      .catch(() => {
+        if (!controller.signal.aborted) setMessage({ type: "error", text: "Could not load policies. Reload to retry." });
+      });
+    return () => controller.abort();
+  }, [isLogin, reloadPolicies]);
+
   const [errors, setErrors] = useState<Partial<FormData>>({});
 
   // Function to update URL without page reload
@@ -147,6 +167,7 @@ export default function AuthPage() {
             name: formData.name,
             email: formData.email,
             password: formData.password,
+            agreed, policyVersion,
             role: 'normal'
           };
 
@@ -179,6 +200,7 @@ export default function AuthPage() {
           setVerificationEmail(formData.email);
         }
       } else {
+        if (!isLogin && response.status === 409) setReloadPolicies(value => value + 1);
         setMessage({ type: 'error', text: data.message || 'Something went wrong' });
       }
     } catch (error) {
@@ -436,10 +458,23 @@ export default function AuthPage() {
                 </div>
               )}
 
+              {!isLogin && <div className="flex items-start gap-3 text-sm text-white">
+                <input type="checkbox" id="agreement" required checked={agreed}
+                  disabled={!policyVersion || loading} onChange={event => setAgreed(event.target.checked)}
+                  className="mt-1 size-4 shrink-0 accent-orange-500"/>
+                <label htmlFor="agreement">
+                  I have read and agree to the{" "}
+                  <a className="underline" href={"/policies/terms?version=" + policyVersion}
+                    target="_blank" rel="noopener noreferrer">Terms of Service</a>{" "}and{" "}
+                  <a className="underline" href={"/policies/privacy?version=" + policyVersion}
+                    target="_blank" rel="noopener noreferrer">Privacy Policy</a>
+                </label>
+              </div>}
+
               {/* Submit button */}
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || (!isLogin && (!agreed || !policyVersion))}
                 className="w-full bg-gradient-to-r from-yellow-400 via-orange-500 to-red-500 hover:from-yellow-500 hover:via-orange-600 hover:to-red-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold py-3 px-4 rounded-lg transition-all flex items-center justify-center gap-2 transform  active:scale-95 shadow-lg"
               >
                 {loading ? (

@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 
 export interface IUser extends Document<string> {
   name: string;
+  agreement?: { version: number; acceptedAt: Date };
   email: string;
   password?: string;
   role: "normal" | "corporate" | "partner" | "admin" | "super_admin" | 'moderator';
@@ -62,6 +63,7 @@ const UserSchema = new Schema<IUser>(
       maxlength: [50, "Name cannot exceed 50 characters"],
     },
     isActive: { type: Boolean, default: true },
+    agreement: { type: { version: Number, acceptedAt: Date, _id: false }, select: false },
     email: {
       type: String,
       required: [true, "Email is required"],

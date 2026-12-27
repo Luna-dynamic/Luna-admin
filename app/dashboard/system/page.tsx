@@ -45,6 +45,9 @@ export default function SystemOverview() {
         <p className="text-slate-600 mt-1">{user?.role === "super_admin" ? "Super Admin" : "Admin"} · {user?.name}</p>
       </div>
       <div className="flex flex-wrap gap-2">
+        <Link href="/dashboard/system/policies" className="inline-flex items-center gap-2 border rounded-lg bg-white px-4 py-2">
+          <ShieldCheck size={16}/> Signup policies
+        </Link>
         <button disabled={loading} onClick={load} className="inline-flex items-center gap-2 border rounded-lg bg-white px-4 py-2">
           <RefreshCw size={16}/> Refresh
         </button>

@@ -9,7 +9,11 @@ import { sendVerificationEmail } from '@/lib/email';
 import { codeHash, generateVerificationCode, limitAuth, newPassword } from "@/lib/security";
 import { checkUpstashRegistrationRateLimit, recordUpstashFailedRegistration } from '@/lib/rateLimiting/upstashRegistrationRateLimit';
 
+import { getPolicy } from "@/lib/policies";
+
 const registerSchema = z.object({
+  agreed: z.literal(true),
+  policyVersion: z.number().int().positive(),
   name: z.string().min(2).max(50),
   email: z.string().email(),
   password: newPassword,
@@ -21,7 +25,10 @@ export async function POST(request: NextRequest) {
   try {
     await connectDB();
     
-    const { name, email, password } = registerSchema.parse(body);
+    if (body?.agreed !== true) {
+      return returnError({ status: 400, message: "Please agree to the Terms of Service and Privacy Policy." });
+    }
+    const { name, email, password, policyVersion } = registerSchema.parse(body);
 
     const blocked = await limitAuth(request, "register", email, 3);
     if (blocked) return blocked;
@@ -70,12 +77,18 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    const policy = await getPolicy();
+    if (policy?.version !== policyVersion) {
+      return returnError({ status: 409, message: "The policies changed. Please review the updated documents and agree again." });
+    }
+
     // Create user
     const user = new User({
       name,
       email,
       password,
       role: 'normal',
+      agreement: { version: policyVersion, acceptedAt: new Date() },
       isActive: true
     });
 

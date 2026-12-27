@@ -379,7 +379,7 @@ export  function EmailVerificationTemplate({
                 margin: '0'
               }}>
                 <a 
-                  href="https://lunadrone.com/privacy-policy" 
+                  href="https://admin.lunadynamic.com/policies/privacy"
                   style={{
                     color: '#888',
                     margin: '0 8px'
@@ -389,7 +389,7 @@ export  function EmailVerificationTemplate({
                 </a>
                 {' | '}
                 <a 
-                  href="https://lunadrone.com/terms-and-conditions" 
+                  href="https://admin.lunadynamic.com/policies/terms"
                   style={{
                     color: '#888',
                     margin: '0 8px'
@@ -551,7 +551,7 @@ export  function ResetPasswordEmailTemplate({
                 margin: '0'
               }}>
                 <a 
-                  href="https://lunadrone.com/privacy-policy" 
+                  href="https://admin.lunadynamic.com/policies/privacy"
                   style={{
                     color: '#888',
                     margin: '0 8px'
@@ -561,7 +561,7 @@ export  function ResetPasswordEmailTemplate({
                 </a>
                 {' | '}
                 <a 
-                  href="https://lunadrone.com/terms-and-conditions" 
+                  href="https://admin.lunadynamic.com/policies/terms"
                   style={{
                     color: '#888',
                     margin: '0 8px'
@@ -775,7 +775,7 @@ export function PasswordResetSuccessTemplate({
                 margin: '0'
               }}>
                 <a 
-                  href="https://lunadrone.com/privacy-policy" 
+                  href="https://admin.lunadynamic.com/policies/privacy"
                   style={{
                     color: '#888',
                     margin: '0 8px'
@@ -785,7 +785,7 @@ export function PasswordResetSuccessTemplate({
                 </a>
                 {' | '}
                 <a 
-                  href="https://lunadrone.com/terms-and-conditions" 
+                  href="https://admin.lunadynamic.com/policies/terms"
                   style={{
                     color: '#888',
                     margin: '0 8px'
@@ -1001,7 +1001,7 @@ export function NotifyTaskAssigned({
                 margin: '0'
               }}>
                 <a 
-                  href="https://lunadrone.com/privacy-policy" 
+                  href="https://admin.lunadynamic.com/policies/privacy"
                   style={{
                     color: '#888',
                     margin: '0 8px'
@@ -1011,7 +1011,7 @@ export function NotifyTaskAssigned({
                 </a>
                 {' | '}
                 <a 
-                  href="https://lunadrone.com/terms-and-conditions" 
+                  href="https://admin.lunadynamic.com/policies/terms"
                   style={{
                     color: '#888',
                     margin: '0 8px'
@@ -1036,4 +1036,3 @@ export function NotifyTaskAssigned({
     </html>
   );
 }
-
