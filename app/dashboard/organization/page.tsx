@@ -5,13 +5,14 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Handovers, HandoverForm } from "@/components/admin/Handovers";
 import { useAuth } from "@/context/AuthContext";
-import { ChevronRight, CircleCheck, FolderTree, Plus, UserRound } from "lucide-react";
+import { CircleCheck, Plus, UserRound } from "lucide-react";
 import { departments } from "@/lib/access";
 import {
   reportingOptions, boardAppointment, projectRoles, appointmentMethods, canCreate, canPropose, founderCount, majority, nextReviewers, ranks, requiresFounderReview,
   type Audit, type Command, type Details, type Position, type Proposal,
 } from "@/lib/organization";
 import { RegistrationQueue } from "@/components/admin/RegistrationQueue";
+import { OrganizationChart, ReportingLevels } from "@/components/admin/OrganizationChart";
 import { Drawer, dates, field, mainButton, panel, plainButton } from "@/components/projects/ProjectForms";
 
 type Person = { _id: string; name: string; email?: string; pfNumber?: string };
@@ -54,7 +55,7 @@ function Organization() {
   const [historyPage, setHistoryPage] = useState(1);
   const [historySearch, setHistorySearch] = useState("");
   const [tab, setTab] = useState("Positions");
-  const [positionSearch, setPositionSearch] = useState("");
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [selected, setSelected] = useState("");
   const [handover, setHandover] = useState<Position>();
   const [editor, setEditor] = useState<Editor>();
@@ -72,7 +73,8 @@ function Organization() {
   }
   useEffect(() => { load().catch(error => setMessage(error.message)); }, []);
   useEffect(() => {
-    setTab(section && ["Registrations", "Requests", "Handovers", "Audit history"].includes(section) ? section : "Positions");
+    setDetailsOpen(false);
+    setTab(section && ["Registrations", "Requests", "Audit history"].includes(section) ? section : "Positions");
   }, [section]);
 
   async function save(action: Command) {
@@ -122,15 +124,10 @@ function Organization() {
       {user?.access && user.access.choices.length > 1 &&
         <Link className={mainButton} href="/dashboard/position">Switch access level</Link>}
     </section>
-    {data.status === "active" && <RegistrationQueue key={holder} holder={holder} refresh={load}/>}
+    {data.status === "active" && section === "Registrations" && <RegistrationQueue key={holder} holder={holder} refresh={load}/>}
     <section className={panel + " space-y-4"}>
       <h2 className="font-semibold text-lg">Reporting levels</h2>
-      <ol className="divide-y divide-slate-100">
-        {ranks.slice(0, 8).map((rank, index) => <li key={rank} className="flex flex-wrap items-center gap-3 py-3">
-          <span className="text-sm text-slate-500 w-14">Level {index}</span>
-          <span className="font-medium">{rank}</span>
-        </li>)}
-      </ol>
+      <ReportingLevels/>
       <p className="border-t pt-4 text-sm text-slate-700">
         Supervisors can create positions at lower levels and leave them vacant or assign them to themselves or another person.
       </p>
@@ -138,6 +135,7 @@ function Organization() {
         The CEO can create special positions. Board access requires four founder votes. Partners and stakeholders need a project share.
       </p>
     </section>
+    {data.status === "active" && section !== "Registrations" && <RegistrationQueue key={holder} holder={holder} refresh={load}/>}
   </main>;
   if (!data.revision) return <main className="max-w-2xl mx-auto">
     <form className={panel + " space-y-4"} onSubmit={e => {
@@ -163,7 +161,6 @@ function Organization() {
   const { actor, positions, pending, decisions } = data;
   const current = positions.find(p => p.id === selected) ?? actor;
   const person = (id: string) => !id ? "Vacant" : data.people.find(p => p._id === id)?.name || "Unavailable";
-  const matches = positions.filter(p => [p.title, p.department, person(p.holder)].join(" ").toLowerCase().includes(positionSearch.trim().toLowerCase()));
   const positionName = (id: string) => {
     const p = positions.find(p => p.id === id) || data.supervisors.find(p => p.id === id);
     return p ? p.title + " · " + person(p.holder) : "Reporting officer";
@@ -171,26 +168,7 @@ function Organization() {
   const transferring = data.openHandovers.includes(current.id);
   const waiting = pending.some(r => r.target === current.id);
   const ceoChosen = positions.some(p => p.rank === 1) || pending.some(r => r.kind === "appoint");
-  const childrenOf = (id: string) => positions.filter(p => p.parent === id && p.rank > 0).sort((a, b) => a.rank - b.rank);
   const firstLevel = ranks.findIndex((_, rank) => rank >= 2 && rank < 8 && canCreate(actor, rank));
-  const tree = (position: Position): React.ReactNode => {
-    const children = childrenOf(position.id);
-    const item = <button onClick={() => setSelected(position.id)} aria-pressed={current.id === position.id}
-      className={"text-left flex-1 min-w-0 py-2 px-3 rounded-lg " + (current.id === position.id
-        ? "bg-orange-50 text-orange-900" : "hover:bg-slate-50")}>
-      <span className="font-medium block break-words">{position.title}</span>
-      <span className="text-xs text-slate-500">{person(position.holder)} {position.ends && " · Ends " + position.ends}</span>
-    </button>;
-    return <div key={position.id}>
-      {children.length ? <details open>
-        <summary className="flex cursor-pointer items-center gap-1 group [&::-webkit-details-marker]:hidden">
-          <ChevronRight className="shrink-0 group-open:rotate-90" size={16}/>{item}
-        </summary>
-        <div className="ml-2 pl-3 border-l border-slate-200">{children.map(tree)}</div>
-      </details> : <div className="flex pl-5">{item}</div>}
-    </div>;
-  };
-
   function reason(action: "delete" | "reject", id: string) {
     const value = prompt(action === "delete" ? "Why should this position be removed?" : "Why are you rejecting this request?");
     if (value?.trim()) void save(action === "delete" ? { action, target: id, reason: value } : { action, request: id, reason: value });
@@ -218,43 +196,35 @@ function Organization() {
         onClick={() => {
           setTab(name);
           window.history.replaceState(null, "", name === "Positions" ? "/dashboard/organization" : "?tab=" + encodeURIComponent(name));
-        }}>{name === "Registrations" ? "Registration approvals" : name}{name === "Requests" && decisions.length > 0 && " (" + decisions.length + ")"}</button>)}
+        }}>{name === "Positions" ? "Flowchart" : name === "Registrations" ? "Registration approvals" : name}{name === "Requests" && decisions.length > 0 && " (" + decisions.length + ")"}</button>)}
     </nav>
     {feedback}
     {tab === "Registrations" && <RegistrationQueue key={holder} holder={holder} refresh={load}/>}
-    {tab === "Positions" && <div className="grid lg:grid-cols-[minmax(290px,1fr)_minmax(0,1.6fr)] gap-5 items-start">
-      <section className={panel + " text-sm"}>
-        <h2 className="font-semibold flex gap-2 items-center mb-3"><FolderTree size={18}/>Reporting lines</h2>
-        <input className={field + " mb-3"} type="search" placeholder="Search title, person or department" aria-label="Search positions"
-          value={positionSearch} onChange={e => setPositionSearch(e.target.value)}/>
-        {positionSearch.trim() ? <div className="space-y-2">
-          {matches.length ? matches.map(p => <button key={p.id} onClick={() => setSelected(p.id)}
-            className="text-left w-full rounded-lg hover:bg-orange-50 p-2">{p.title} · {person(p.holder)}<span className="block text-slate-500">{p.department}</span></button>) : <p>No matching positions.</p>}
-        </div> : actor.rank === 0 ? <>
-          <details open><summary className="cursor-pointer font-medium">Founders and owners</summary>
-            <div className="pl-2">{positions.filter(p => p.rank === 0).map(tree)}</div>
-          </details>
-          {childrenOf("").map(tree)}
-        </> : tree(actor)}
-      </section>
-      <section className={panel + " space-y-4"}>
-        <div className="flex flex-wrap gap-2 items-center justify-between">
-          <h2 className="text-2xl font-semibold">{current.title}</h2>
-          {transferring && <button className="text-orange-700 text-sm" onClick={() => setTab("Handovers")}>Handover in progress</button>}
-          {waiting && <button className="text-orange-700 text-sm" onClick={() => setTab("Requests")}>Pending request</button>}
-        </div>
+    {tab === "Positions" && <OrganizationChart positions={positions} pending={pending} handovers={data.openHandovers} person={person}
+      selected={current.id} supervisor={actor.parent ? positionName(actor.parent) : undefined}
+      select={id => { setSelected(id); setDetailsOpen(true); }}/>}
+    {tab === "Positions" && detailsOpen && <Drawer title={current.title} close={() => setDetailsOpen(false)}>
+      <div className="space-y-4">
+        {transferring && <button className="text-orange-700 text-sm font-semibold" onClick={() => {
+          setDetailsOpen(false);
+          setTab("Handovers");
+        }}>Handover in progress</button>}
+        {waiting && <button className="text-orange-700 text-sm font-semibold" onClick={() => {
+          setDetailsOpen(false);
+          setTab("Requests");
+        }}>Pending request</button>}
         <p className="flex gap-2 items-center text-sm"><UserRound size={17}/>{person(current.holder)} · {current.department}</p>
         {current.parent && <p className="text-sm text-slate-600">Reports to {positionName(current.parent)}</p>}
         {current.rank > 0 && <PositionDetails position={current} person={person} parent={positionName}/>}
         {current.rank > 0 && !waiting && !transferring && <div className="flex flex-wrap gap-2 pt-3 border-t">
-          {data.handoverTargets.includes(current.id) && <button className={mainButton} onClick={() => setHandover(current)}>
+          {data.handoverTargets.includes(current.id) && <button className={mainButton} onClick={() => { setDetailsOpen(false); setHandover(current); }}>
             {current.holder ? "Start handover" : "Assign person"}
           </button>}
-          {(canPropose(actor, current) || !current.holder && data.handoverTargets.includes(current.id)) && <button className={plainButton} onClick={() => setEditor({ rank: current.rank, position: current })}>Edit position</button>}
+          {(canPropose(actor, current) || !current.holder && data.handoverTargets.includes(current.id)) && <button className={plainButton} onClick={() => { setDetailsOpen(false); setEditor({ rank: current.rank, position: current }); }}>Edit position</button>}
           <button className="text-red-700 px-3 text-sm" onClick={() => reason("delete", current.id)}>Request deletion</button>
         </div>}
-      </section>
-    </div>}
+      </div>
+    </Drawer>}
     {tab === "Handovers" && <Handovers showEmpty/>}
     {tab === "Requests" && <section className="space-y-4">
       {!pending.length && <p className={panel}>No open requests.</p>}

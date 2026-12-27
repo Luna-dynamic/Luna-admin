@@ -1,0 +1,114 @@
+.viewport {
+  overflow: auto;
+  max-height: 74dvh;
+  background-color: #f7faff;
+  background-image: radial-gradient(#d5e3f5 0.8px, transparent 0.8px);
+  background-size: 18px 18px;
+  overscroll-behavior-x: contain;
+}
+
+.canvas {
+  --line: #769bd1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: max-content;
+  min-width: 100%;
+  padding: 1.5rem 0.75rem;
+}
+
+.owners {
+  width: min(40rem, 76vw);
+  padding: 1rem;
+  background-color: #122d61;
+  border-radius: 1rem;
+  text-align: center;
+}
+
+.roots,
+.children {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+
+.branch {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-inline: 0.6rem;
+}
+
+/* A central stem divides at the horizontal bar into one arrow for each report. */
+.children {
+  position: relative;
+  padding-top: 1.25rem;
+}
+
+.children::before,
+.children > .branch::before,
+.children > .branch::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  height: 1.25rem;
+  border-color: var(--line);
+  border-style: solid;
+  border-width: 0;
+}
+
+.children::before {
+  left: 50%;
+  border-left-width: 2px;
+  transform: translateX(-1px);
+}
+
+.children > .branch {
+  padding-top: 1.25rem;
+}
+
+.children > .branch::before {
+  right: 50%;
+  width: 50%;
+  border-top-width: 2px;
+}
+
+.children > .branch::after {
+  left: 50%;
+  width: 50%;
+  border-top-width: 2px;
+  border-left-width: 2px;
+  margin-left: -1px;
+}
+
+.children > .branch:first-child::before,
+.children > .branch:last-child::after {
+  border-top-width: 0;
+}
+
+.children > .branch > div:first-child::before,
+.arrow::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 7px solid var(--line, #769bd1);
+  transform: translateX(-50%);
+  top: calc(1.25rem - 6px);
+}
+
+.arrow {
+  position: relative;
+  height: 1.75rem;
+  width: 2px;
+  background-color: #769bd1;
+}
+
+.arrow::after {
+  top: auto;
+  bottom: 0;
+}
