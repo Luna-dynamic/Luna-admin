@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { organizationStore } from "./organizationStore";
 import { membershipPDFs } from "./membershipPDF";
 import { documentLabels, initialTemplates, type Templates, type DocumentType } from "./membershipTemplates";
+import type { Position } from "./organization";
 import type { Registration } from "./registrations";
 import type { IUser } from "@/models/User";
 
@@ -36,8 +37,12 @@ function sentence(value: string) {
 }
 
 export async function issueMembership(session: ClientSession, member: IUser, item: Registration, supervisor: string, at: string) {
-  const position = item.proposal!.details;
-  const project = item.project;
+  return renderMembership(session, member, item.proposal!.details, supervisor, at, item.project);
+}
+
+export async function renderMembership(session: ClientSession, member: IUser, position: Pick<Position,
+  "title" | "department" | "duties" | "responsibilities" | "payment" | "timeline" | "starts" | "ends">,
+  supervisor: string, at: string, project?: Registration["project"]) {
   const template = await getTemplates(session);
   const scope = [sentence(position.duties), sentence(position.responsibilities)];
   if (project) {
@@ -59,11 +64,22 @@ export async function issueMembership(session: ClientSession, member: IUser, ite
   };
 }
 
-export async function membershipFiles(holder: string, position?: string) {
+export type MembershipIssue = {
+  _id: string; holder: string; position: string; issuedAt: string; issuedBy: string;
+  documentVersion: number; documents: NonNullable<CompletedRegistration["documents"]>;
+};
+
+export async function membershipRecord(holder: string, position?: string, session?: ClientSession, includeFiles = true) {
   const { connection } = await organizationStore();
+  const filter = { holder, ...(position && { position }) };
+  const projection = includeFiles ? { documents: 1, documentVersion: 1, position: 1 } : { documents: 0 };
   const record = await connection.db!.collection<CompletedRegistration>("registration_records").findOne(
-    { holder, ...(position && { position }) }, { projection: { documents: 1 }, sort: { completedAt: -1 } });
-  return record?.documents;
+    { ...filter, documentVersion: { $exists: true } }, { session, projection, sort: { completedAt: -1 } });
+  return record || connection.db!.collection<MembershipIssue>("membership_issues").findOne(filter, { session, projection });
+}
+
+export async function membershipFiles(holder: string, position?: string) {
+  return (await membershipRecord(holder, position))?.documents;
 }
 
 export function pdfResponse(type: DocumentType, data: Uint8Array) {

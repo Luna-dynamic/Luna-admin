@@ -50,6 +50,7 @@ export function RegistrationQueue({ refresh, holder }: { holder?: string; refres
   const { checkAuth } = useAuth();
   const [queue, setQueue] = useState<{ oversight: boolean; intake: boolean; hr: boolean; rows: Candidate[] }>();
   const [archive, setArchive] = useState(false);
+  const [documents, setDocuments] = useState(false);
   const [delivery, setDelivery] = useState(false);
   const [message, setMessage] = useState("");
   const [search, setSearch] = useState("");
@@ -99,6 +100,7 @@ export function RegistrationQueue({ refresh, holder }: { holder?: string; refres
         {archive ? "Completed registrations" : "Registration approvals"} {queue && <span className="text-sm bg-blue-50 text-blue-900 rounded-full px-3 py-1">{queue.rows.length}</span>}
       </h2>
       <div className="flex flex-wrap gap-2">
+        {queue?.hr && <button className={mainButton} onClick={() => setDocuments(true)}>Membership documents</button>}
         <button className={plainButton} onClick={() => setDelivery(true)}><Mail size={16}/>Email delivery</button>
         <button className={plainButton} disabled={busy} onClick={load}><RefreshCw size={16}/>Refresh</button>
       </div>
@@ -133,6 +135,7 @@ export function RegistrationQueue({ refresh, holder }: { holder?: string; refres
         <UserRound size={16}/>{queue?.hr || queue?.intake || person.current ? "View profile" : "View applicant summary"}
       </button>}
     </article>)}
+    {documents && <MemberDocuments close={() => setDocuments(false)}/>}
     {delivery && <EmailDelivery close={() => setDelivery(false)}/>}
     {selected && <ProfileReview {...selected} submit={submit} busy={busy} message={message} close={() => {
       if (!busy) { setSelected(undefined); setMessage(""); }
@@ -227,42 +230,87 @@ function IdentityNumber({ path }: { path: string }) {
   </div>;
 }
 
-function IssuedDocuments({ review, holder, path }: { review: Review; holder: string; path: string }) {
+type Member = {
+  id: string; name: string; email: string; pfNumber?: string; version?: number; position?: string; blocked: string;
+  roles: { id: string; title: string; department: string }[];
+};
+
+function MemberDocuments({ close, initial }: { close: () => void; initial?: string }) {
+  const [members, setMembers] = useState<Member[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState(initial || "");
+  const [message, setMessage] = useState("");
+  async function load() {
+    try { setMembers((await request("/documents")).rows); setMessage(""); }
+    catch (error) { setMessage((error as Error).message); }
+    finally { setLoading(false); }
+  }
+  useEffect(() => { void load(); }, []);
+  const rows = members.filter(p => [p.name, p.pfNumber, p.email].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+  return <Drawer title="Membership documents" close={close}>
+    <div className="space-y-4">
+      <input type="search" aria-label="Search members" placeholder="Search name, PF number or email" className={field}
+        value={query} onChange={event => setQuery(event.target.value)}/>
+      {message && <p role="alert">{message}</p>}
+      {rows.map(p => <article key={p.id} className="border-b pb-4 space-y-2">
+        <button className="flex w-full flex-wrap items-center justify-between gap-2 text-left"
+          aria-expanded={selected === p.id} onClick={() => setSelected(selected === p.id ? "" : p.id)}>
+          <span><strong>{p.name}</strong><span className="block text-sm text-slate-600">{p.pfNumber} {p.email}</span></span>
+          <span className="text-sm text-blue-800">{p.version ? "Issued documents" : "Not issued"}</span>
+        </button>
+        {selected === p.id && <IssuedDocuments member={p} refresh={load}/>}
+      </article>)}
+      {!rows.length && !message && <p>{loading ? "Loading members..." : members.length ? "No matching members." : "No members to show."}</p>}
+    </div>
+  </Drawer>;
+}
+
+function IssuedDocuments({ member, refresh }: { member: Member; refresh?: () => Promise<void> }) {
+  const { id: holder, email, name, version, blocked, roles } = member;
+  const [choice, setPosition] = useState(roles.length === 1 ? roles[0].id : "");
+  const position = member.position || choice;
+  const path = endpoint + "/documents?holder=" + holder;
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<DocumentType[]>([...documentTypes]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const requestId = useRef<string | undefined>(undefined);
-  const { email, name } = review.profile;
-  if (!review.documentVersion) return <p className="text-slate-600">No membership PDFs were issued for this registration.</p>;
+
 
   async function send() {
-    if (busy || !selected.length || !review.canResend) return;
+    if (busy || !selected.length || blocked || !position) return;
     setBusy(true);
     setMessage("");
     requestId.current ??= crypto.randomUUID();
     try {
-      const result = await request("/delivery", { holder, position: review.documentPosition, email,
+      const result = await request("/delivery", { holder, position, email, issue: !version,
         documents: selected, requestId: requestId.current });
       setMessage(result.message);
       requestId.current = undefined;
       setOpen(false);
+      await refresh?.();
     } catch (error) {
       setMessage((error as Error).message);
     } finally { setBusy(false); }
   }
 
   return <section className="space-y-3 rounded-xl border border-blue-100 p-3">
-    <h4 className="font-semibold">Issued documents · Version {review.documentVersion}</h4>
-    <div className="flex flex-wrap gap-3 font-medium text-blue-800">
+    <h4 className="font-semibold">{version ? "Issued documents - Version " + version : "Documents not yet issued"}</h4>
+    {version ? <div className="flex flex-wrap gap-3 font-medium text-blue-800">
       {documentTypes.map(type => <a key={type} className="underline" href={path + "&document=" + type}>{documentLabels[type]}</a>)}
-    </div>
-    {!review.canResend ? <p className="text-amber-800">Resending requires an active account and a verified email address.</p> :
-      !open ? <button type="button" className={plainButton} onClick={() => { setOpen(true); setMessage(""); }}>
-        <Mail size={16}/>Resend documents
+    </div> : <label className={label}>Position for the certificate and agreement
+      <select className={field} disabled={busy || open} value={position} onChange={event => setPosition(event.target.value)}>
+        <option value="">Choose a position</option>
+        {roles.map(role => <option value={role.id} key={role.id}>{role.title} &middot; {role.department}</option>)}
+      </select>
+    </label>}
+    {blocked ? <p className="text-amber-800">{blocked}</p> :
+      !open ? <button type="button" disabled={!position} className={plainButton} onClick={() => { setOpen(true); setMessage(""); }}>
+        <Mail size={16}/>{version ? "Resend documents" : "Issue and send"}
       </button> : <div className="space-y-3 rounded-xl bg-blue-50 p-3">
-        <p className="break-words">Send the original PDFs to <strong>{name}</strong> at <strong>{email}</strong>.</p>
-        <fieldset className="space-y-2">
+        <p className="break-words">{version ? "Send the original PDFs" : "Generate both PDFs using the current templates and send them"} to <strong>{name}</strong> at <strong>{email}</strong>.</p>
+        {version && <fieldset className="space-y-2">
           <legend className="font-medium">Choose attachments</legend>
           {documentTypes.map(type => <label key={type} className="flex items-center gap-2">
             <input type="checkbox" checked={selected.includes(type)} disabled={busy} onChange={event => {
@@ -270,10 +318,10 @@ function IssuedDocuments({ review, holder, path }: { review: Review; holder: str
               requestId.current = undefined;
             }}/>{documentLabels[type]}
           </label>)}
-        </fieldset>
+        </fieldset>}
         <div className="flex flex-wrap gap-2">
           <button className={mainButton} type="button" disabled={!selected.length || busy} onClick={send}>
-            {busy ? "Sending…" : "Send selected documents"}
+            {busy ? "Sending…" : version ? "Send selected documents" : "Confirm issue and send"}
           </button>
           <button type="button" className={plainButton} disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
         </div>
@@ -284,6 +332,7 @@ function IssuedDocuments({ review, holder, path }: { review: Review; holder: str
 
 function ProfileReview({ review, holder, submit, busy, close, message }: ActionProps & { close: () => void; message: string }) {
   const { profile, stage, assignment, current, warning } = review;
+  const [documents, setDocuments] = useState(false);
   const { user } = useAuth();
   const [decision, setDecision] = useState<"refer" | "supervisor" | "request" | "advise" | "self" | "nominate" | "consult" | "resolve">();
   const actions = useRef<HTMLDivElement>(null);
@@ -320,7 +369,11 @@ function ProfileReview({ review, holder, submit, busy, close, message }: ActionP
         </div>)}
       </dl>}
       {review.hr && profile.identitySubmitted && <IdentityNumber path={path}/>}
-      {review.hr && review.completedAt && <IssuedDocuments review={review} holder={holder} path={path}/>}
+      {review.hr && review.completedAt && (review.documentVersion
+        ? <IssuedDocuments member={{ id: holder, name: profile.name, email: profile.email!, version: review.documentVersion,
+          position: review.documentPosition, blocked: review.canResend ? "" : "An active account and verified email are required.", roles: [] }}/>
+        : <button className={mainButton} onClick={() => setDocuments(true)}>Issue membership documents</button>)}
+      {documents && <MemberDocuments initial={holder} close={() => setDocuments(false)}/>}
       {review.suggestionOnly && <p className="text-slate-600">Registered {dates(profile.createdAt)}. Full profile access begins when you are assigned to review this applicant.</p>}
       {!review.completedAt && review.request?.kind !== "declined" && !review.suggestionOnly && !decision && <button className={plainButton} type="button"
         onClick={() => actions.current?.scrollIntoView({ block: "start" })}>View review actions</button>}

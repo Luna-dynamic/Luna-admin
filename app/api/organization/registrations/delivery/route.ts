@@ -7,7 +7,8 @@ import { organizationStore } from "@/lib/organizationStore";
 import { registrationAccess } from "@/lib/registrations";
 import { deliverNotices, hasNewerNotice, notifyRegistration, registrationEmailCopy } from "@/lib/registrationMail";
 import { documentLabels, documentTypes } from "@/lib/membershipTemplates";
-import type { CompletedRegistration } from "@/lib/membershipDocuments";
+import { membershipRecord, renderMembership, type CompletedRegistration, type MembershipIssue } from "@/lib/membershipDocuments";
+import { inTerm } from "@/lib/organization";
 import User from "@/models/User";
 import Notification from "@/models/Notification";
 import type { IUser } from "@/models/User";
@@ -81,12 +82,12 @@ export const GET = withAuth(async ({ user }: Request) => {
 const documentRequest = z.object({
   holder: z.string().regex(/^[a-f0-9]{24}$/), position: z.string().uuid(), email: z.string().email(),
   documents: z.array(z.enum(documentTypes)).min(1).max(2).refine(items => new Set(items).size === items.length),
-  requestId: z.string().uuid(),
+  requestId: z.string().uuid(), issue: z.boolean().optional(),
 }).strict();
 
 async function resendDocuments(user: IUser, input: z.infer<typeof documentRequest>) {
   const { company, connection, history } = await organizationStore();
-  const { holder, position, email, documents, requestId } = input;
+  const { holder, position, email, documents, requestId, issue } = input;
   const selected = documentTypes.filter(type => documents.includes(type));
   const label = selected.map(type => documentLabels[type].toLowerCase()).join(" and ");
   // A repeated HTTP request must reuse the same outbox record and provider idempotency key.
@@ -97,27 +98,56 @@ async function resendDocuments(user: IUser, input: z.infer<typeof documentReques
       if (!state) return denied();
       const { actor, hr } = registrationAccess(user, state);
       if (!actor || !hr) return denied();
-      const completed = await connection.db!.collection<CompletedRegistration>("registration_records").findOne(
-        { holder }, { session, sort: { completedAt: -1 }, projection: { position: 1, documents: 1, documentVersion: 1 } });
-      if (!completed?.documentVersion || completed.position !== position || selected.some(type => !completed.documents?.[type])) {
-        return NextResponse.json({ message: "The original PDFs are unavailable. Refresh the completed registration." }, { status: 409 });
-      }
-      const person = await User.findOne({ _id: holder, isActive: true, isEmailVerified: true, email })
-        .select("name email").session(session);
-      if (!person) return NextResponse.json({ message: "The member needs an active account and a verified email. Reopen the profile to check the address." }, { status: 409 });
       if (await Notification.exists({ _id: id }).session(session)) return null;
+      const person = await User.findOne({ _id: holder, isActive: true, isEmailVerified: true, email })
+        .select("name email pfNumber phone profileComplete").session(session);
+      if (!person) return NextResponse.json({ message: "Check the active account and verified email address." }, { status: 409 });
+      const completed = await membershipRecord(holder, undefined, session);
+      let version = completed?.documentVersion;
+      if (issue) {
+        if (completed || selected.length !== documentTypes.length) {
+          return NextResponse.json({ message: "Refresh the member record. Existing originals must be resent." }, { status: 409 });
+        }
+        const role = state.positions.find(p => p.id === position && p.holder === holder && p.rank > 0 && p.rank < 8 && inTerm(p));
+        if (!role || !person.profileComplete || !person.pfNumber) {
+          return NextResponse.json({ message: "An active position, complete profile and PF number are required." }, { status: 409 });
+        }
+        const parent = state.positions.find(p => p.id === role.parent);
+        const supervisor = parent?.holder ? await User.findById(parent.holder).select("name").session(session) : null;
+        if (role.rank !== 1 && (!parent || !supervisor)) {
+          return NextResponse.json({ message: "Assign a supervisor before issuing documents." }, { status: 409 });
+        }
+        const registrations = connection.db!.collection<CompletedRegistration>("registration_records");
+        const registration = await registrations.findOne({ holder, position }, { session, sort: { completedAt: -1 } });
+        const at = new Date().toISOString();
+        const files = await renderMembership(session, person, role, supervisor?.name || "Founders", at, registration?.project);
+        version = files.documentVersion;
+        const issued = { ...files, issuedAt: at, issuedBy: actor.holder };
+        if (registration) {
+          const saved = await registrations.updateOne({ _id: registration._id, documentVersion: { $exists: false },
+            documents: { $exists: false } }, { $set: issued }, { session });
+          if (!saved.modifiedCount) return NextResponse.json({ message: "Documents already exist. Refresh to review them." }, { status: 409 });
+        } else {
+          await connection.db!.collection<MembershipIssue>("membership_issues").insertOne({
+            _id: holder, holder, position, ...issued,
+          }, { session });
+        }
+      } else if (!completed?.documentVersion || completed.position !== position || selected.some(type => !completed.documents?.[type])) {
+        return NextResponse.json({ message: "The original PDFs are unavailable. Refresh the member record." }, { status: 409 });
+      }
       await notifyRegistration(session, user, holder, [{
         recipient: person, position, requestId: id, documents: selected, title: "Your " + label,
-        message: "We’ve attached your original " + label + ". You can also download " + (selected.length === 1 ? "it" : "them") + " from My profile.",
+        message: "We’ve attached your " + (issue ? "" : "original ") + label + ". You can also download " + (selected.length === 1 ? "it" : "them") + " from My profile.",
       }]);
       await history.insertOne({ at: new Date().toISOString(), actor: actor.title, actorId: actor.id, by: actor.holder,
-        subject: person.name, position, action: "Membership documents requested for resend",
-        message: label + " · Version " + completed.documentVersion + " · " + person.email }, { session });
+        subject: person.name, position, action: issue ? "Membership documents issued" : "Membership documents requested for resend",
+        message: label + " · Version " + version + " · " + person.email }, { session });
       return null;
     });
     if (result) return result;
   } catch (error) {
     if ((error as { code?: number }).code !== 11000) throw error;
+    if (!await Notification.exists({ _id: id })) return NextResponse.json({ message: "Documents were already issued. Refresh the member record." }, { status: 409 });
   }
   const message = await deliverNotices(holder, [id]);
   const notice = await Notification.findById(id).select("metadata.emailStatus metadata.emailProblem").lean();

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
 import User, { IUser } from "@/models/User";
 import { ensurePF, canReservePF } from "@/lib/staffNumber";
-import { organizationStore } from "@/lib/organizationStore";
+import { membershipRecord } from "@/lib/membershipDocuments";
 
 type Request = NextRequest & { user: IUser };
 const input = z.object({
@@ -21,9 +21,7 @@ const error = (message: string) => NextResponse.json({ message }, { status: 400 
 
 async function profile(request: Request) {
   const user = await User.findById(request.user._id).select("+dateOfBirth +country +city +postalCode +idKind");
-  const { connection } = await organizationStore();
-  const documents = await connection.db!.collection("registration_records").findOne(
-    { holder: String(user._id), documentVersion: { $exists: true } }, { projection: { _id: 1 } });
+  const documents = await membershipRecord(String(user._id), undefined, undefined, false);
   return NextResponse.json({ user: {
     hasMembershipDocuments: !!documents,
     name: user.name, email: user.email, phone: user.phone, dateOfBirth: user.dateOfBirth,
