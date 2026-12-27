@@ -5,7 +5,11 @@ import { fullAdmin } from "@/lib/access";
 
 async function photo(request: NextRequest & { user: IUser }) {
   const id = request.nextUrl.searchParams.get("id");
-  if (!id || !/^[a-f0-9]{24}$/i.test(id) || (String(request.user._id) !== id && !fullAdmin(request.user))) {
+  const { user: viewer } = request;
+  const access = viewer.organization;
+  const inBranch = viewer.profileComplete && access?.mode === "position" &&
+    access.branch.some(position => position.holder === id);
+  if (!id || !/^[a-f0-9]{24}$/i.test(id) || (String(viewer._id) !== id && !fullAdmin(viewer) && !inBranch)) {
     return new NextResponse(null, { status: 403 });
   }
   const user = await User.findById(id).select("+photo +photoType");

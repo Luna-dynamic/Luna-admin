@@ -5,14 +5,14 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Handovers, HandoverForm } from "@/components/admin/Handovers";
 import { useAuth } from "@/context/AuthContext";
-import { CircleCheck, Plus, UserRound } from "lucide-react";
+import { CircleCheck, Plus } from "lucide-react";
 import { departments } from "@/lib/access";
 import {
   reportingOptions, boardAppointment, projectRoles, appointmentMethods, canCreate, canPropose, founderCount, majority, nextReviewers, ranks, requiresFounderReview,
   type Audit, type Command, type Details, type Position, type Proposal,
 } from "@/lib/organization";
 import { RegistrationQueue } from "@/components/admin/RegistrationQueue";
-import { OrganizationChart, ReportingLevels } from "@/components/admin/OrganizationChart";
+import { HolderPhoto, OrganizationChart, ReportingLevels } from "@/components/admin/OrganizationChart";
 import { Drawer, dates, field, mainButton, panel, plainButton } from "@/components/projects/ProjectForms";
 
 type Person = { _id: string; name: string; email?: string; pfNumber?: string };
@@ -213,7 +213,7 @@ function Organization() {
           setDetailsOpen(false);
           setTab("Requests");
         }}>Pending request</button>}
-        <p className="flex gap-2 items-center text-sm"><UserRound size={17}/>{person(current.holder)} · {current.department}</p>
+        <p className="flex gap-2 items-center text-sm"><HolderPhoto key={current.holder} holder={current.holder}/>{person(current.holder)} · {current.department}</p>
         {current.parent && <p className="text-sm text-slate-600">Reports to {positionName(current.parent)}</p>}
         {current.rank > 0 && <PositionDetails position={current} person={person} parent={positionName}/>}
         {current.rank > 0 && !waiting && !transferring && <div className="flex flex-wrap gap-2 pt-3 border-t">

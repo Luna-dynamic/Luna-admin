@@ -16,6 +16,13 @@ type ChartProps = {
   select: (id: string) => void;
 };
 
+export function HolderPhoto({ holder }: { holder: string }) {
+  const [missing, setMissing] = useState(false);
+  if (!holder || missing) return <UserRound size={18} aria-hidden className="shrink-0 text-blue-700"/>;
+  return <img src={"/api/user/photo?id=" + holder} alt="" loading="lazy" width={28} height={28}
+    className="size-7 shrink-0 rounded-full object-cover" onError={() => setMissing(true)}/>;
+}
+
 export function ReportingLevels() {
   return <div className="flex flex-wrap justify-center items-start gap-8">
     <ol aria-label="Reporting levels" className="flex flex-col items-center">
@@ -117,8 +124,8 @@ export function OrganizationChart({ positions, pending, handovers, person, super
       className={"block w-full rounded-xl border p-3 text-left shadow-sm hover:border-blue-600 focus-visible:outline-2 focus-visible:outline-blue-700 " + highlight}>
       {p.rank !== 0 && p.title !== ranks[p.rank] && <span className="block text-xs font-medium text-blue-700">{p.projectRole || ranks[p.rank]}</span>}
       {p.rank !== 0 && <span className="block font-bold text-blue-950 break-words">{p.title}</span>}
-      <span className="flex gap-2 items-start mt-1 text-sm font-medium text-slate-800">
-        <UserRound size={15} className="shrink-0 mt-0.5 text-blue-700"/><span className="min-w-0 break-words">{name}</span>
+      <span className="flex gap-2 items-center mt-1 text-sm font-medium text-slate-800">
+        <HolderPhoto key={p.holder} holder={p.holder}/><span className="min-w-0 break-words">{name}</span>
       </span>
       {p.rank !== 0 && <span className="block text-xs mt-1 text-slate-600 break-words">{p.department}</span>}
       {p.holder && !inTerm(p, today) && <span className="block text-xs text-red-700 mt-1">{p.starts > today ? "Scheduled" : "Term ended"}</span>}
