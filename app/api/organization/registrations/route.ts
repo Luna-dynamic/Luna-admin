@@ -223,7 +223,7 @@ export const POST = withAuth(async (request: Request) => {
         delete current.profileVersion;
         event.action = "Registration review resumed";
         message = "Review resumed.";
-        notices.push({ recipient: person, title: event.action, message: "Your application is back under review. We’ll let you know if we need anything else." });
+        notices.push({ recipient: person, title: event.action, message: "Your registration is back under review. We’ll let you know if we need anything else." });
       } else if (action.type === "advise") {
         if (stage === "intake") return fail("Choose a supervisor or send a request to the applicant.");
         const requester = positions.find(p => p.holder === current.requestedBy && p.rank <= 3 &&
@@ -235,7 +235,7 @@ export const POST = withAuth(async (request: Request) => {
         event.action = "Registration returned with recommendations";
         message = "Returned for reassignment.";
         if (requester) notify(requester, "Registration needs your review", person.name + " · " + action.message);
-        notices.push({ recipient: person, title: "Registration update", message: "We’re reviewing your proposed assignment. We’ll contact you if we need any further details." });
+        notices.push({ recipient: person, title: "Registration update", message: "We’re reviewing your registration. We’ll contact you if we need any further details." });
       } else {
         if (action.type !== "refer" && current.request) return fail("Resolve the outstanding request before continuing.", 409);
         if (action.type === "refer") {
@@ -257,9 +257,9 @@ export const POST = withAuth(async (request: Request) => {
           event.position = selected.id;
           notify(selected, "Registration awaiting supervisor review", [person.name, current.title, current.department].filter(Boolean).join(" · "));
           if (supervisor && supervisor.id !== selected.id) {
-            notify(supervisor, "Supervisor assignment changed", person.name + " has been reassigned to another supervisor.");
+            notify(supervisor, "Registration moved to another supervisor", person.name + "’s registration is now with another supervisor for review.");
           }
-          if (!current.request) notices.push({ recipient: person, title: "Supervisor assigned", message: "Your registration is now with your supervisor for review. We’ll let you know if any further information is needed." });
+          if (!current.request) notices.push({ recipient: person, title: "Registration sent for supervisor review", message: "Your registration is now with your supervisor for review. We’ll let you know if any further information is needed." });
           message = "Sent to the supervisor for review." + (current.request ? " The applicant’s outstanding request remains open." : "");
         } else if (stage === "supervisor") {
           const proposal = action.proposal;

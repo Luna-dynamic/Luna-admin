@@ -46,6 +46,14 @@ export async function hasNewerNotice(item: { recipient: { userId: unknown }; cre
   });
 }
 
+// Apply the current wording to older queued messages and reviewer notes at send time.
+export function registrationEmailCopy(value: string) {
+  return value.split(/(https?:\/\/\S+)/i).map((part, index) => index % 2 ? part : part
+    .replace(/\bSupervisor assignment changed\b/gi, "Registration moved to another supervisor")
+    .replace(/\bproposed assignment\b/gi, "registration")
+    .replace(/\b(?:re)?assignment(s?)\b/gi, "registration$1")).join("");
+}
+
 function registrationUrl(path: string) {
   const fallback = "https://admin.lunadynamic.com";
   try {
@@ -91,23 +99,25 @@ export async function sendRegistrationEmails(holder?: string, ids?: string[]) {
       } else if (person && item.actionUrl) {
         const link = registrationUrl(item.actionUrl);
         const welcome = !!item.metadata?.welcome;
+        const subject = registrationEmailCopy(item.title);
+        const message = registrationEmailCopy(item.message);
         const greeting = "Dear " + item.recipient.name + ",";
         const body = welcome
           ? "Welcome to Luna Dynamics! We’re so glad you’re here. Your registration is complete, and you’re officially part of our team.\n\n" +
-            item.message + "\n\nWe’re excited to learn from you and see what we’ll accomplish together. Take your time getting to know your workspace, and please reach out to your supervisor whenever you need a hand."
-          : item.message;
+            message + "\n\nWe’re excited to learn from you and see what we’ll accomplish together. Take your time getting to know your workspace, and please reach out to your supervisor whenever you need a hand."
+          : message;
         const action = welcome ? "Open your workspace" : item.actionUrl.startsWith("/dashboard/organization") ? "Review applicant profile" : "View registration status";
         const closing = welcome ? "With a warm welcome,\nThe Luna Dynamics team" : "Luna Dynamics";
         const text = [greeting, body, action + "\n" + link, closing].join("\n\n");
         const html = `<div style="font-family:Arial,sans-serif;color:#142752;line-height:1.6;max-width:620px;margin:auto;padding:24px">
           <div style="border-top:4px solid #1755b5;padding-top:18px;font-weight:bold;letter-spacing:2px">LUNA DYNAMICS</div>
-          <h1 style="font-size:24px;color:#163e88">${escape(item.title)}</h1><p>${escape(greeting)}</p>
+          <h1 style="font-size:24px;color:#163e88">${escape(subject)}</h1><p>${escape(greeting)}</p>
           <p>${escape(body).replaceAll("\n", "<br>")}</p>
           <p><a href="${escape(link)}" style="display:inline-block;background:#1755b5;border-radius:8px;color:#fff;padding:12px 20px;text-decoration:none">${action}</a></p>
           <p>${escape(closing).replaceAll("\n", "<br>")}</p></div>`;
         const { data, error } = await mail.emails.send({
           from: process.env.FROM_EMAIL?.trim() || "no-reply@lunadynamic.com",
-          to: person.email, subject: item.title, text, html,
+          to: person.email, subject, text, html,
         }, { idempotencyKey: "registration/" + String(item._id) });
         if (error) {
           problem = deliveryProblem(error);

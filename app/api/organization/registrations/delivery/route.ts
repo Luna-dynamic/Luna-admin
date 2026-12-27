@@ -4,7 +4,7 @@ import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
 import { organizationStore } from "@/lib/organizationStore";
 import { registrationAccess } from "@/lib/registrations";
-import { deliverNotices, hasNewerNotice } from "@/lib/registrationMail";
+import { deliverNotices, hasNewerNotice, registrationEmailCopy } from "@/lib/registrationMail";
 import Notification from "@/models/Notification";
 import type { IUser } from "@/models/User";
 
@@ -31,7 +31,8 @@ export const GET = withAuth(async ({ user }: Request) => {
   const notices = await Notification.find(query).sort({ createdAt: -1 }).limit(25)
     .select("title recipient.name recipient.email recipient.userId metadata createdAt").lean();
   const records = notices.map(item => ({
-    id: String(item._id), title: item.title, recipient: item.recipient.name, at: item.createdAt,
+    id: String(item._id), recipient: item.recipient.name, at: item.createdAt,
+    title: item.metadata?.emailStatus === "sent" && !item.metadata?.providerId ? item.title : registrationEmailCopy(item.title),
     status: String(item.metadata?.emailStatus || "pending"), problem: String(item.metadata?.emailProblem || ""),
     event: "", retry: false,
   }));
@@ -48,7 +49,7 @@ export const GET = withAuth(async ({ user }: Request) => {
         for (const [index, item] of notices.entries()) {
           if (item.metadata?.emailStatus !== "sent") continue;
           const candidates = data.data.filter(record => record.to.some(address => address.toLowerCase() === item.recipient.email.toLowerCase()) &&
-            record.subject === item.title && (item.metadata?.providerId ? record.id === item.metadata.providerId :
+            (item.metadata?.providerId ? record.id === item.metadata.providerId : record.subject === item.title &&
               Math.abs(Date.parse(record.created_at) - new Date(item.createdAt).getTime()) < 120000));
           if (candidates.length === 1) records[index].event = candidates[0].last_event;
         }
