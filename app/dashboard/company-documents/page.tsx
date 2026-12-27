@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Archive, ArchiveRestore, Download, FileText, FolderLock, Search, Upload } from "lucide-react";
+import { Archive, ArchiveRestore, Download, Eye, FileText, FolderLock, Search, Upload } from "lucide-react";
+import { AttachmentPreview } from "@/components/projects/Attachments";
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Drawer, dates, field, mainButton, panel, plainButton } from "@/components/projects/ProjectForms";
 import { useAuth } from "@/context/AuthContext";
 import { documentCategories, maxDocumentBytes, type CompanyDocument } from "@/lib/companyDocuments";
@@ -22,6 +24,36 @@ function fileSize(bytes: number) {
   if (bytes < 1024) return bytes + " B";
   if (bytes < 1024 * 1024) return Math.ceil(bytes / 1024) + " KB";
   return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+}
+
+function DocumentDownload({ doc }: { doc: CompanyDocument }) {
+  return <a className={plainButton} href={endpoint + "?file=" + doc._id} download aria-label={"Download " + doc.title}>
+    <Download size={16}/>Download
+  </a>;
+}
+
+function DocumentViewer({ doc }: { doc: CompanyDocument }) {
+  const excerpt = /\.xlsx$/i.test(doc.name) ? "First worksheet, up to 30 rows and 12 columns" :
+    /\.docx$/i.test(doc.name) ? "First 70 paragraphs" : "";
+  return <Dialog>
+    <DialogTrigger className={mainButton} aria-label={"View " + doc.title}>
+      <Eye size={16}/>View
+    </DialogTrigger>
+    <DialogContent className="max-h-[94dvh] max-w-[95vw] overflow-y-auto p-4 text-blue-950 sm:max-w-5xl sm:p-6">
+      <header className="flex flex-wrap items-center justify-between gap-3 pr-7">
+        <div className="min-w-0 flex-1 basis-52 break-words">
+          <DialogTitle className="leading-snug">{doc.title}</DialogTitle>
+          <DialogDescription className="mt-1 text-slate-600">
+            {doc.name} · {fileSize(doc.size)}{excerpt && " · " + excerpt}
+          </DialogDescription>
+        </div>
+        <DocumentDownload doc={doc}/>
+      </header>
+      <div className="overflow-hidden rounded-lg border border-blue-100 bg-slate-50">
+        <AttachmentPreview file={doc} href={endpoint + "?file=" + doc._id} full/>
+      </div>
+    </DialogContent>
+  </Dialog>;
 }
 
 function UploadDocument({ close, saved }: { close: () => void; saved: (document: CompanyDocument) => void }) {
@@ -168,9 +200,8 @@ function Library() {
             <p className="mt-1 text-xs text-slate-600">{doc.category} · {doc.uploadedBy} · {dates(doc.uploadedAt)}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <a className={plainButton} href={endpoint + "?file=" + doc._id} download aria-label={"Download " + doc.title}>
-              <Download size={16}/>Download
-            </a>
+            <DocumentViewer doc={doc}/>
+            <DocumentDownload doc={doc}/>
             <button className="inline-flex items-center gap-2 rounded-lg px-3 py-2.5 font-medium text-blue-800 hover:bg-blue-50 disabled:opacity-50"
               disabled={!!changing} onClick={() => toggleArchive(doc)} aria-label={(doc.archived ? "Restore " : "Archive ") + doc.title}>
               {doc.archived ? <><ArchiveRestore size={16}/>Restore</> : <><Archive size={16}/>Archive</>}

@@ -59,7 +59,7 @@ function pdfReader() {
 
 async function renderPage(bytes: ArrayBuffer, pageNumber: number) {
   const api = await pdfReader();
-  const pdf = await api.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false, disableFontFace: true,
+  const pdf = await api.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false, useSystemFonts: true,
     maxImageSize: 16000000, useWorkerFetch: false }).promise;
   try {
     const page = await pdf.getPage(pageNumber);
@@ -129,10 +129,12 @@ async function officeText(bytes: ArrayBuffer, sheet: boolean) {
     }).join("  |  ")).join("\n");
 }
 
-function Preview({ file, href, full }: { file: Attachment; href: string; full: boolean }) {
+export function AttachmentPreview({ file, href, full }: { file: Pick<Attachment, "name">; href: string; full: boolean }) {
   const [content, setContent] = useState<{ image?: string; text?: string; pages?: number; failed?: boolean }>();
   const [page, setPage] = useState(1);
+  const viewport = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (viewport.current) viewport.current.scrollTop = 0;
     const controller = new AbortController();
     let imageUrl = "";
     setContent(undefined);
@@ -163,12 +165,12 @@ function Preview({ file, href, full }: { file: Attachment; href: string; full: b
     read().catch(() => { if (!controller.signal.aborted) setContent({ failed: true }); });
     return () => { controller.abort(); if (imageUrl) URL.revokeObjectURL(imageUrl); };
   }, [href, file.name, page]);
-  return <div className={full ? "max-h-[72vh] overflow-auto" : "h-48 overflow-hidden"}>
+  return <div ref={viewport} className={full ? "max-h-[72vh] overflow-auto" : "h-48 overflow-hidden"}>
     {content?.image && <img src={content.image} alt={"Preview of " + file.name}
       className={full ? "w-full object-contain" : "h-full w-full object-contain"}/>}
-    {content?.text && <pre className="whitespace-pre-wrap break-words text-left p-4 text-xs leading-5 text-blue-900 bg-white">{content.text}</pre>}
+    {content?.text && <pre className={"whitespace-pre-wrap break-words text-left p-4 leading-5 text-blue-900 bg-white " + (full ? "text-sm" : "text-xs")}>{content.text}</pre>}
     {content?.failed && <p className="p-5 text-sm text-slate-600"><FileText className="mx-auto mb-2"/>Preview unavailable. Download the original file.</p>}
-    {!content && <p className="p-5 text-sm text-slate-600">Loading preview…</p>}
+    {!content && <p role="status" className="p-5 text-sm text-slate-600">Loading preview…</p>}
     {full && !!content?.pages && content.pages > 1 && <div className="sticky bottom-0 flex gap-3 justify-center bg-white p-3">
       <button disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous page</button>
       <span>{page} / {content.pages}</span>
@@ -218,7 +220,7 @@ export function Attachments({ project, files, milestone, conversation }: { proje
       {visible && !open && files.map((f, i) => <span key={f.id} aria-hidden={i !== index}
         className={"absolute inset-0 motion-safe:transition-opacity motion-safe:duration-700 ease-in-out " +
           (i === index ? "opacity-100" : "opacity-0 invisible motion-safe:visible")}>
-        <Preview file={f} href={path + f.id} full={false}/>
+        <AttachmentPreview file={f} href={path + f.id} full={false}/>
       </span>)}
     </button>
     {!open && controls}
@@ -227,7 +229,7 @@ export function Attachments({ project, files, milestone, conversation }: { proje
       {open && <div className="space-y-3">
         <button className="float-right" aria-label="Close attachment" onClick={() => dialog.current?.close()}><X size={20}/></button>
         {controls}
-        <Preview key={file.id} file={file} href={href} full/>
+        <AttachmentPreview key={file.id} file={file} href={href} full/>
         <div className="flex flex-wrap gap-2">{files.map((f, i) => <button key={f.id} aria-pressed={i === index}
           className={"text-xs rounded-md px-3 py-2 break-all " + (i === index ? "bg-blue-100" : "bg-blue-50")}
           onClick={() => setIndex(i)}>{f.name}</button>)}</div>
