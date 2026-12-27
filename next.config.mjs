@@ -8,6 +8,7 @@ const framePolicy = (embedded) => [
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  outputFileTracingIncludes: { "/api/**": ["./public/invoice-generator/assets/logo.png"] },
   async headers() {
     return [
       { source: "/:path*", headers: [

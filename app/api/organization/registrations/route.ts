@@ -14,6 +14,8 @@ import { notifyRegistration, deliverNotices } from "@/lib/registrationMail";
 import { addRegistrationMember, registrationProjectOptions, reviewRegistrationProject } from "@/lib/registrationProjects";
 import { ProjectError } from "@/lib/projectMutation";
 import { readIdentity } from "@/lib/profileIdentity";
+import { issueMembership, pdfResponse, type CompletedRegistration } from "@/lib/membershipDocuments";
+import { ensurePF } from "@/lib/staffNumber";
 import type { StoredProject } from "@/lib/projectAccess";
 import User, { type IUser } from "@/models/User";
 
@@ -56,7 +58,7 @@ export const GET = withAuth(async ({ user, nextUrl }: Request) => {
   const cases = new Map((state.registrations || []).map(r => [r.holder, reviewCase(positions, r)]));
   const archive = nextUrl.searchParams.get("archive") === "1";
   if (archive && !hr) return fail("Registration history is available to HR.");
-  const records = connection.db!.collection<Registration & { completedAt: string }>("registration_records");
+  const records = connection.db!.collection<CompletedRegistration>("registration_records");
   const line = actor ? branchOf(positions, actor) : [];
   const visible = (item?: Registration) => hr || oversight || canReviewCase(actor, positions, item) ||
     canSuggestSupervisor(actor, item) || canAssignSupervisor(actor, item) || intake && needsVP(item) ||
@@ -65,12 +67,21 @@ export const GET = withAuth(async ({ user, nextUrl }: Request) => {
   const holder = nextUrl.searchParams.get("holder");
   if (holder !== null) {
     if (!actor || !account.safeParse(holder).success) return fail("This profile is unavailable for your position.");
-    const completed = hr && (archive || assigned.has(holder)) ? await records.findOne({ holder }, { sort: { completedAt: -1 } }) : null;
+    const document = nextUrl.searchParams.get("document");
+    if (document !== null && (!hr || !["certificate", "agreement"].includes(document))) return fail("Document access is unavailable.");
+    const completed = hr && (archive || assigned.has(holder)) ? await records.findOne({ holder }, {
+      sort: { completedAt: -1 }, projection: document ? { documents: 1 } : { documents: 0 },
+    }) : null;
+    if (document === "certificate" || document === "agreement") {
+      const file = completed?.documents?.[document];
+      return file ? pdfResponse(document, file.buffer) : fail("This document is unavailable.", 404);
+    }
     const item = completed || cases.get(holder);
     if (((archive || assigned.has(holder)) && !completed) || !visible(item)) return fail("This profile is unavailable for your position.");
     const person = completed ? await User.findById(holder).select(applicantFields) : await applicant(holder);
     if (!person) return fail("This registration is unavailable.", 404);
     const current = !completed && canReviewCase(actor, positions, item);
+    if (current && stageOf(item) === "hr" && !person.pfNumber) person.pfNumber = await ensurePF(person);
     const suggestionOnly = !hr && !intake && !current;
     const canReadEvidence = hr || current || intake && !!item &&
       (item.requestedBy === actor.holder || line.some(p => p.id === item.supervisor));
@@ -115,7 +126,7 @@ export const GET = withAuth(async ({ user, nextUrl }: Request) => {
       return [{ kind: entry.kind, by: describe(by), target: describe(target), message: entry.message, at: entry.at }];
     });
     return NextResponse.json({
-      actor: actor.id, intake, hr, completedAt: completed?.completedAt, suggestionOnly, nominations, canSuggest: !completed && canSuggestSupervisor(actor, item),
+      actor: actor.id, intake, hr, completedAt: completed?.completedAt, documentVersion: completed?.documentVersion, suggestionOnly, nominations, canSuggest: !completed && canSuggestSupervisor(actor, item),
       canAssign: !completed && canAssignSupervisor(actor, item), reviewers: responsible.map(describe), recipients: recipients.map(describe),
       projectOptions: current && stage === "supervisor" ? await registrationProjectOptions(actor, state.positions) : [],
       chooseVP: !completed && intake && needsVP(item), revision: state.revision, review: completed ? "" : reviewToken(person, actor, state.revision, positions, accounts), current, stage, warning,
@@ -356,6 +367,7 @@ export const POST = withAuth(async (request: Request) => {
           } else {
             if (!isHrVicePresident(actor)) return fail("Only an HR Vice President can complete registration.");
             if (!person.profileComplete) return fail("The applicant must complete their profile before HR can activate membership.", 409);
+            if (!person.pfNumber) return fail("Reopen the applicant profile to allocate a PF number.", 409);
             const results = applyCommand(state, actor, current.proposal, supervisor);
             const created = results.find(e => e.action === "Created");
             if (!created?.after) throw new PolicyError("Unable to activate this appointment.");
@@ -374,8 +386,9 @@ export const POST = withAuth(async (request: Request) => {
         } else return fail("Assign a supervisor first.");
       }
       if (complete) {
+        const issued = await issueMembership(session, person, current, accounts.get(supervisor!.holder)!.name, at);
         await connection.db!.collection("registration_records").insertOne({ ...current, completedAt: at, completedBy: actor.id,
-          position: event.position }, { session });
+          position: event.position, ...issued }, { session });
       }
       await saveRegistration(state, current, session, complete);
       if (joining && current.project) {

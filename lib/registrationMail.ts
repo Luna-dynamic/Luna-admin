@@ -1,4 +1,6 @@
 import { Resend } from "resend";
+import { membershipFiles } from "./membershipDocuments";
+import { documentTypes, documentLabels } from "./membershipTemplates";
 import type { ClientSession } from "mongoose";
 import Notification from "@/models/Notification";
 import User, { type IUser } from "@/models/User";
@@ -99,12 +101,17 @@ export async function sendRegistrationEmails(holder?: string, ids?: string[]) {
       } else if (person && item.actionUrl) {
         const link = registrationUrl(item.actionUrl);
         const welcome = !!item.metadata?.welcome;
+        const files = welcome ? await membershipFiles(String(person._id), item.metadata?.position) : undefined;
+        const attachments = files && documentTypes.map(type => ({
+          filename: documentLabels[type] + ".pdf", content: Buffer.from(files[type].buffer).toString("base64"),
+          contentType: "application/pdf",
+        }));
         const subject = registrationEmailCopy(item.title);
         const message = registrationEmailCopy(item.message);
         const greeting = "Dear " + item.recipient.name + ",";
         const body = welcome
           ? "Welcome to Luna Dynamics! We’re so glad you’re here. Your registration is complete, and you’re officially part of our team.\n\n" +
-            message + "\n\nWe’re excited to learn from you and see what we’ll accomplish together. Take your time getting to know your workspace, and please reach out to your supervisor whenever you need a hand."
+            message + (attachments ? "\n\nYour membership certificate and service agreement are attached. You can also download them from My profile." : "") + "\n\nWe’re excited to learn from you and see what we’ll accomplish together. Take your time getting to know your workspace, and please reach out to your supervisor whenever you need a hand."
           : message;
         const action = welcome ? "Open your workspace" : item.actionUrl.startsWith("/dashboard/organization") ? "Review applicant profile" : "View registration status";
         const closing = welcome ? "With a warm welcome,\nThe Luna Dynamics team" : "Luna Dynamics";
@@ -117,7 +124,7 @@ export async function sendRegistrationEmails(holder?: string, ids?: string[]) {
           <p>${escape(closing).replaceAll("\n", "<br>")}</p></div>`;
         const { data, error } = await mail.emails.send({
           from: process.env.FROM_EMAIL?.trim() || "no-reply@lunadynamic.com",
-          to: person.email, subject, text, html,
+          to: person.email, subject, text, html, attachments,
         }, { idempotencyKey: "registration/" + String(item._id) });
         if (error) {
           problem = deliveryProblem(error);

@@ -10,6 +10,7 @@ type Profile = {
   name: string; phone: string; email: string; dateOfBirth: string; country: string; city: string;
   postalCode: string; idKind: string; avatar: string; profileComplete: boolean; pfNumber: string;
   multifactorAuthentication: boolean;
+  hasMembershipDocuments?: boolean;
   role: keyof typeof roleLabels;
 };
 const field = "mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm w-full focus:outline-2 focus:outline-orange-500";
@@ -48,6 +49,13 @@ export default function ProfilePage() {
           <button className="text-sm flex items-center gap-2" onClick={logout}><LogOut size={16}/> Sign out on all devices</button>
         </div>
         {message && <p role="status" className="bg-orange-50 rounded-lg p-3">{message}</p>}
+        {profile?.hasMembershipDocuments && <section className="rounded-2xl border border-blue-100 bg-white p-5 space-y-3">
+          <h2 className="font-semibold text-blue-950">Membership documents</h2>
+          <div className="flex flex-wrap gap-3 text-sm font-medium text-blue-800">
+            <a className="underline" href="/api/user/membership-documents?document=certificate">Download membership certificate</a>
+            <a className="underline" href="/api/user/membership-documents?document=agreement">Download service agreement</a>
+          </div>
+        </section>}
         {profile && <form onSubmit={e => { e.preventDefault(); void save(e.currentTarget); }} className="bg-white border border-slate-200 rounded-2xl shadow-sm p-5 sm:p-8 space-y-6">
           <div>
             <h1 className="text-2xl font-bold">{profile.profileComplete ? "My profile" : "Complete your profile"}</h1>

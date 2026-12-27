@@ -42,7 +42,10 @@ export default function Policies() {
 
   return <main className="mx-auto max-w-5xl space-y-5 text-slate-900">
     <Link href="/dashboard/system" className="text-orange-800">Back to System overview</Link>
-    <h1 className="text-3xl font-bold">Signup policies</h1>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h1 className="text-3xl font-bold">Signup policies</h1>
+      <Link className="font-medium text-blue-800" href="/dashboard/system/membership-documents">Edit membership documents</Link>
+    </div>
     {draft && <>
       <p>Published version {draft.version}. Publishing replaces both documents for new signups.</p>
       <div className="grid gap-5 lg:grid-cols-2">

@@ -27,7 +27,7 @@ type Review = {
   request?: Registration["request"]; responses: NonNullable<Registration["responses"]>;
   supervisors: (Officer & { vp?: Officer; reviewingVPs: string[] })[];
   canAssign: boolean; reviewers: Officer[]; recipients: Officer[];
-  actor: string; intake: boolean; hr: boolean; completedAt?: string; suggestionOnly: boolean; canSuggest: boolean; chooseVP: boolean;
+  actor: string; intake: boolean; hr: boolean; completedAt?: string; documentVersion?: number; suggestionOnly: boolean; canSuggest: boolean; chooseVP: boolean;
   nominations: { kind: "nominate" | "consult"; by: Officer; target: Officer; message: string; at: string }[];
 };
 
@@ -264,6 +264,13 @@ function ProfileReview({ review, holder, submit, busy, close, message }: ActionP
         </div>)}
       </dl>}
       {review.hr && profile.identitySubmitted && <IdentityNumber path={path}/>}
+      {review.hr && review.documentVersion && <section className="space-y-2 rounded-xl border border-blue-100 p-3">
+        <h4 className="font-semibold">Issued documents · Version {review.documentVersion}</h4>
+        <div className="flex flex-wrap gap-3 font-medium text-blue-800">
+          <a className="underline" href={path + "&document=certificate"}>Membership certificate</a>
+          <a className="underline" href={path + "&document=agreement"}>Service agreement</a>
+        </div>
+      </section>}
       {review.suggestionOnly && <p className="text-slate-600">Registered {dates(profile.createdAt)}. Full profile access begins when you are assigned to review this applicant.</p>}
       {!review.completedAt && review.request?.kind !== "declined" && !review.suggestionOnly && !decision && <button className={plainButton} type="button"
         onClick={() => actions.current?.scrollIntoView({ block: "start" })}>View review actions</button>}
@@ -325,7 +332,8 @@ function ProfileReview({ review, holder, submit, busy, close, message }: ActionP
         </form>}
         {!decision && current && !blocked && stage === "vp" && <Recipients officers={review.recipients} heading="Send to HR for final verification"/>}
         {!decision && current && !blocked && stage === "hr" && <p className="text-slate-700">
-          Welcome email to <strong>{profile.name}</strong>. Registration notice to <strong>{assignment?.supervisor?.name}</strong>.
+          Welcome email with the membership certificate and service agreement to <strong>{profile.name}</strong>.
+          {" "}Registration notice to <strong>{assignment?.supervisor?.name}</strong>.
         </p>}
         {!decision && (current || review.canAssign) && <div className="flex flex-wrap gap-2">
           {current && !blocked && stage === "supervisor" && <button className={mainButton} onClick={() => setDecision("supervisor")}>Review position and approve</button>}
