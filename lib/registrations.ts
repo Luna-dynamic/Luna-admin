@@ -36,6 +36,14 @@ export type SupervisionRequest = {
   message: string;
   at: string;
 };
+export type RegistrationProject = {
+  id: string;
+  name: string;
+  title: string;
+  responsibilities: string;
+  departmentId?: string;
+  departmentName?: string;
+};
 export type Registration = {
   holder: string;
   stage?: Stage;
@@ -52,6 +60,7 @@ export type Registration = {
   department?: string;
   at: string;
   proposal?: Appointment;
+  project?: RegistrationProject;
   request?: ReviewRequest;
   profileVersion?: string;
   advice?: string;
@@ -99,8 +108,8 @@ export function reviewingVP(positions: Position[], supervisor: Position, item: R
 }
 
 export function canAssignSupervisor(actor: Position | undefined, item?: Registration) {
-  return !!actor && actor.rank <= 3 && ["intake", "supervisor"].includes(stageOf(item)) &&
-    item?.request?.kind !== "declined" && item?.request?.kind !== "hold";
+  return !!actor && actor.rank <= 3 && item?.request?.kind !== "declined" &&
+    (item?.request?.kind !== "hold" || !!item.supervisor);
 }
 
 export function canSuggestSupervisor(actor: Position | undefined, item?: Registration) {
@@ -130,7 +139,7 @@ export function reviewCase(positions: Position[], item?: Registration) {
   const vp = supervisor && reviewingVP(positions, supervisor, item);
   if (stage !== "intake" && (!supervisor || !item.rank || !canCreate(supervisor, item.rank) ||
       stage !== "supervisor" && item.vicePresident && (vp?.id !== item.vicePresident || vp.holder !== item.vpHolder))) {
-    return { ...item, stage: "intake" as const, proposal: undefined, request: undefined,
+    return { ...item, stage: "intake" as const, proposal: undefined, project: undefined, request: undefined,
       advice: "The supervisor or reviewing VP has changed. Please review the assignment again." };
   }
   if (stage === "vp" && !item.vicePresident && vp) {

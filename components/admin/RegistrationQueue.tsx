@@ -22,7 +22,8 @@ type Profile = {
 };
 type Review = {
   revision: number; review: string; stage: Stage; current: boolean; warning: string; profile: Profile;
-  assignment?: { rank?: number; title?: string; department?: string; supervisor?: Officer; vp?: Officer; details?: Details; advice?: string };
+  assignment?: { rank?: number; title?: string; department?: string; supervisor?: Officer; vp?: Officer; details?: Details; advice?: string; project?: Registration["project"] };
+  projectOptions: { id: string; name: string; relationship: string; departments: { id: string; name: string }[] }[];
   request?: Registration["request"]; responses: NonNullable<Registration["responses"]>;
   supervisors: (Officer & { vp?: Officer; reviewingVPs: string[] })[];
   canAssign: boolean; reviewers: Officer[];
@@ -229,6 +230,12 @@ function ProfileReview({ review, holder, submit, busy, close, message }: ActionP
         <h3 className="font-semibold">{assignment.title || "Position title to be confirmed"} · {assignment.department}</h3>
         <p>Supervisor · {assignment.supervisor.name} · {assignment.supervisor.title}</p>
         <p>Reviewing VP · {assignment.vp ? assignment.vp.name + " · " + assignment.vp.title : "To be selected"}</p>
+        {assignment.project && <div className="mt-3 rounded-lg border border-blue-200 bg-white p-3 space-y-1 break-words">
+          <h4 className="font-semibold">Project after HR verification</h4>
+          <p>{assignment.project.name}{assignment.project.departmentName && " · " + assignment.project.departmentName}</p>
+          <p className="font-medium">{assignment.project.title}</p>
+          <p className="whitespace-pre-wrap">{assignment.project.responsibilities}</p>
+        </div>}
         {assignment.details && <details open className="pt-2">
           <summary className="cursor-pointer font-semibold">Position details</summary>
           <p className="pt-2">Starts {dates(assignment.details.starts)}{assignment.details.ends && " · Ends " + dates(assignment.details.ends)}</p>
@@ -269,7 +276,7 @@ function ProfileReview({ review, holder, submit, busy, close, message }: ActionP
           {reviewer ? "Next reviewer · " + reviewer.name + " · " + reviewer.title : "Waiting for an eligible reviewer."}
           {switchRole && <a className="block text-blue-700 underline" href="/dashboard/position">Switch to {reviewer.title} to continue</a>}
         </p>}
-        {review.chooseVP && <form className="space-y-3" onSubmit={event => {
+        {review.chooseVP && !decision && <form className="space-y-3" onSubmit={event => {
           event.preventDefault();
           void submit({ type: "selectVP", vicePresident: new FormData(event.currentTarget).get("vicePresident") });
         }}>
@@ -365,7 +372,9 @@ function VPSelection({ review, supervisorId, required }: { review: Review; super
 
 function Assignment({ review, submit, busy, preferred }: ActionProps & { preferred: string }) {
   const previous = review.assignment;
-  const [id, setId] = useState(preferred || previous?.supervisor?.id || "");
+  const replacing = review.stage !== "intake" && !!previous?.supervisor;
+  const options = review.supervisors.filter(s => !replacing || s.id !== previous?.supervisor?.id);
+  const [id, setId] = useState(preferred || (replacing ? "" : previous?.supervisor?.id) || "");
   const supervisor = review.supervisors.find(p => p.id === id);
   return <form className="space-y-4 border-t pt-4" onSubmit={event => {
     event.preventDefault();
@@ -373,11 +382,15 @@ function Assignment({ review, submit, busy, preferred }: ActionProps & { preferr
     void submit({ type: "refer", supervisor: id, rank: Number(form.get("rank")), title: form.get("title"),
       department: form.get("department"), vicePresident: form.get("vicePresident") || undefined });
   }}>
-    {review.request && <p className="text-amber-800">The outstanding request stays open and the selected supervisor will review the response.</p>}
+    {replacing && <p className="rounded-lg bg-blue-50 p-3 text-blue-950">
+      The new supervisor will review the position and confirm any project role. VP and HR review will follow again.
+    </p>}
+    {review.request && <p className="text-amber-800">{review.request.kind === "hold" ? "The registration will stay on hold until the new supervisor resumes it." :
+      "The outstanding request stays open and the selected supervisor will review the response."}</p>}
     <label className={label}>Supervisor
       <select required className={field} value={id} onChange={e => setId(e.target.value)}>
         <option value="">Choose a supervisor</option>
-        {review.supervisors.map(s => <option key={s.id} value={s.id}>{s.name} · {s.title} · {s.department}</option>)}
+        {options.map(s => <option key={s.id} value={s.id}>{s.name} · {s.title} · {s.department}</option>)}
       </select>
     </label>
     {supervisor && <div key={id} className="space-y-4">
@@ -394,12 +407,14 @@ function Assignment({ review, submit, busy, preferred }: ActionProps & { preferr
       <label className={label}>Department<input required className={field} name="department" minLength={2} maxLength={100}
         defaultValue={previous?.department || supervisor.department}/></label>
     </div>}
-    <button className={mainButton} disabled={!supervisor || busy}>Send to supervisor</button>
+    <button className={mainButton} disabled={!supervisor || busy}>{replacing ? "Change supervisor and restart review" : "Send to supervisor"}</button>
   </form>;
 }
 
 function SupervisorApproval({ review, holder, submit, busy }: ActionProps) {
   const assignment = review.assignment!;
+  const [projectId, setProjectId] = useState("");
+  const project = review.projectOptions.find(p => p.id === projectId);
   const today = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
   const defaults = {
     duties: "Carry out the tasks assigned for this position.",
@@ -411,9 +426,17 @@ function SupervisorApproval({ review, holder, submit, busy }: ActionProps) {
   return <form className="space-y-4 border-t pt-4" onSubmit={event => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const placement = project && {
+      id: project.id, title: form.get("projectTitle") || assignment.title || form.get("title"),
+      responsibilities: form.get("projectResponsibilities") || form.get("responsibilities"),
+      departmentId: form.get("projectDepartment") || undefined,
+    };
+    form.delete("projectTitle");
+    form.delete("projectResponsibilities");
+    form.delete("projectDepartment");
     const details = { ...Object.fromEntries(form), holder, parent: assignment.supervisor?.id, title: assignment.title || form.get("title"),
       department: assignment.department, financialApproval: false };
-    void submit({ type: "approve", proposal: { action: "create", rank: assignment.rank, details } });
+    void submit({ type: "approve", proposal: { action: "create", rank: assignment.rank, details }, project: placement });
   }}>
     {!assignment.title && <label className={label}>Position title
       <input className={field} required name="title" maxLength={100} defaultValue={ranks[assignment.rank!]}/>
@@ -431,6 +454,33 @@ function SupervisorApproval({ review, holder, submit, busy }: ActionProps) {
     {fields.map(([key, name]) => <label key={key} className={label}>{name}
       <textarea className={field} name={key} rows={2} required minLength={3} maxLength={1500}/>
     </label>)}
+    <fieldset className="rounded-xl border border-blue-200 bg-blue-50/50 p-4 space-y-3">
+      <legend className="px-1 font-semibold">Project membership (optional)</legend>
+      {review.projectOptions.length ? <>
+        <label className={label}>Project
+          <select className={field} value={projectId} onChange={event => setProjectId(event.target.value)}>
+            <option value="">No project for now</option>
+            {review.projectOptions.map(p => <option key={p.id} value={p.id}>{p.name} · {p.relationship}</option>)}
+          </select>
+        </label>
+        {project && <div key={project.id} className="space-y-3">
+          {project.departments.length > 0 && <label className={label}>Project department
+            <select className={field} name="projectDepartment">
+              <option value="">Project team only</option>
+              {project.departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          </label>}
+          <label className={label}>Project role
+            <input className={field} name="projectTitle" maxLength={120} placeholder={assignment.title || "Use the position title"}/>
+          </label>
+          <label className={label}>Project responsibilities
+            <textarea className={field} name="projectResponsibilities" maxLength={1500} rows={3}
+              placeholder="Use the position responsibilities"/>
+          </label>
+          <p className="text-slate-700">Leave either field blank to use the position details above. The applicant joins the project after HR verification.</p>
+        </div>}
+      </> : <p className="text-slate-600">Your current position has no eligible projects. You can continue with the registration.</p>}
+    </fieldset>
     <button className={mainButton} disabled={busy}>{assignment.vp ? "Approve and send to Vice President" : "Approve supervisor review"}</button>
   </form>;
 }

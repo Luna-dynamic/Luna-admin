@@ -11,6 +11,9 @@ import {
 } from "@/lib/registrations";
 import { applicant, downloadEvidence, officers, profileVersion, reviewToken, saveRegistration } from "@/lib/registrationStore";
 import { notifyRegistration, deliverNotices } from "@/lib/registrationMail";
+import { addRegistrationMember, registrationProjectOptions, reviewRegistrationProject } from "@/lib/registrationProjects";
+import { ProjectError } from "@/lib/projectMutation";
+import type { StoredProject } from "@/lib/projectAccess";
 import User, { type IUser } from "@/models/User";
 
 type Request = NextRequest & { user: IUser };
@@ -24,7 +27,13 @@ const input = z.object({
   action: z.discriminatedUnion("type", [
     z.object({ type: z.literal("refer"), supervisor: z.string().uuid(), vicePresident: z.string().uuid().optional(), rank: z.number().int().min(3).max(7),
       department: z.string().trim().min(2).max(100), title: z.string().trim().max(100).optional() }).strict(),
-    z.object({ type: z.literal("approve"), proposal: command.optional() }).strict(),
+    z.object({
+      type: z.literal("approve"), proposal: command.optional(),
+      project: z.object({
+        id: account, title: z.string().trim().min(1).max(120), responsibilities: z.string().trim().min(1).max(1500),
+        departmentId: z.string().uuid().optional(),
+      }).strict().optional(),
+    }).strict(),
     z.object({ type: z.literal("selectVP"), vicePresident: z.string().uuid() }).strict(),
     z.object({ type: z.literal("nominate"), target: z.string().uuid(), message: note }).strict(),
     z.object({ type: z.literal("consult"), target: z.string().uuid(), message: note }).strict(),
@@ -91,13 +100,14 @@ export const GET = withAuth(async ({ user, nextUrl }: Request) => {
     return NextResponse.json({
       actor: actor.id, intake, suggestionOnly, nominations, canSuggest: canSuggestSupervisor(actor, item),
       canAssign: canAssignSupervisor(actor, item), reviewers: responsible.map(describe),
+      projectOptions: current && stage === "supervisor" ? await registrationProjectOptions(actor, state.positions) : [],
       chooseVP: intake && needsVP(item), revision: state.revision, review: reviewToken(person, actor, state.revision), current, stage, warning,
       profile: { name: person.name, createdAt: person.createdAt, complete: !!person.profileComplete,
         ...(!suggestionOnly && { email: person.email, phone: person.phone, pfNumber: person.pfNumber, photo: !!person.avatar,
           country: person.country, city: person.city, postalCode: person.postalCode, dateOfBirth: person.dateOfBirth,
           idKind: person.idKind, identitySubmitted: !!person.idNumber }) },
       assignment: item && !suggestionOnly && { rank: item.rank, title: item.title, department: item.department, supervisor: supervisor && describe(supervisor),
-        vp: vp && describe(vp), details: item.proposal?.details, advice: item.advice },
+        vp: vp && describe(vp), details: item.proposal?.details, project: item.project, advice: item.advice },
       request: suggestionOnly ? undefined : item?.request, responses: canReadEvidence ? item?.responses || [] : [], supervisors: choices,
     });
   }
@@ -159,6 +169,7 @@ export const POST = withAuth(async (request: Request) => {
       };
       const sendTo = (position: Position, title: string) => notify(position, title, person.name + " · " + current.title + " · " + current.department);
       let complete = false;
+      let joining: { project: StoredProject; position: Position } | undefined;
       let message = "";
 
       if (action.type === "nominate" || action.type === "consult") {
@@ -232,6 +243,7 @@ export const POST = withAuth(async (request: Request) => {
         current.advice = action.message;
         delete current.request;
         delete current.proposal;
+        delete current.project;
         event.action = "Registration returned with recommendations";
         message = "Returned for reassignment.";
         if (requester) notify(requester, "Registration needs your review", person.name + " · " + action.message);
@@ -241,6 +253,9 @@ export const POST = withAuth(async (request: Request) => {
         if (action.type === "refer") {
           const selected = positions.find(p => p.id === action.supervisor);
           if (!intake || !selected || !canCreate(selected, action.rank)) return fail("Choose an active supervisor eligible for this position.");
+          const replacing = stage !== "intake" && !!supervisor;
+          if (replacing && supervisor.id === selected.id) return fail("Choose a different supervisor to restart the review.", 409);
+          const previousReviewers = replacing ? reviewers(positions, current) : [];
           const direct = reportingVP(positions, selected);
           const designated = positions.find(p => p.rank === 3 && p.id === action.vicePresident && p.holder !== selected.holder);
           if (action.vicePresident && (!designated || direct && designated.id !== direct.id)) {
@@ -253,14 +268,24 @@ export const POST = withAuth(async (request: Request) => {
             rank: action.rank, title: action.title || undefined, department: action.department, at,
           });
           delete current.advice;
-          event.action = stage === "supervisor" ? "Supervisor reassigned" : "Supervisor assigned";
+          delete current.proposal;
+          delete current.project;
+          event.action = replacing ? "Supervisor reassigned" : "Supervisor assigned";
+          if (replacing) event.message = stages[stage] + " · " + supervisor.title + " → " + selected.title + " · Review restarted";
           event.position = selected.id;
-          notify(selected, "Registration awaiting supervisor review", [person.name, current.title, current.department].filter(Boolean).join(" · "));
-          if (supervisor && supervisor.id !== selected.id) {
-            notify(supervisor, "Registration moved to another supervisor", person.name + "’s registration is now with another supervisor for review.");
+          const reviewStatus = current.request ? requests[current.request.kind] : "Registration awaiting supervisor review";
+          notify(selected, reviewStatus, [person.name, current.title, current.department].filter(Boolean).join(" · "));
+          if (replacing) {
+            const informed = new Set([selected.holder, actor.holder]);
+            for (const former of [supervisor, ...previousReviewers]) {
+              if (informed.has(former.holder)) continue;
+              informed.add(former.holder);
+              notify(former, "Registration moved to another supervisor", person.name + "’s registration is now with another supervisor for review.");
+            }
           }
           if (!current.request) notices.push({ recipient: person, title: "Registration sent for supervisor review", message: "Your registration is now with your supervisor for review. We’ll let you know if any further information is needed." });
-          message = "Sent to the supervisor for review." + (current.request ? " The applicant’s outstanding request remains open." : "");
+          message = (replacing ? "Supervisor changed. Review restarted." : "Sent to the supervisor for review.") +
+            (current.request ? " " + requests[current.request.kind] + " remains in effect." : "");
         } else if (stage === "supervisor") {
           const proposal = action.proposal;
           if (!supervisor || !proposal || proposal.action !== "create" || proposal.rank !== current.rank ||
@@ -269,6 +294,11 @@ export const POST = withAuth(async (request: Request) => {
               (current.title && proposal.details.title !== current.title) || proposal.details.department !== current.department ||
               !canCreate(supervisor, proposal.rank) || !inTerm({ ...proposal.details, rank: proposal.rank, id: "" })) {
             return fail("Check the approved position, dates and reporting line before sending it to the Vice President.", 409);
+          }
+          if (action.project) {
+            const { placement } = await reviewRegistrationProject(supervisor, state.positions, action.project, session);
+            current.project = placement;
+            event.message += " · " + placement.name + " · " + placement.title;
           }
           current.title = proposal.details.title;
           current.proposal = proposal;
@@ -285,8 +315,13 @@ export const POST = withAuth(async (request: Request) => {
           message = vp ? "Approved and sent to the reviewing Vice President." : "Supervisor approval recorded. A VP must be selected for the next review.";
         } else if (stage === "vp" || stage === "hr") {
           if (!supervisor || !vp || vp.id !== current.vicePresident || vp.holder !== current.vpHolder || !current.proposal ||
-              current.proposal.details.parent !== supervisor.id || current.proposal.details.holder !== holder || action.proposal) {
+              current.proposal.details.parent !== supervisor.id || current.proposal.details.holder !== holder || action.proposal || action.project) {
             return fail("The reporting line or appointment changed. Return the case for reassignment.", 409);
+          }
+          const selected = current.project && await reviewRegistrationProject(supervisor, state.positions, current.project, session);
+          if (selected && (selected.placement.name !== current.project?.name ||
+              (selected.placement.departmentName || "") !== (current.project?.departmentName || ""))) {
+            return fail("The project or department name changed. Return the registration for supervisor review.", 409);
           }
           if (stage === "vp") {
             if (!hr.length) return fail("No active HR Vice President is available. Keep the case pending until one is appointed.", 409);
@@ -301,15 +336,17 @@ export const POST = withAuth(async (request: Request) => {
             const results = applyCommand(state, actor, current.proposal, supervisor);
             const created = results.find(e => e.action === "Created");
             if (!created?.after) throw new PolicyError("Unable to activate this appointment.");
+            if (selected) joining = { project: selected.project, position: created.after };
             await preserveGuestAccess(user, created, session);
             audit.push(...results.filter(e => e.action !== "Notification"));
             event.action = "Registration completed";
             event.position = created.position;
             complete = true;
             notices.push({ recipient: person, position: created.position, welcome: true, title: "Welcome to Luna Dynamics!",
-              message: "You’re joining " + current.department + " as " + current.title + ". Your supervisor is " + accounts.get(supervisor.holder)!.name + "." });
+              message: "You’re joining " + current.department + " as " + current.title + ". Your supervisor is " + accounts.get(supervisor.holder)!.name + "." +
+                (current.project ? " You’ll also join " + current.project.name + " as " + current.project.title + "." : "") });
             notify(supervisor, "Registration completed", person.name + " has joined your team as " + current.title + ".");
-            message = "Registration completed.";
+            message = current.project ? "Registration completed. Added to " + current.project.name + "." : "Registration completed.";
           }
         } else return fail("Assign a supervisor first.");
       }
@@ -318,6 +355,9 @@ export const POST = withAuth(async (request: Request) => {
           position: event.position }, { session });
       }
       await saveRegistration(state, current, session, complete);
+      if (joining && current.project) {
+        await addRegistrationMember(session, user, joining.project, current.project, joining.position, state.positions, person.name);
+      }
       await history.insertMany([...audit, event], { session });
       const ids = await notifyRegistration(session, user, holder, notices);
       return { message, ids };
@@ -327,6 +367,7 @@ export const POST = withAuth(async (request: Request) => {
     return NextResponse.json({ message: [response.message, delivery].filter(Boolean).join(" ") });
   } catch (error) {
     if (error instanceof PolicyError) return fail(error.message, 409);
+    if (error instanceof ProjectError) return fail(error.message, error.status);
     throw error;
   }
 });
