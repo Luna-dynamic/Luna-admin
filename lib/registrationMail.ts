@@ -37,6 +37,25 @@ function deliveryProblem(error: { name: string; message: string }) {
   return "The mail service could not accept this message.";
 }
 
+export async function hasNewerNotice(item: { recipient: { userId: unknown }; createdAt: Date; metadata?: Record<string, unknown> }) {
+  return !!await Notification.exists({
+    "metadata.registrationMail": true,
+    "metadata.registration": item.metadata?.registration,
+    "recipient.userId": item.recipient.userId,
+    createdAt: { $gt: item.createdAt },
+  });
+}
+
+function registrationUrl(path: string) {
+  const fallback = "https://admin.lunadynamic.com";
+  try {
+    const origin = new URL(process.env.APP_ORIGIN?.trim() || fallback);
+    return new URL(path, origin).href;
+  } catch {
+    return new URL(path, fallback).href;
+  }
+}
+
 export async function sendRegistrationEmails(holder?: string, ids?: string[]) {
   const now = new Date();
   const query = {
@@ -50,7 +69,8 @@ export async function sendRegistrationEmails(holder?: string, ids?: string[]) {
   };
   const queue = await Notification.find(query).sort({ createdAt: 1 }).limit(30).lean();
   if (!queue.length) return;
-  const mail = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY.trim()) : undefined;
+  const key = process.env.RESEND_API_KEY?.trim();
+  const mail = key ? new Resend(key) : undefined;
   for (const item of queue) {
     const claimed = await Notification.updateOne({ _id: item._id, ...query }, {
       $set: { "metadata.emailStatus": "sending", "metadata.claimedAt": new Date() },
@@ -62,11 +82,14 @@ export async function sendRegistrationEmails(holder?: string, ids?: string[]) {
     try {
       const person = await User.findOne({ _id: item.recipient.userId, email: item.recipient.email,
         isActive: true, isEmailVerified: true }).select("email");
-      if (!mail) {
+      if ((!ids || item.metadata?.emailStatus === "retry") && await hasNewerNotice(item)) {
+        status = "superseded";
+        problem = "";
+      } else if (!mail) {
         status = "failed";
         problem = "The mail service is missing its API key.";
       } else if (person && item.actionUrl) {
-        const link = new URL(item.actionUrl, process.env.APP_ORIGIN || "https://admin.lunadynamic.com").href;
+        const link = registrationUrl(item.actionUrl);
         const welcome = !!item.metadata?.welcome;
         const greeting = "Dear " + item.recipient.name + ",";
         const body = welcome

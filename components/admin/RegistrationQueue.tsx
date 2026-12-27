@@ -133,6 +133,7 @@ type Delivery = {
   id: string; title: string; recipient: string; at: string; status: string; problem: string; event: string; retry: boolean;
 };
 const deliveryLabels: Record<string, string> = {
+  superseded: "Replaced by a newer message",
   failed: "Failed", retry: "Awaiting retry", pending: "Queued", sending: "Sending", skipped: "Skipped",
   sent: "Accepted by Resend", delivered: "Delivered to recipient’s mail server", bounced: "Recipient server rejected the email",
   delivery_delayed: "Delivery delayed", opened: "Opened", clicked: "Link clicked", complained: "Reported as spam",

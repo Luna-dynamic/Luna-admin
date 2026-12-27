@@ -4,7 +4,7 @@ import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
 import { organizationStore } from "@/lib/organizationStore";
 import { registrationAccess } from "@/lib/registrations";
-import { deliverNotices } from "@/lib/registrationMail";
+import { deliverNotices, hasNewerNotice } from "@/lib/registrationMail";
 import Notification from "@/models/Notification";
 import type { IUser } from "@/models/User";
 
@@ -57,13 +57,19 @@ export const GET = withAuth(async ({ user }: Request) => {
       provider = "Resend delivery records are temporarily unavailable.";
     }
   }
-  const seen = new Set<string>();
-  for (const [index, item] of notices.entries()) {
+  await Promise.all(notices.map(async (item, index) => {
     const record = records[index];
-    const recipient = String(item.recipient.userId);
-    record.retry = !seen.has(recipient) && ["failed", "retry", "pending"].includes(record.status);
-    seen.add(recipient);
-  }
+    if (!["failed", "retry", "pending"].includes(record.status)) return;
+    if (await hasNewerNotice(item)) {
+      record.status = "superseded";
+      record.problem = "";
+      return;
+    }
+    record.retry = true;
+    if (record.status === "retry" && !record.problem) {
+      record.problem = "The previous attempt failed. Retry to see the current delivery result.";
+    }
+  }));
   return NextResponse.json({ records, provider });
 });
 
@@ -73,8 +79,8 @@ export const POST = withAuth(async (request: Request) => {
   const input = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/) }).strict().safeParse(await request.json().catch(() => null));
   if (!input.success) return NextResponse.json({ message: "Select an email to retry." }, { status: 400 });
   const item = await Notification.findOne({ ...query, _id: input.data.id, "metadata.emailStatus": { $in: ["retry", "failed", "pending"] } });
-  if (!item || await Notification.exists({ "metadata.registrationMail": true, "recipient.userId": item.recipient.userId, createdAt: { $gt: item.createdAt } })) {
-    return NextResponse.json({ message: "Only the latest unsent message for this recipient can be retried." }, { status: 409 });
+  if (!item || await hasNewerNotice(item)) {
+    return NextResponse.json({ message: "Only the latest unsent message for this registration and recipient can be retried." }, { status: 409 });
   }
   await Notification.updateOne({ _id: item._id, "metadata.emailStatus": "failed" }, { $set: { "metadata.emailStatus": "retry" } });
   return NextResponse.json({ message: await deliverNotices(item.metadata!.registration, [input.data.id]) });
