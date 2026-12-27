@@ -98,8 +98,13 @@ export function reviewingVP(positions: Position[], supervisor: Position, item: R
     p.holder !== supervisor.holder);
 }
 
+export function canAssignSupervisor(actor: Position | undefined, item?: Registration) {
+  return !!actor && actor.rank <= 3 && ["intake", "supervisor"].includes(stageOf(item)) &&
+    item?.request?.kind !== "declined" && item?.request?.kind !== "hold";
+}
+
 export function canSuggestSupervisor(actor: Position | undefined, item?: Registration) {
-  return !!actor && actor.rank <= 5 && stageOf(item) === "intake" && !item?.request;
+  return !!actor && actor.rank <= 5 && stageOf(item) === "intake" && item?.request?.kind !== "declined" && item?.request?.kind !== "hold";
 }
 
 export function needsVP(item?: Registration) {

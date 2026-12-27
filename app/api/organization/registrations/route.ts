@@ -6,7 +6,7 @@ import { ancestors, branchOf, canCreate, command, inTerm, type Audit, type Posit
 import { applyCommand, PolicyError } from "@/lib/positionWorkflow";
 import { preserveGuestAccess } from "@/lib/preserveGuestAccess";
 import {
-  awaitingAssignments, canReviewCase, canSuggestSupervisor, eligibleRegistration, isHrVicePresident, needsVP, registrationAccess, reportingVP, reviewingVP,
+  awaitingAssignments, canAssignSupervisor, canReviewCase, canSuggestSupervisor, eligibleRegistration, isHrVicePresident, needsVP, registrationAccess, reportingVP, reviewingVP,
   requests, reviewCase, reviewers, stageOf, stages, type Registration,
 } from "@/lib/registrations";
 import { applicant, downloadEvidence, officers, profileVersion, reviewToken, saveRegistration } from "@/lib/registrationStore";
@@ -23,7 +23,7 @@ const input = z.object({
   review: z.string().regex(/^[a-f0-9]{64}$/),
   action: z.discriminatedUnion("type", [
     z.object({ type: z.literal("refer"), supervisor: z.string().uuid(), vicePresident: z.string().uuid().optional(), rank: z.number().int().min(3).max(7),
-      department: z.string().trim().min(2).max(100), title: z.string().trim().min(1).max(100) }).strict(),
+      department: z.string().trim().min(2).max(100), title: z.string().trim().max(100).optional() }).strict(),
     z.object({ type: z.literal("approve"), proposal: command.optional() }).strict(),
     z.object({ type: z.literal("selectVP"), vicePresident: z.string().uuid() }).strict(),
     z.object({ type: z.literal("nominate"), target: z.string().uuid(), message: note }).strict(),
@@ -31,7 +31,7 @@ const input = z.object({
     z.object({ type: z.literal("request"), kind: z.enum(["hold", "details", "documents", "meeting", "profile", "declined"]),
       message: note, meeting: z.string().datetime({ offset: true }).optional() }).strict(),
     z.object({ type: z.literal("advise"), message: note }).strict(),
-    z.object({ type: z.literal("resume") }).strict(),
+    z.object({ type: z.literal("resume"), reason: note.optional() }).strict(),
   ]),
 }).strict();
 
@@ -46,7 +46,7 @@ export const GET = withAuth(async ({ user, nextUrl }: Request) => {
   const cases = new Map((state.registrations || []).map(r => [r.holder, reviewCase(positions, r)]));
   const line = actor ? branchOf(positions, actor) : [];
   const visible = (item?: Registration) => oversight || canReviewCase(actor, positions, item) ||
-    canSuggestSupervisor(actor, item) || intake && needsVP(item) ||
+    canSuggestSupervisor(actor, item) || canAssignSupervisor(actor, item) || intake && needsVP(item) ||
     !!actor && !!item && (item.supervisor === actor.id && item.supervisorHolder === actor.holder ||
       intake && (item.requestedBy === actor.holder || line.some(p => p.id === item.supervisor)));
   const holder = nextUrl.searchParams.get("holder");
@@ -57,9 +57,14 @@ export const GET = withAuth(async ({ user, nextUrl }: Request) => {
     }
     const person = await applicant(holder);
     if (!person) return fail("This registration is unavailable.", 404);
-    const suggestionOnly = !intake && !canReviewCase(actor, positions, item);
+    const current = canReviewCase(actor, positions, item);
+    const suggestionOnly = !intake && !current;
+    const canReadEvidence = current || intake && !!item &&
+      (item.requestedBy === actor.holder || line.some(p => p.id === item.supervisor));
     const file = nextUrl.searchParams.get("file");
-    if (suggestionOnly && (file || nextUrl.searchParams.has("photo"))) return fail("Only the assigned reviewer can access these files.");
+    if ((file && !canReadEvidence) || (suggestionOnly && nextUrl.searchParams.has("photo"))) {
+      return fail("These files are restricted to the reviewing team.");
+    }
     if (file) return downloadEvidence(item, file);
     if (nextUrl.searchParams.has("photo")) {
       const photo = await User.findById(holder).select("+photo +photoType");
@@ -71,10 +76,10 @@ export const GET = withAuth(async ({ user, nextUrl }: Request) => {
     const vp = supervisor && item && reviewingVP(positions, supervisor, item);
     const choices = positions.map(p => {
       const officer = reportingVP(positions, p);
-      return { ...describe(p), vp: officer && describe(officer) };
+      return { ...describe(p), vp: officer && describe(officer), reviewingVPs: positions.filter(v => v.rank === 3 && v.holder !== p.holder).map(v => v.id) };
     });
     const stage = stageOf(item);
-    const current = canReviewCase(actor, positions, item);
+    const responsible = item ? reviewers(positions, item) : [];
     const hr = positions.filter(isHrVicePresident);
     const warning = stage === "vp" && !hr.length && !needsVP(item) ? "An active HR Vice President is required before this case can advance." : "";
     const nominations = (item?.supervision || []).flatMap(entry => {
@@ -85,6 +90,7 @@ export const GET = withAuth(async ({ user, nextUrl }: Request) => {
     });
     return NextResponse.json({
       actor: actor.id, intake, suggestionOnly, nominations, canSuggest: canSuggestSupervisor(actor, item),
+      canAssign: canAssignSupervisor(actor, item), reviewers: responsible.map(describe),
       chooseVP: intake && needsVP(item), revision: state.revision, review: reviewToken(person, actor, state.revision), current, stage, warning,
       profile: { name: person.name, createdAt: person.createdAt, complete: !!person.profileComplete,
         ...(!suggestionOnly && { email: person.email, phone: person.phone, pfNumber: person.pfNumber, photo: !!person.avatar,
@@ -92,7 +98,7 @@ export const GET = withAuth(async ({ user, nextUrl }: Request) => {
           idKind: person.idKind, identitySubmitted: !!person.idNumber }) },
       assignment: item && !suggestionOnly && { rank: item.rank, title: item.title, department: item.department, supervisor: supervisor && describe(supervisor),
         vp: vp && describe(vp), details: item.proposal?.details, advice: item.advice },
-      request: suggestionOnly ? undefined : item?.request, responses: suggestionOnly ? [] : item?.responses || [], supervisors: choices,
+      request: suggestionOnly ? undefined : item?.request, responses: canReadEvidence ? item?.responses || [] : [], supervisors: choices,
     });
   }
   const people = await User.find({ ...eligibleRegistration, _id: { $nin: [...assigned] } })
@@ -105,7 +111,7 @@ export const GET = withAuth(async ({ user, nextUrl }: Request) => {
       holder: id, name: person.name, createdAt: person.createdAt,
       ...((intake || oversight || canReviewCase(actor, positions, item)) && { pfNumber: person.pfNumber, email: person.email }),
       nomination: !!item?.supervision?.some(r => intake || r.target === actor?.id || r.by === actor?.id),
-      chooseVP: intake && needsVP(item),
+      chooseVP: intake && needsVP(item), canAssign: canAssignSupervisor(actor, item),
       profileComplete: !!person.profileComplete, stage: stageOf(item), status: item?.request?.kind,
       current: canReviewCase(actor, positions, item), advice: !!item?.advice,
       reviewer: item && reviewers(positions, item).map(p => accounts.get(p.holder)?.name).join(", "),
@@ -128,7 +134,8 @@ export const POST = withAuth(async (request: Request) => {
       const { positions, accounts } = await officers(state, session);
       const item = reviewCase(positions, state.registrations?.find(r => r.holder === holder));
       const suggesting = action.type === "nominate" || action.type === "consult";
-      if (!actor || (suggesting ? !canSuggestSupervisor(actor, item) :
+      if (!actor || (action.type === "refer" ? !canAssignSupervisor(actor, item) :
+          suggesting ? !canSuggestSupervisor(actor, item) :
           action.type === "selectVP" ? !intake || !needsVP(item) : !canReviewCase(actor, positions, item))) {
         return fail("This stage belongs to another reviewer.");
       }
@@ -206,8 +213,14 @@ export const POST = withAuth(async (request: Request) => {
           message: action.message + (current.request.meeting ? "\n\n" + new Date(current.request.meeting).toLocaleString("en-GB",
             { dateStyle: "long", timeStyle: "short", timeZone: "Africa/Nairobi" }) + " (Nairobi time)" : "") });
       } else if (action.type === "resume") {
-        if (!current.request || !["hold", "meeting"].includes(current.request.kind)) return fail("The applicant must respond first.", 409);
+        if (!current.request || current.request.kind === "declined") return fail("There is no request to close.", 409);
+        if (!["hold", "meeting"].includes(current.request.kind) && !action.reason) {
+          return fail("Explain why you can continue without the requested information.", 409);
+        }
+        event.message = requests[current.request.kind] + " · " + current.request.message;
+        event.reason = action.reason;
         delete current.request;
+        delete current.profileVersion;
         event.action = "Registration review resumed";
         message = "Review resumed.";
         notices.push({ recipient: person, title: event.action, message: "Your application is back under review. We’ll let you know if we need anything else." });
@@ -224,10 +237,8 @@ export const POST = withAuth(async (request: Request) => {
         if (requester) notify(requester, "Registration needs your review", person.name + " · " + action.message);
         notices.push({ recipient: person, title: "Registration update", message: "We’re reviewing your proposed assignment. We’ll contact you if we need any further details." });
       } else {
-        if (current.request) return fail("Resolve the outstanding request before continuing.", 409);
-        if (!person.profileComplete) return fail("Request profile completion before proceeding.", 409);
+        if (action.type !== "refer" && current.request) return fail("Resolve the outstanding request before continuing.", 409);
         if (action.type === "refer") {
-          if (stage !== "intake") return fail("A supervisor is already assigned.");
           const selected = positions.find(p => p.id === action.supervisor);
           if (!intake || !selected || !canCreate(selected, action.rank)) return fail("Choose an active supervisor eligible for this position.");
           const direct = reportingVP(positions, selected);
@@ -239,23 +250,27 @@ export const POST = withAuth(async (request: Request) => {
           Object.assign(current, {
             stage: "supervisor", requestedBy: actor.holder, requesterPosition: actor.id, supervisor: selected.id,
             supervisorHolder: selected.holder, vicePresident: next?.id, vpHolder: next?.holder, designatedVP: !direct && !!designated,
-            rank: action.rank, title: action.title, department: action.department, at,
+            rank: action.rank, title: action.title || undefined, department: action.department, at,
           });
           delete current.advice;
-          event.action = "Supervisor assigned";
+          event.action = stage === "supervisor" ? "Supervisor reassigned" : "Supervisor assigned";
           event.position = selected.id;
-          sendTo(selected, "Registration awaiting supervisor review");
-          notices.push({ recipient: person, title: "Supervisor assigned", message: "Your registration is now with your supervisor for review. We’ll let you know if any further information is needed." });
-          message = "Sent to the supervisor for review.";
+          notify(selected, "Registration awaiting supervisor review", [person.name, current.title, current.department].filter(Boolean).join(" · "));
+          if (supervisor && supervisor.id !== selected.id) {
+            notify(supervisor, "Supervisor assignment changed", person.name + " has been reassigned to another supervisor.");
+          }
+          if (!current.request) notices.push({ recipient: person, title: "Supervisor assigned", message: "Your registration is now with your supervisor for review. We’ll let you know if any further information is needed." });
+          message = "Sent to the supervisor for review." + (current.request ? " The applicant’s outstanding request remains open." : "");
         } else if (stage === "supervisor") {
           const proposal = action.proposal;
           if (!supervisor || !proposal || proposal.action !== "create" || proposal.rank !== current.rank ||
               proposal.details.financialApproval || proposal.details.paymentOfficer || proposal.details.externalRelations || proposal.details.projectRole ||
               proposal.details.holder !== holder || proposal.details.parent !== supervisor.id ||
-              proposal.details.title !== current.title || proposal.details.department !== current.department ||
+              (current.title && proposal.details.title !== current.title) || proposal.details.department !== current.department ||
               !canCreate(supervisor, proposal.rank) || !inTerm({ ...proposal.details, rank: proposal.rank, id: "" })) {
             return fail("Check the approved position, dates and reporting line before sending it to the Vice President.", 409);
           }
+          current.title = proposal.details.title;
           current.proposal = proposal;
           current.stage = "vp";
           current.vicePresident = vp?.id;
@@ -282,6 +297,7 @@ export const POST = withAuth(async (request: Request) => {
             message = "Approved and sent to HR for final verification.";
           } else {
             if (!isHrVicePresident(actor)) return fail("Only an HR Vice President can complete registration.");
+            if (!person.profileComplete) return fail("The applicant must complete their profile before HR can activate membership.", 409);
             const results = applyCommand(state, actor, current.proposal, supervisor);
             const created = results.find(e => e.action === "Created");
             if (!created?.after) throw new PolicyError("Unable to activate this appointment.");

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Mail, RefreshCw, UserRound, UserRoundPlus } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { canCreate, ranks, type Details } from "@/lib/organization";
@@ -11,7 +11,7 @@ const endpoint = "/api/organization/registrations";
 const label = "block space-y-1 font-medium";
 type Candidate = {
   holder: string; name: string; email?: string; pfNumber?: string; createdAt: string;
-  nomination: boolean; chooseVP: boolean;
+  nomination: boolean; chooseVP: boolean; canAssign: boolean;
   profileComplete: boolean; current: boolean; stage: Stage; status?: RequestKind; reviewer?: string; advice: boolean;
 };
 type Officer = { id: string; name: string; title: string; department: string; rank: number };
@@ -24,7 +24,8 @@ type Review = {
   revision: number; review: string; stage: Stage; current: boolean; warning: string; profile: Profile;
   assignment?: { rank?: number; title?: string; department?: string; supervisor?: Officer; vp?: Officer; details?: Details; advice?: string };
   request?: Registration["request"]; responses: NonNullable<Registration["responses"]>;
-  supervisors: (Officer & { vp?: Officer })[];
+  supervisors: (Officer & { vp?: Officer; reviewingVPs: string[] })[];
+  canAssign: boolean; reviewers: Officer[];
   actor: string; intake: boolean; suggestionOnly: boolean; canSuggest: boolean; chooseVP: boolean;
   nominations: { kind: "nominate" | "consult"; by: Officer; target: Officer; message: string; at: string }[];
 };
@@ -100,9 +101,10 @@ export function RegistrationQueue({ refresh, holder }: { holder?: string; refres
       </div>
     </div>
     <p className="text-sm text-slate-600">{queue?.oversight
-      ? "Registration status is available here. Select a company position to review profiles and make decisions."
+      ? "System access shows registration status. Choose a company position to review profiles and make decisions."
       : queue?.intake ? "Open a profile to assign a supervisor anywhere in the company, request advice or review a recommendation."
       : "Open an applicant summary to request supervision or recommend an officer. Assigned supervisors can review the full profile."}</p>
+    {queue?.oversight && <a className={plainButton} href="/dashboard/position">Switch access level</a>}
     {filterId && <button className="text-sm text-blue-700 font-medium" onClick={() => setFilterId(undefined)}>Show all registrations</button>}
     {!filterId && !!queue?.rows.length && <input type="search" aria-label="Search registrations" className={field}
       placeholder="Search by name, staff number or email" value={search} onChange={e => setSearch(e.target.value)}/>}
@@ -114,7 +116,8 @@ export function RegistrationQueue({ refresh, holder }: { holder?: string; refres
         <p className="text-sm text-slate-600 break-words">{[person.pfNumber, person.email, dates(person.createdAt)].filter(Boolean).join(" · ")}</p>
         <p className="text-sm text-blue-900">{person.status ? requests[person.status] : stages[person.stage]}
           {person.reviewer && " · " + person.reviewer}{person.current && !person.status && " · Your review"}</p>
-        {!person.profileComplete && <p className="text-sm text-red-700">Profile incomplete</p>}
+        {!person.profileComplete && <p className="text-sm text-red-700">Profile incomplete · Required for final HR verification</p>}
+        {person.canAssign && !person.current && <p className="text-sm text-blue-700">{person.stage === "intake" ? "You can assign a supervisor" : "You can change the supervisor"}</p>}
         {person.chooseVP && <p className="text-sm text-blue-700">Choose a reviewing Vice President</p>}
         {(person.advice || person.nomination) && <p className="text-sm text-blue-700">Supervision requests and recommendations</p>}
       </div>
@@ -184,7 +187,12 @@ type ActionProps = { review: Review; holder: string; submit: (action: object) =>
 
 function ProfileReview({ review, holder, submit, busy, close, message }: ActionProps & { close: () => void; message: string }) {
   const { profile, stage, assignment, current, warning } = review;
-  const [decision, setDecision] = useState<"refer" | "supervisor" | "request" | "advise" | "self" | "nominate" | "consult">();
+  const { user } = useAuth();
+  const [decision, setDecision] = useState<"refer" | "supervisor" | "request" | "advise" | "self" | "nominate" | "consult" | "resolve">();
+  const actions = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (decision || message) actions.current?.scrollIntoView({ block: "start" });
+  }, [decision, message]);
   const [preferred, setPreferred] = useState("");
   const path = endpoint + "?holder=" + holder;
   const details = [
@@ -194,7 +202,10 @@ function ProfileReview({ review, holder, submit, busy, close, message }: ActionP
     ["Identity document", profile.idKind && profile.identitySubmitted ? profile.idKind + " submitted" : ""],
     ["Registered", dates(profile.createdAt)],
   ];
-  const blocked = !profile.complete || !!review.request || !!warning;
+  const blocked = !!review.request || !!warning || stage === "hr" && !profile.complete;
+  const reviewer = review.reviewers.find(p => user?.access?.choices.some(c => c.id === p.id)) || review.reviewers[0];
+  const switchRole = reviewer && !current && user?.access?.choices.some(c => c.id === reviewer.id);
+  const pending = review.request && !["hold", "meeting", "declined"].includes(review.request.kind);
   return <Drawer title={review.suggestionOnly ? "Applicant summary" : "Applicant profile"} close={close}>
     <div className="space-y-5 text-sm">
       <header className="flex items-center gap-4">
@@ -212,9 +223,11 @@ function ProfileReview({ review, holder, submit, busy, close, message }: ActionP
         </div>)}
       </dl>}
       {review.suggestionOnly && <p className="text-slate-600">Registered {dates(profile.createdAt)}. Full profile access begins when you are assigned to review this applicant.</p>}
-      {assignment?.title && <section className="space-y-1 rounded-xl bg-blue-50 p-4">
-        <h3 className="font-semibold">{assignment.title} · {assignment.department}</h3>
-        <p>Supervisor · {assignment.supervisor?.name || "Unavailable"} · {assignment.supervisor?.title}</p>
+      {!review.suggestionOnly && !decision && <button className={plainButton} type="button"
+        onClick={() => actions.current?.scrollIntoView({ block: "start" })}>View review actions</button>}
+      {assignment?.supervisor && <section className="space-y-1 rounded-xl bg-blue-50 p-4">
+        <h3 className="font-semibold">{assignment.title || "Position title to be confirmed"} · {assignment.department}</h3>
+        <p>Supervisor · {assignment.supervisor.name} · {assignment.supervisor.title}</p>
         <p>Reviewing VP · {assignment.vp ? assignment.vp.name + " · " + assignment.vp.title : "To be selected"}</p>
         {assignment.details && <details open className="pt-2">
           <summary className="cursor-pointer font-semibold">Position details</summary>
@@ -241,32 +254,57 @@ function ProfileReview({ review, holder, submit, busy, close, message }: ActionP
             entry.by.id === entry.target.id ? entry.by.name + " offered to supervise" : entry.by.name + " recommended " + entry.target.name}</p>
           <p className="text-slate-600">{entry.target.title} · {entry.target.department}</p>
           <p className="whitespace-pre-wrap break-words">{entry.message}</p>
-          {!decision && !blocked && current && stage === "intake" && entry.kind === "nominate" &&
+          {!decision && review.canAssign && stage === "intake" && entry.kind === "nominate" &&
             <button className="mt-2 font-medium text-blue-700 underline" onClick={() => { setPreferred(entry.target.id); setDecision("refer"); }}>Use recommendation</button>}
         </div>)}
       </section>}
-      {!profile.complete && stage === "intake" && current && !review.request && <p className="text-slate-700">The applicant needs to complete their profile before assignment. You can ask them to do that now.</p>}
-      {warning && <p className="text-red-700">{warning}</p>}
-      {message && <p role="alert" className="text-red-700">{message}</p>}
-      {!current && !review.request && !review.canSuggest && !review.chooseVP && <p className="text-slate-600">This review is with another officer.</p>}
-      {review.chooseVP && <form className="space-y-3" onSubmit={event => {
+      <div ref={actions} className="space-y-3 scroll-mt-24 border-t pt-4">
+        {!profile.complete && !review.suggestionOnly && <p className="text-amber-800">
+          {stage === "hr" ? "Ask the applicant to complete their profile before activating membership." :
+            "Review can continue. The applicant must complete their profile before HR activates membership."}
+        </p>}
+        {warning && <p className="text-red-700">{warning}</p>}
+        {message && <p role="alert" className="text-red-700">{message}</p>}
+        {!current && !review.canSuggest && !review.chooseVP && !review.suggestionOnly && <p className="text-slate-700">
+          {reviewer ? "Next reviewer · " + reviewer.name + " · " + reviewer.title : "Waiting for an eligible reviewer."}
+          {switchRole && <a className="block text-blue-700 underline" href="/dashboard/position">Switch to {reviewer.title} to continue</a>}
+        </p>}
+        {review.chooseVP && <form className="space-y-3" onSubmit={event => {
+          event.preventDefault();
+          void submit({ type: "selectVP", vicePresident: new FormData(event.currentTarget).get("vicePresident") });
+        }}>
+          <VPSelection review={review} supervisorId={assignment?.supervisor?.id} required/>
+          <button className={mainButton} disabled={busy}>Send to Vice President</button>
+        </form>}
+        {!decision && (current || review.canAssign) && <div className="flex flex-wrap gap-2">
+          {current && !blocked && stage === "supervisor" && <button className={mainButton} onClick={() => setDecision("supervisor")}>Review position and approve</button>}
+          {current && !blocked && (stage === "vp" || stage === "hr") && <button className={mainButton} disabled={busy} onClick={() => submit({ type: "approve" })}>
+            {stage === "vp" ? "Approve and send to HR" : "Verify and complete registration"}
+          </button>}
+          {review.canAssign && <button className={stage === "intake" || !current ? mainButton : plainButton}
+            onClick={() => { setPreferred(""); setDecision("refer"); }}>
+            {stage === "intake" ? "Assign supervisor" : "Change supervisor"}
+          </button>}
+          {current && review.request && ["hold", "meeting"].includes(review.request.kind) && <button className={mainButton} disabled={busy}
+            onClick={() => submit({ type: "resume" })}>Resume review</button>}
+          {current && pending && <button className={plainButton} onClick={() => setDecision("resolve")}>Close request and resume review</button>}
+          {current && stage !== "intake" && <button className={plainButton} disabled={busy} onClick={() => setDecision("advise")}>Recommend changes</button>}
+          {current && <button className={plainButton} disabled={busy} onClick={() => setDecision("request")}>Request information, hold or decline</button>}
+        </div>}
+        {current && pending && !decision && <p className="text-slate-600">
+          The applicant can respond from their registration page. If you already have the information, close the request and record your reason.
+        </p>}
+      </div>
+      {decision === "resolve" && <form className="space-y-3" onSubmit={event => {
         event.preventDefault();
-        void submit({ type: "selectVP", vicePresident: new FormData(event.currentTarget).get("vicePresident") });
+        void submit({ type: "resume", reason: new FormData(event.currentTarget).get("reason") });
       }}>
-        <VPSelection review={review} supervisorId={assignment?.supervisor?.id} required/>
-        <button className={mainButton} disabled={busy}>Send to Vice President</button>
+        <p>Closing this request ends the applicant’s opportunity to respond to it. They will receive a review update.</p>
+        <label className={label}>Reason for closing the request
+          <textarea name="reason" className={field} required rows={3} minLength={3} maxLength={750}/>
+        </label>
+        <button className={mainButton} disabled={busy}>Confirm and resume review</button>
       </form>}
-      {current && !decision && <div className="flex flex-wrap gap-2 border-t pt-4">
-        {!blocked && stage === "intake" && <button className={mainButton} onClick={() => { setPreferred(""); setDecision("refer"); }}>Assign supervisor</button>}
-        {!blocked && stage === "supervisor" && <button className={mainButton} onClick={() => setDecision("supervisor")}>Review position and approve</button>}
-        {!blocked && (stage === "vp" || stage === "hr") && <button className={mainButton} disabled={busy} onClick={() => submit({ type: "approve" })}>
-          {stage === "vp" ? "Approve and send to HR" : "Verify and complete registration"}
-        </button>}
-        {review.request && ["hold", "meeting"].includes(review.request.kind) && <button className={mainButton} disabled={busy}
-          onClick={() => submit({ type: "resume" })}>Resume review</button>}
-        {stage !== "intake" && <button className={plainButton} disabled={busy} onClick={() => setDecision("advise")}>Recommend changes</button>}
-        <button className={plainButton} disabled={busy} onClick={() => setDecision("request")}>Request information, hold or decline</button>
-      </div>}
       {review.canSuggest && !decision && <div className="flex flex-wrap gap-2">
         <button className={plainButton} disabled={busy} onClick={() => setDecision("self")}>Request to supervise</button>
         <button className={plainButton} disabled={busy} onClick={() => setDecision("nominate")}>Recommend a supervisor</button>
@@ -311,7 +349,7 @@ function SupervisionForm({ review, submit, busy, kind }: ActionProps & { kind: "
 
 function VPSelection({ review, supervisorId, required }: { review: Review; supervisorId?: string; required?: boolean }) {
   const officer = review.supervisors.find(p => p.id === supervisorId);
-  const options = review.supervisors.filter(p => p.rank === 3 && p.id !== officer?.id);
+  const options = review.supervisors.filter(p => officer?.reviewingVPs.includes(p.id));
   return <div className="space-y-2 rounded-xl bg-blue-50 p-3">
     <p>{required ? "Select the VP who will review this registration." :
       "This supervisor has no separate VP in their reporting line. You can assign the supervisor now and select a reviewing VP later."}</p>
@@ -335,6 +373,7 @@ function Assignment({ review, submit, busy, preferred }: ActionProps & { preferr
     void submit({ type: "refer", supervisor: id, rank: Number(form.get("rank")), title: form.get("title"),
       department: form.get("department"), vicePresident: form.get("vicePresident") || undefined });
   }}>
+    {review.request && <p className="text-amber-800">The outstanding request stays open and the selected supervisor will review the response.</p>}
     <label className={label}>Supervisor
       <select required className={field} value={id} onChange={e => setId(e.target.value)}>
         <option value="">Choose a supervisor</option>
@@ -349,7 +388,9 @@ function Assignment({ review, submit, busy, preferred }: ActionProps & { preferr
           {ranks.map((name, rank) => rank >= 3 && rank <= 7 && canCreate(supervisor, rank) && <option key={rank} value={rank}>{name}</option>)}
         </select>
       </label>
-      <label className={label}>Position title<input required className={field} name="title" maxLength={100} defaultValue={previous?.title}/></label>
+      <label className={label}>Position title (optional)
+        <input className={field} name="title" maxLength={100} defaultValue={previous?.title} placeholder="Let the supervisor confirm the title"/>
+      </label>
       <label className={label}>Department<input required className={field} name="department" minLength={2} maxLength={100}
         defaultValue={previous?.department || supervisor.department}/></label>
     </div>}
@@ -361,7 +402,7 @@ function SupervisorApproval({ review, holder, submit, busy }: ActionProps) {
   const assignment = review.assignment!;
   const today = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
   const defaults = {
-    duties: "Carry out the tasks assigned for the " + assignment.title + " position.",
+    duties: "Carry out the tasks assigned for this position.",
     responsibilities: "Report progress and raise issues with the supervisor in " + assignment.department + ".",
     authority: "Work within the assigned scope and refer decisions outside it to the supervisor.",
     timeline: "Follow agreed deadlines and review progress with the supervisor.",
@@ -370,10 +411,13 @@ function SupervisorApproval({ review, holder, submit, busy }: ActionProps) {
   return <form className="space-y-4 border-t pt-4" onSubmit={event => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const details = { ...Object.fromEntries(form), holder, parent: assignment.supervisor?.id, title: assignment.title,
+    const details = { ...Object.fromEntries(form), holder, parent: assignment.supervisor?.id, title: assignment.title || form.get("title"),
       department: assignment.department, financialApproval: false };
     void submit({ type: "approve", proposal: { action: "create", rank: assignment.rank, details } });
   }}>
+    {!assignment.title && <label className={label}>Position title
+      <input className={field} required name="title" maxLength={100} defaultValue={ranks[assignment.rank!]}/>
+    </label>}
     <div className="grid grid-cols-2 gap-3">
       <label className={label}>Start date<input className={field} type="date" name="starts" required max={today} defaultValue={today}/></label>
       <label className={label}>End date (optional)<input className={field} type="date" name="ends" min={today}/></label>
