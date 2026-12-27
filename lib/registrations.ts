@@ -1,4 +1,4 @@
-import { canCreate, branchOf, inTerm, type Organization, type Position } from "./organization";
+import { canCreate, branchOf, inTerm, type Command, type Organization, type Position } from "./organization";
 import { fullAdmin } from "./access";
 import type { IUser } from "@/models/User";
 
@@ -24,11 +24,12 @@ export function registrationAccess(user: IUser, state: Organization) {
   const admin = fullAdmin(user);
   const actor = state.positions.find(p => user.organization?.mode === "position" &&
     p.id === user.organization.selected && p.holder === String(user._id) && inTerm(p));
-  const intake = admin || !!actor && actor.rank <= 2;
+  const intake = admin || canApproveRegistration(actor);
   const branch = actor && !intake ? [actor] : actor && actor.rank !== 0 ? branchOf(state.positions, actor) : state.positions;
   const supervisors = branch.filter(p => p.rank >= 1 && p.rank <= 6 && inTerm(p) &&
     !state.pending.some(r => r.target === p.id && r.kind === "delete"));
-  return { actor, intake, supervisors, allowed: intake || !!actor && actor.rank <= 6 };
+  const allowed = intake || !!state.registrations?.some(r => canApproveRegistration(actor, r));
+  return { actor, intake, supervisors, allowed };
 }
 
 export function awaitingAssignments(state: Organization) {
@@ -46,9 +47,19 @@ export function activeReferral(state: Organization, holder: string) {
   }
 }
 
-export function canCompleteRegistration(state: Organization, actor: Position, holder: string) {
-  if (awaitingAssignments(state).has(holder)) return false;
-  const referral = activeReferral(state, holder);
-  if (referral) return referral.supervisor === actor.id;
-  return actor.rank <= 2;
+export function canApproveRegistration(actor: Position | undefined, referral?: Registration) {
+  return !!actor && (actor.rank <= 2 || referral?.supervisor === actor.id && referral.supervisorHolder === actor.holder);
+}
+
+export function canAssignRegistrationLevel(actor: Pick<Position, "rank">, supervisor: Pick<Position, "rank">, rank: number) {
+  // Only the CEO can establish a Chief Officer or special position.
+  return canCreate(supervisor, rank) && (actor.rank === 1 || rank >= 3 && rank <= 7);
+}
+
+export function registrationSupervisor(state: Organization, user: IUser, action: Extract<Command, { action: "create" }>) {
+  const { actor, supervisors } = registrationAccess(user, state);
+  const { holder, parent } = action.details;
+  if (!actor || awaitingAssignments(state).has(holder) || !canApproveRegistration(actor, activeReferral(state, holder))) return;
+  const supervisor = supervisors.find(p => p.id === parent);
+  if (supervisor && canAssignRegistrationLevel(actor, supervisor, action.rank)) return supervisor;
 }

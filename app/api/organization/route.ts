@@ -4,7 +4,7 @@ import { withAuth } from "@/lib/api-middleware";
 import { canReservePF, companyEmail } from "@/lib/staffNumber";
 import { fullAdmin } from "@/lib/access";
 import { inTerm, command, branchOf, canCreate, canDecide, type Organization, type Audit } from "@/lib/organization";
-import { canCompleteRegistration, awaitingAssignments, eligibleRegistration } from "@/lib/registrations";
+import { registrationSupervisor, awaitingAssignments, eligibleRegistration } from "@/lib/registrations";
 import { organizationStore } from "@/lib/organizationStore";
 import { applyCommand, establish, PolicyError } from "@/lib/positionWorkflow";
 import User, { type IUser } from "@/models/User";
@@ -140,15 +140,18 @@ async function update(request: Request) {
       } else {
         const actor = current?.positions.find(p => p.id === user.organization?.selected && p.holder === String(user._id));
         if (!current || !actor || !inTerm(actor)) throw new PolicyError("Select an active position.");
+        let supervisor;
         if (result.data.registration) {
-          if (action.action !== "create" || !canCompleteRegistration(current, actor, action.details.holder)) {
-            throw new PolicyError("This registration is no longer assigned to you. Refresh the list.");
-          }
+          if (action.action !== "create") throw new PolicyError("Choose a position for this registration.");
+          supervisor = registrationSupervisor(current, user, action);
+          if (!supervisor) throw new PolicyError("Check the registration and choose an eligible supervisor in your reporting line.");
           const person = await User.exists({ _id: action.details.holder, ...eligibleRegistration }).session(session);
           if (!person) throw new PolicyError("Select an active, verified registration.");
+          const active = await User.exists({ _id: supervisor.holder, isActive: true, isEmailVerified: true }).session(session);
+          if (!active) throw new PolicyError("The selected supervisor is unavailable. Refresh the list.");
         }
         state = { revision: current.revision, positions: current.positions, pending: current.pending };
-        audit = applyCommand(state, actor, action);
+        audit = applyCommand(state, actor, action, supervisor);
         state.revision++;
         if (current.registrations?.length) {
           const assigned = awaitingAssignments(state);
@@ -204,7 +207,7 @@ async function update(request: Request) {
         }), { session });
       }
     });
-    return NextResponse.json({ message: "Saved." });
+    return NextResponse.json({ message: result.data.registration ? "Registration approved and supervisor assigned." : "Saved." });
   } catch (error) {
     if (error instanceof PolicyError) return fail(error.message, 409);
     if ((error as { code?: number }).code === 11000) return fail("The structure changed. Reload and try again.", 409);

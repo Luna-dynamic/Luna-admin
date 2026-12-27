@@ -76,7 +76,7 @@ const Sidebar: React.FC<SidebarProps> = ({
   ];
   const system = { id: "system", label: "System overview", icon: ShieldCheck, description: "Account and sign-in activity", href: "/system" };
   const documents = { id: "company-documents", label: "Company Documents", icon: FolderLock, description: "Private company records", href: "/company-documents" };
-  const registrations = { id: "registrations", label: "Registrations", icon: Users, description: "Verified accounts and supervisor assignments", href: "/organization?tab=Registrations" };
+  const registrations = { id: "registrations", label: "Registration approvals", icon: Users, description: "Review signups and assign supervisors", href: "/organization?tab=Registrations" };
   const visibleItems = user?.access?.mode === "special" ? [workGroup] : user?.access?.mode === "system"
     ? [system, ...(user.access.registrations ? [registrations] : []), ...sidebarItems.filter(item => ["users", "logs"].includes(item.id)), structure]
     : user?.fullAdmin

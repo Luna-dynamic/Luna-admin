@@ -59,10 +59,10 @@ export function AccountDetails({ target, actorId, isSuper, close, refresh }: Pro
         {target.positionProtected && !target.companyPositions?.length && <p>Appointment awaiting approval.</p>}
         {target.projectAccessOnly && <p>Project access has been shared with this account.</p>}
         {target.registrationPending && <>
-          <p>Awaiting a first company position.</p>
+          <p>Registration pending approval.</p>
           <Link className="inline-flex rounded-lg bg-blue-700 px-3 py-2 font-semibold text-white"
             href={"/dashboard/organization?tab=Registrations&holder=" + target._id}>
-            Manage assignment
+            Review registration
           </Link>
         </>}
         {!target.profileComplete && target.isActive && target.isEmailVerified &&

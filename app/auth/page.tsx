@@ -233,7 +233,7 @@ export default function AuthPage() {
 
       if (data.success) {
         if (signInCode) return window.location.assign("/dashboard");
-        setMessage({ type: 'success', text: 'Email verified. Sign in to complete your profile and check your assignment.' });
+        setMessage({ type: 'success', text: 'Email verified. Sign in to complete your profile and check your registration status.' });
         setTimeout(() => {
           setShowVerification(false);
           handleSetLoginState('login');

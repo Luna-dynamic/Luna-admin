@@ -3,7 +3,7 @@ import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
 import { organizationStore } from "@/lib/organizationStore";
 import { canCreate, type Audit } from "@/lib/organization";
-import { activeReferral, awaitingAssignments, eligibleRegistration, registrationAccess, type Registration } from "@/lib/registrations";
+import { activeReferral, awaitingAssignments, canApproveRegistration, eligibleRegistration, registrationAccess, type Registration } from "@/lib/registrations";
 import User, { type IUser } from "@/models/User";
 import Notification from "@/models/Notification";
 
@@ -39,6 +39,7 @@ export const GET = withAuth(async ({ user }: Request) => {
   const officers = await User.find({ _id: { $in: [...namesToFetch] }, isActive: true, isEmailVerified: true })
     .select("name").lean<IUser[]>();
   const names = new Map(officers.map(person => [String(person._id), person.name]));
+  const available = supervisors.filter(p => names.has(p.holder));
   const rows = people.flatMap(person => {
     const holder = String(person._id);
     const referral = activeReferral(state, holder);
@@ -49,12 +50,12 @@ export const GET = withAuth(async ({ user }: Request) => {
       profileComplete: !!person.profileComplete, ...(intake && { email: person.email }),
       referral: referral && { supervisor: referral.supervisor, title: referral.title, rank: referral.rank,
         department: referral.department, at: referral.at, name: names.get(referral.supervisorHolder) },
-      canAssign: !!actor && (mine || !referral && actor.rank <= 2 && actor.rank !== 0),
+      canAssign: canApproveRegistration(actor, referral) && available.length > 0,
       canReturn: !!referral && (mine || referral.requestedBy === String(user._id) || !!user.organization && user.organization.mode === "system"),
     }];
   });
   return NextResponse.json({ revision: state.revision, intake, actor: actor?.id, rows,
-    supervisors: supervisors.filter(p => names.has(p.holder)).map(p => ({
+    supervisors: available.map(p => ({
       id: p.id, rank: p.rank, title: p.title, department: p.department, name: names.get(p.holder),
     })) });
 });
@@ -93,7 +94,7 @@ export const POST = withAuth(async (request: Request) => {
         message: person.name + " · " + action.title + " · " + action.department,
         recipient: { userId: recipient._id, name: recipient.name, email: recipient.email },
         actor: { userId: user._id, name: user.name, email: user.email },
-        actionUrl: "/dashboard/organization?tab=Registrations", metadata: { position: supervisor.id, registration: holder },
+        actionUrl: "/dashboard/organization?tab=Registrations&holder=" + holder, metadata: { position: supervisor.id, registration: holder },
       }], { session });
     } else if (!current || !(current.supervisor === actor?.id || current.requestedBy === String(user._id) || user.organization?.mode === "system")) {
       return fail("Only the assigned supervisor, requester or an administrator can return this registration.");
@@ -101,6 +102,6 @@ export const POST = withAuth(async (request: Request) => {
     const saved = await company.updateOne({ _id: "company", revision }, { $set: { registrations }, $inc: { revision: 1 } }, { session });
     if (!saved.modifiedCount) throw new Error("Registration changed");
     await history.insertOne(event, { session });
-    return NextResponse.json({ message: action.type === "refer" ? "Sent to the supervisor for confirmation." : "Returned to the registration queue." });
+    return NextResponse.json({ message: action.type === "refer" ? "Sent to the supervisor for review." : "Returned to the registration queue." });
   });
 });

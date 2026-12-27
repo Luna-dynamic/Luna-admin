@@ -218,7 +218,7 @@ export function EditingUserPopup(
                       {security.isSuper && <SelectItem value="super_admin">Super Admin</SelectItem>}
                     </SelectContent>
                   </Select>
-                  <p className="mt-2 text-xs text-gray-600">Use Registrations for a supervisor and company position. Project visibility controls access to shared projects.</p>
+                  <p className="mt-2 text-xs text-gray-600">Use Registration approvals to assign a supervisor and company position. Project visibility controls access to shared projects.</p>
                 </div>
 
                 {/* Status Toggles - Fixed with better contrast */}

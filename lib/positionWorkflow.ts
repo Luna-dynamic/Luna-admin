@@ -64,7 +64,7 @@ function checkRemoval(state: Organization, target: Position) {
     "Resolve the outstanding requests involving this position first.");
 }
 
-export function applyCommand(state: Organization, actor: Position, input: Exclude<Command, { action: "setup" }>) {
+export function applyCommand(state: Organization, actor: Position, input: Exclude<Command, { action: "setup" }>, registrationSupervisor?: Position) {
   const { positions, pending } = state;
   const at = new Date().toISOString();
   const audit: Audit[] = [];
@@ -90,16 +90,24 @@ export function applyCommand(state: Organization, actor: Position, input: Exclud
 
   requireRule(find(actor.id)?.holder === actor.holder && actor.rank !== 8, "Select an authorized position.");
   if (input.action === "create") {
-    requireRule(canCreate(actor, input.rank), "Choose an eligible level below your position.");
+    const supervisor = registrationSupervisor ?? actor;
+    requireRule(canCreate(supervisor, input.rank), "Choose an eligible level below the supervisor.");
     after = { ...input.details, rank: input.rank, id: crypto.randomUUID() };
-    requireRule(after.parent === (after.rank === 1 ? "" : actor.id), "Check the reporting line.");
+    requireRule(after.parent === (after.rank === 1 ? "" : supervisor.id), "Check the reporting line.");
     validatePosition(positions, after);
     requireRule(!["Director", "Shareholder"].includes(after.projectRole || ""),
       "Create the special position first, then request board access for founder approval.");
     if (after.rank !== 1) {
       positions.push(after);
       record("Created");
-      notify(after.id, "You have been appointed as " + after.title + ".");
+      if (registrationSupervisor) {
+        requireRule(inTerm(after), "Choose dates that make the position active today.");
+        record("Registration approved", undefined, undefined, "Supervisor · " + supervisor.title);
+        notify(after.id, "Your registration was approved. Your position is " + after.title + ".");
+        if (supervisor.id !== actor.id) notify(supervisor.id, actor.title + " approved a registration for " + after.title + " in your team.");
+      } else {
+        notify(after.id, "You have been appointed as " + after.title + ".");
+      }
       return audit;
     }
     requireRule(!positions.some(p => p.rank === 1) && !pending.some(r => r.kind === "appoint"),

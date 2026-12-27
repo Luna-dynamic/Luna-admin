@@ -12,11 +12,12 @@ export type Candidate = {
   referral?: { supervisor: string; title: string; rank: number; department: string; name?: string };
 };
 type Supervisor = { id: string; rank: number; title: string; name: string; department: string };
-type Queue = { revision: number; intake: boolean; rows: Candidate[]; supervisors: Supervisor[] };
+type Queue = { revision: number; intake: boolean; actor?: string; rows: Candidate[]; supervisors: Supervisor[] };
+export type RegistrationReview = Candidate & { revision: number; supervisors: Supervisor[] };
 
 export function RegistrationQueue({ complete, refresh, holder }: {
   holder?: string;
-  complete?: (person: Candidate) => void;
+  complete?: (person: RegistrationReview) => void;
   refresh: () => Promise<void>;
 }) {
   const [queue, setQueue] = useState<Queue>();
@@ -67,31 +68,34 @@ export function RegistrationQueue({ complete, refresh, holder }: {
   return <section className={panel + " space-y-4"}>
     <div className="flex flex-wrap gap-3 items-center justify-between">
       <h2 className="flex items-center gap-2 font-semibold text-xl"><UserRoundPlus size={20} className="text-blue-700"/>
-        Registrations {queue && <span className="text-sm text-blue-800 bg-blue-50 rounded-full px-3 py-1">{queue.rows.length}</span>}
+        Registration approvals {queue && <span className="text-sm text-blue-800 bg-blue-50 rounded-full px-3 py-1">{queue.rows.length}</span>}
       </h2>
       <button className={plainButton} disabled={busy} onClick={() => load().catch(error => setMessage(error.message))}>
         <RefreshCw size={16}/>Refresh
       </button>
     </div>
-    <p className="text-sm text-slate-600">Verified accounts awaiting a first company position. People can complete their personal profile while you arrange their assignment.</p>
+    <p className="text-sm text-slate-600">{complete
+      ? "Review verified signups, assign a supervisor and approve the first company position. The account holder must complete their profile to access the workspace."
+      : "Select a supervisor to review each verified signup. A company executive or the assigned supervisor can approve the registration."}</p>
     {filterId && <button className="text-sm text-blue-700 font-medium" onClick={() => setFilterId(undefined)}>Show all registrations</button>}
     {!filterId && queue && queue.rows.length > 0 && <input type="search" aria-label="Search registrations" className={field}
       placeholder="Search by name, staff number or email" value={search} onChange={e => setSearch(e.target.value)}/>}
     {message && !selected && <p role="status" className="rounded-lg bg-blue-50 p-3 text-sm">{message}</p>}
-    {queue && !rows.length && <p className="text-sm text-slate-600">{filterId ? "This account is no longer awaiting a first assignment." : search ? "No matching registrations." : "No registrations awaiting assignment."}</p>}
+    {queue && !rows.length && <p className="text-sm text-slate-600">{filterId ? "This account is no longer awaiting approval." : search ? "No matching registrations." : "No registrations awaiting approval."}</p>}
     {rows.map(person => <article key={person.holder} className="flex flex-wrap items-center justify-between gap-3 border-t border-blue-100 pt-4">
       <div className="min-w-0 space-y-1">
         <h3 className="font-semibold break-words">{person.name}</h3>
         <p className="text-sm text-slate-600 break-words">{[person.pfNumber, person.email, person.createdAt && dates(person.createdAt)].filter(Boolean).join(" · ")}</p>
         <p className="text-sm">{roleLabels[person.role]} · {person.profileComplete ? "Profile complete" : "Profile pending"}</p>
         {person.referral && <p className="text-blue-800 text-sm">
-          {person.canAssign ? "Awaiting your confirmation" : "Awaiting " + (person.referral.name || "supervisor confirmation")}
+          {person.referral.supervisor === queue?.actor ? "Assigned to you" : "Assigned to " + (person.referral.name || "a supervisor")}
           {" · "}{person.referral.title} · {person.referral.department}
         </p>}
       </div>
       <div className="flex flex-wrap gap-2">
-        {person.canAssign && complete && <button className={mainButton} disabled={busy} onClick={() => complete(person)}>
-          {person.referral ? "Confirm assignment" : "Complete registration"}
+        {person.canAssign && complete && queue && <button className={mainButton} disabled={busy}
+          onClick={() => complete({ ...person, revision: queue.revision, supervisors: queue.supervisors })}>
+          Review and approve
         </button>}
         {queue?.intake && !person.referral && <button className={person.canAssign ? plainButton : mainButton}
           disabled={busy || !queue.supervisors.length} onClick={() => { setSelected(person); setMessage(""); }}>Assign supervisor</button>}
@@ -129,7 +133,7 @@ function SupervisorForm({ person, supervisors, submit, close, busy, message }: {
         <label className="block">Position title<input className={field} name="title" maxLength={100} required defaultValue={partner ? "Partner" : ""}/></label>
         <label className="block">Department<input className={field} name="department" defaultValue={officer.department} minLength={2} maxLength={100} required/></label>
       </div>}
-      <p className="text-sm text-slate-600">The supervisor reviews the proposed role and completes the appointment before access begins.</p>
+      <p className="text-sm text-slate-600">Send the proposed position for review. Access begins after approval and profile completion.</p>
       {message && <p role="alert" className="text-red-700">{message}</p>}
       <button className={mainButton} disabled={!officer || busy}>Send to supervisor</button>
     </form>

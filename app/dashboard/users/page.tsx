@@ -20,7 +20,7 @@ const Subs = () => {
         </div>
 
         <div className="flex flex-wrap gap-2 items-center">
-          {user?.access?.registrations && <Link href="/dashboard/organization?tab=Registrations" className="text-sm px-3 py-2 rounded-lg border text-blue-800">Registrations</Link>}
+          {user?.access?.registrations && <Link href="/dashboard/organization?tab=Registrations" className="text-sm px-3 py-2 rounded-lg border text-blue-800">Registration approvals</Link>}
           <Link
             href={"/dashboard/users/new"}
             className="cursor-pointer flex items-center text-sm gap-2 border rounded-sm

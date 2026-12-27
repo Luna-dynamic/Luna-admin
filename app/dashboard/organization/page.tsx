@@ -10,7 +10,8 @@ import {
   boardAppointment, projectRoles, appointmentMethods, canCreate, canPropose, founderCount, majority, nextReviewers, ranks, requiresFounderReview,
   type Audit, type Command, type Details, type Position, type Proposal,
 } from "@/lib/organization";
-import { RegistrationQueue, type Candidate } from "@/components/admin/RegistrationQueue";
+import { canAssignRegistrationLevel } from "@/lib/registrations";
+import { RegistrationQueue, type RegistrationReview } from "@/components/admin/RegistrationQueue";
 import { Drawer, dates, field, mainButton, panel, plainButton } from "@/components/projects/ProjectForms";
 
 type Person = { _id: string; name: string; email?: string; pfNumber?: string };
@@ -26,7 +27,7 @@ type Data = {
   decisions: string[];
   audit: Audit[]; more?: boolean;
 };
-type Editor = { rank: number; position?: Position; registration?: Candidate };
+type Editor = { rank: number; position?: Position; registration?: RegistrationReview };
 const label = "block font-medium space-y-1";
 const formatTime = (at: string) => new Date(at).toLocaleString("en-GB", {
   timeZone: "Africa/Nairobi", dateStyle: "medium", timeStyle: "short",
@@ -77,11 +78,14 @@ function Organization() {
     try {
       const response = await fetch("/api/organization", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ revision: data.revision, action, registration: !!editor?.registration }),
+        body: JSON.stringify({ revision: editor?.registration?.revision ?? data.revision, action, registration: !!editor?.registration }),
       });
       const result = await response.json();
       if (!response.ok) {
-        if (response.status === 409) await load();
+        if (response.status === 409) {
+          await load();
+          if (editor?.registration) setEditor(undefined);
+        }
         throw new Error(result.message);
       }
       if (action.action === "setup") {
@@ -89,14 +93,14 @@ function Organization() {
         return;
       }
       setEditor(undefined);
-      if (action.action === "approve" || (action.action === "create" && action.details.holder === data.actor.holder)) {
+      if (editor?.registration || action.action === "approve" || (action.action === "create" && action.details.holder === data.actor.holder)) {
         await checkAuth();
       }
       await load();
       if (action.action === "delete" || action.action === "change" || (action.action === "create" && action.rank === 1)) {
         setTab("Requests");
       }
-      setMessage(editor?.registration ? "Registration completed and position assigned." : "Saved.");
+      setMessage(result.message);
     } catch (error) { setMessage((error as Error).message); }
     finally { setBusy(false); }
   }
@@ -212,16 +216,16 @@ function Organization() {
         onClick={() => {
           setTab(name);
           window.history.replaceState(null, "", name === "Positions" ? "/dashboard/organization" : "?tab=" + encodeURIComponent(name));
-        }}>{name}{name === "Requests" && decisions.length > 0 && " (" + decisions.length + ")"}</button>)}
+        }}>{name === "Registrations" ? "Registration approvals" : name}{name === "Requests" && decisions.length > 0 && " (" + decisions.length + ")"}</button>)}
     </nav>
     {feedback}
-    {tab === "Registrations" && <RegistrationQueue key={data.revision + ":" + holder} holder={holder} refresh={load}
-      complete={async registration => {
-        try {
-          await load();
-          setEditor({ registration, rank: registration.referral?.rank || (registration.role === "partner" && actor.rank === 1 ? 8 : firstLevel) });
-        } catch (error) { setMessage((error as Error).message); }
+    {tab === "Registrations" && user?.access?.registrations && <RegistrationQueue key={data.revision + ":" + holder} holder={holder} refresh={load}
+      complete={registration => {
+        setMessage("");
+        const rank = registration.referral?.rank ?? (registration.role === "partner" && actor.rank === 1 ? 8 : 7);
+        setEditor({ registration, rank });
       }}/>}
+    {tab === "Registrations" && !user?.access?.registrations && <p>You have no registrations awaiting your review.</p>}
     {tab === "Positions" && <div className="grid lg:grid-cols-[minmax(290px,1fr)_minmax(0,1.6fr)] gap-5 items-start">
       <section className={panel + " text-sm"}>
         <h2 className="font-semibold flex gap-2 items-center mb-3"><FolderTree size={18}/>Reporting lines</h2>
@@ -332,7 +336,13 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
 }) {
   const { position: p, registration } = editor;
   const { actor, supervisors } = data;
-  const [rank, setRank] = useState(editor.rank);
+  const eligible = registration?.supervisors || [];
+  const initial = eligible.find(s => s.id === registration?.referral?.supervisor) ??
+    eligible.find(s => s.id === actor.id) ?? eligible[0];
+  const [supervisor, setSupervisor] = useState(initial);
+  const [department, setDepartment] = useState(registration?.referral?.department || p?.department || initial?.department || actor.department);
+  const [rank, setRank] = useState(initial && !canAssignRegistrationLevel(actor, initial, editor.rank) ? 7 : editor.rank);
+  const today = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
   const departmentNames = [...new Set([...Object.keys(departments), ...data.positions.map(position => position.department)])];
   const [holder, setHolder] = useState(registration?.holder || p?.holder || "");
   const [search, setSearch] = useState("");
@@ -355,19 +365,47 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
     void save(action);
   }
 
+  function fillOnboarding(form: HTMLFormElement) {
+    const title = String(new FormData(form).get("title") || ranks[rank]).trim();
+    const defaults = {
+      duties: "Carry out the tasks assigned by the supervisor for the " + title + " position.",
+      responsibilities: "Report progress and raise issues with the supervisor in " + department + ".",
+      authority: "Work within the assigned scope and refer decisions outside it to the supervisor.",
+      timeline: "Follow the deadlines agreed for each assignment and review progress with the supervisor.",
+      payment: "Payment terms are subject to a separate agreement.",
+    };
+    for (const [key] of descriptions) {
+      const field = form.elements.namedItem(key);
+      if (field instanceof HTMLTextAreaElement && !field.value.trim()) field.value = defaults[key];
+    }
+  }
+
   const chooseLevel = !p && rank > 1 && rank < 8;
-  return <Drawer title={registration ? "Complete registration" : chooseLevel ? "Create position" : (p ? "Change " : rank === 1 ? "Nominate " : "Create ") + ranks[rank]} close={close}>
+  return <Drawer title={registration ? "Review registration" : chooseLevel ? "Create position" : (p ? "Change " : rank === 1 ? "Nominate " : "Create ") + ranks[rank]} close={close}>
     <form onSubmit={submit} className="space-y-4 text-sm">
       {registration && <div className="rounded-xl bg-blue-50 p-4 space-y-1">
         <p className="font-semibold">{registration.name} · {registration.pfNumber}</p>
-        <p>Supervisor · {data.people.find(person => person._id === actor.holder)?.name} · {actor.title}</p>
+        <p className="break-words">{registration.email}</p>
+        <p>{registration.profileComplete ? "Profile complete" : "Profile completion is required before workspace access."}</p>
       </div>}
-      {(chooseLevel || registration && rank === 8) && <label className={label}>Position level
+      {registration && <label className={label}>Supervisor
+        <select name="parent" className={field} required value={supervisor?.id} onChange={event => {
+          const next = eligible.find(s => s.id === event.target.value);
+          if (!next) return;
+          if (department === supervisor?.department) setDepartment(next.department);
+          setSupervisor(next);
+          if (!canAssignRegistrationLevel(actor, next, rank)) setRank(7);
+        }}>
+          {eligible.map(s => <option key={s.id} value={s.id}>{s.name} · {s.title} · {s.department}</option>)}
+        </select>
+      </label>}
+      {(chooseLevel || registration) && <label className={label}>Position level
         <select className={field} value={rank} onChange={e => setRank(Number(e.target.value))}>
-          {ranks.map((name, level) => level > 1 && (level < 8 || !!registration) && canCreate(actor, level) &&
+          {ranks.map((name, level) => level > 1 && (registration && supervisor
+            ? canAssignRegistrationLevel(actor, supervisor, level) : level < 8 && canCreate(actor, level)) &&
             <option key={name} value={level}>{name}</option>)}
         </select>
-        {rank !== 8 && <span className="block text-slate-600 font-normal">Reports directly to {actor.title}</span>}
+        {!registration && <span className="block text-slate-600 font-normal">Reports directly to {actor.title}</span>}
       </label>}
       <label className={label}>Position title
         <input name="title" className={field} required maxLength={100} defaultValue={registration?.referral?.title ?? p?.title ?? (rank === 1 ? "CEO" : registration?.role === "partner" && rank === 8 ? "Partner" : "")}
@@ -392,7 +430,7 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
       {rank === 1 && <p className="text-slate-500">A new candidate can register at /auth and verify their email before nomination. Four founder votes are required.</p>}
       <label className={label}>Department
         <input name="department" list="departmentNames" required minLength={2} maxLength={100} className={field}
-          defaultValue={registration?.referral?.department || p?.department || actor.department} placeholder="Choose or enter a department"/>
+          value={department} onChange={event => setDepartment(event.target.value)} placeholder="Choose or enter a department"/>
         <datalist id="departmentNames">
           {departmentNames.map(d => <option key={d} value={d}/>)}
         </datalist>
@@ -403,9 +441,16 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
           <option key={s.id} value={s.id}>{s.title} · {s.department} · {data.people.find(a => a._id === s.holder)?.name}</option>)}
       </select></label>}
       <div className="grid sm:grid-cols-2 gap-3">
-        <label className={label}>Start date<input className={field} required name="starts" type="date" defaultValue={p?.starts || new Date().toISOString().slice(0, 10)}/></label>
-        <label className={label}>End date (optional)<input className={field} name="ends" type="date" defaultValue={p?.ends}/></label>
+        <label className={label}>Start date<input className={field} required name="starts" type="date" defaultValue={p?.starts || today} max={registration ? today : undefined}/></label>
+        <label className={label}>End date (optional)<input className={field} name="ends" type="date" defaultValue={p?.ends} min={registration ? today : undefined}/></label>
       </div>
+      {registration && rank >= 3 && rank <= 7 && <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+        <h3 className="font-semibold">Position details</h3>
+        <button type="button" className={plainButton} onClick={event => fillOnboarding(event.currentTarget.form!)}>
+          Fill onboarding details
+        </button>
+        <p className="text-slate-600">Fill empty fields with a starting outline, then review and edit it before approval.</p>
+      </div>}
       {descriptions.map(([key, name]) => <label className={label} key={key}>{name}
         <textarea name={key} className={field} rows={3} required minLength={3} maxLength={1500} defaultValue={p?.[key]}/>
       </label>)}
@@ -424,7 +469,7 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
       </label>}
       {p && <label className={label}>Reason for change<textarea name="reason" className={field} required minLength={3} maxLength={500}/></label>}
       {feedback}
-      <button className={mainButton} disabled={busy}>{p ? "Submit for approval" : rank === 1 ? "Submit nomination" : registration ? "Confirm assignment" : "Create position"}</button>
+      <button className={mainButton} disabled={busy}>{p ? "Submit for approval" : rank === 1 ? "Submit nomination" : registration ? "Approve registration" : "Create position"}</button>
     </form>
   </Drawer>;
 }
