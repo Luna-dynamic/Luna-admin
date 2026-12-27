@@ -61,7 +61,7 @@ async function list(request: Request) {
     .sort({ updatedAt: -1 }).limit(200).lean();
   const delegating = teams.filter(a => a.rights.includes("assign") && !a.project);
   const people = user.organization ? await User.find({
-    isEmailVerified: true, isActive: true, _id: { $in: user.organization.branch.map(p => p.holder) },
+    isEmailVerified: true, isActive: true, _id: { $in: user.organization.branch.map(p => p.holder).filter(Boolean) },
   }).select("name").lean<IUser[]>() : delegating.length ? await User.find({
     isEmailVerified: true, isActive: true, "assignments.department": { $in: delegating.map(a => a.department) },
   }).select("name assignments").lean<IUser[]>() : [];

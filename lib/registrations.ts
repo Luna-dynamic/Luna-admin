@@ -33,8 +33,8 @@ export function registrationAccess(user: IUser, state: Organization) {
 }
 
 export function awaitingAssignments(state: Organization) {
-  const assigned = new Set(state.positions.map(p => p.holder));
-  for (const request of state.pending) if (request.after) assigned.add(request.after.holder);
+  const assigned = new Set(state.positions.map(p => p.holder).filter(Boolean));
+  for (const request of state.pending) if (request.after?.holder) assigned.add(request.after.holder);
   return assigned;
 }
 

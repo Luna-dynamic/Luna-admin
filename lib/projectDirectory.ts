@@ -14,7 +14,7 @@ export async function candidates(session?: ClientSession, ids?: string[]) {
   const positions = state?.positions || [];
   const keys = ids && new Set(ids);
   const holders = keys && [...new Set([...ids!.filter(id => /^[a-f0-9]{24}$/i.test(id)),
-    ...positions.filter(pos => keys.has(pos.id)).map(pos => pos.holder)])];
+    ...positions.filter(pos => keys.has(pos.id)).map(pos => pos.holder).filter(Boolean)])];
   const users = await User.find({ isActive: true, isEmailVerified: true, ...(holders && { _id: { $in: holders } }) })
     .select("name role").sort({ name: 1 }).session(session || null).lean<IUser[]>();
   const staff: Candidate[] = [];

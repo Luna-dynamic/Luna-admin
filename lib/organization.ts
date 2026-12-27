@@ -17,7 +17,7 @@ export const projectRoles = ["Director", "Shareholder", ...guestRoles] as const;
 const details = z.object({
   projectRole: z.enum(projectRoles).optional(),
   title: z.string().trim().min(1).max(100),
-  holder: account,
+  holder: z.union([account, z.literal("")]).default(""),
   parent: z.union([id, z.literal("")]),
   department: z.string().trim().min(2).max(100),
   duties: text,
@@ -95,7 +95,7 @@ export function branchOf(positions: Position[], current: Position) {
 }
 
 export function inTerm(p: Position, today = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10)) {
-  return p.rank === 0 || (p.starts <= today && (!p.ends || p.ends >= today));
+  return !!p.holder && (p.rank === 0 || (p.starts <= today && (!p.ends || p.ends >= today)));
 }
 
 export function accessFor(positions: Position[], userId: string, role: string, selected: string) {
@@ -117,7 +117,7 @@ export function accessFor(positions: Position[], userId: string, role: string, s
   for (const p of positions) counts.set(p.holder, (counts.get(p.holder) ?? 0) + 1);
   return {
     choices, selected: mode === "choose" || mode === "waiting" ? "" : selected, mode, current, branch,
-    legacyHolders: branch.filter(p => counts.get(p.holder) === 1).map(p => p.holder),
+    legacyHolders: branch.filter(p => p.holder && counts.get(p.holder) === 1).map(p => p.holder),
     approvals: branch.some(p => inTerm(p) && (p.financialApproval || p.paymentOfficer)),
   } satisfies Access;
 }

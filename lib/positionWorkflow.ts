@@ -30,11 +30,11 @@ function validatePosition(positions: Position[], p: Position) {
   if (p.rank !== 1) {
     // Reporting lines link positions. A supervisor may also hold their direct report’s position.
     const parent = positions.find(a => a.id === p.parent);
-    requireRule(parent && canCreate(parent, p.rank), "Choose an eligible supervisor at a higher level.");
+    requireRule(parent?.holder && canCreate(parent, p.rank), "Choose an eligible supervisor at a higher level.");
   }
   requireRule(!(p.paymentOfficer || p.externalRelations) || p.rank < 7, "Choose a senior position for delegated access.");
   requireRule(!p.financialApproval || p.rank < 7, "Financial approval requires a senior position.");
-  requireRule(!positions.some(a => a.id !== p.id && a.parent === p.parent &&
+  requireRule(!p.holder || !positions.some(a => a.id !== p.id && a.parent === p.parent &&
     a.title.toLowerCase() === p.title.toLowerCase() && a.holder === p.holder), "This person already holds that position.");
 }
 
@@ -80,7 +80,7 @@ export function applyCommand(state: Organization, actor: Position, input: Exclud
   };
   const notify = (id: string, message: string) => {
     const recipient = find(id) ?? (id === before?.id ? before : after);
-    if (recipient && recipient.rank !== 8) record("Notification", undefined, id, message);
+    if (recipient?.holder && recipient.rank !== 8) record("Notification", undefined, id, message);
   };
   const notifyNext = () => {
     const reviewers = requiresFounderReview(request!) ? founders.filter(id => !request!.approved.includes(id))
@@ -93,6 +93,7 @@ export function applyCommand(state: Organization, actor: Position, input: Exclud
     const supervisor = registrationSupervisor ?? actor;
     requireRule(canCreate(supervisor, input.rank), "Choose an eligible level below the supervisor.");
     after = { ...input.details, rank: input.rank, id: crypto.randomUUID() };
+    requireRule(!registrationSupervisor || after.holder, "Choose a person for this registration.");
     requireRule(after.parent === (after.rank === 1 ? "" : supervisor.id), "Check the reporting line.");
     validatePosition(positions, after);
     requireRule(!["Director", "Shareholder"].includes(after.projectRole || ""),
@@ -124,6 +125,7 @@ export function applyCommand(state: Organization, actor: Position, input: Exclud
     } else {
       requireRule(canPropose(actor, before), "Only the direct supervisor can propose this change.");
       after = { ...input.details, id: before.id, rank: before.rank };
+      requireRule(!before.holder || after.holder, "Choose a holder for an occupied position.");
       validatePosition(positions, after);
       if (after.parent !== before.parent) {
         const affected = branchOf(positions, before);

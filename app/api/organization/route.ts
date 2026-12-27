@@ -23,7 +23,7 @@ const directory = () => User.find({ isActive: true, isEmailVerified: true })
 
 async function preserveGuestAccess(user: IUser, event: Audit, session: ClientSession) {
   const position = event.after;
-  if (event.action !== "Created" || position?.rank !== 8 || !["Partner", "Guest"].includes(position.projectRole || "")) return;
+  if (position?.rank !== 8 || !["Partner", "Guest"].includes(position.projectRole || "")) return;
   const holder = position.holder;
   // A named guest grant belongs to this account. Move it to the new position without widening its scope.
   const projects = await Project.find({ shares: { $elemMatch: { holder, position: holder, role: "Guest" } } })
@@ -78,7 +78,9 @@ async function reconcileWork(user: IUser, state: Organization, event: Audit, per
       $push: { activity: { at: new Date(), actor: event.actor, description: "Position handover to " + person.name } },
     }, { session });
   }
-  await User.updateOne({ _id: event.before.holder, activePosition: positionId }, { $set: { activePosition: "" } }, { session });
+  if (event.before.holder) {
+    await User.updateOne({ _id: event.before.holder, activePosition: positionId }, { $set: { activePosition: "" } }, { session });
+  }
 }
 
 async function list({ user, nextUrl }: Request) {
@@ -101,7 +103,8 @@ async function list({ user, nextUrl }: Request) {
   for (const r of pending) if (r.after) holders.add(r.after.holder);
   const directReports = positions.filter(p => p.parent === actor.id);
   const reviewers = new Set(pending.flatMap(r => [r.initiatedBy, ...r.routes.flat(), ...r.approved]));
-  const supervisors = state.positions.filter(p => reviewers.has(p.id) || p.id === actor.parent || directReports.some(t => canCreate(p, t.rank)));
+  const supervisors = state.positions.filter(p => reviewers.has(p.id) || p.id === actor.parent ||
+    (p.holder && directReports.some(t => canCreate(p, t.rank))));
   for (const p of supervisors) holders.add(p.holder);
   const people = await directory();
   const page = Math.max(1, Math.min(10000, Number.parseInt(nextUrl.searchParams.get("page") || "1") || 1));
@@ -142,7 +145,7 @@ async function update(request: Request) {
         if (!current || !actor || !inTerm(actor)) throw new PolicyError("Select an active position.");
         let supervisor;
         if (result.data.registration) {
-          if (action.action !== "create") throw new PolicyError("Choose a position for this registration.");
+          if (action.action !== "create" || !action.details.holder) throw new PolicyError("Choose a position for this registration.");
           supervisor = registrationSupervisor(current, user, action);
           if (!supervisor) throw new PolicyError("Check the registration and choose an eligible supervisor in your reporting line.");
           const person = await User.exists({ _id: action.details.holder, ...eligibleRegistration }).session(session);
@@ -176,12 +179,14 @@ async function update(request: Request) {
         .session(session).lean<IUser[]>();
       const people = new Map(users.map(p => [String(p._id), p]));
       for (const event of audit) {
-        if (!event.after || event.action === "Rejected") continue;
+        if (!event.after?.holder || event.action === "Rejected") continue;
         const holder = people.get(event.after.holder);
         if (!holder?.isActive || !holder.isEmailVerified) throw new PolicyError("Choose an active, verified account.");
       }
       for (const event of audit) {
-        if (event.action === "Created") await preserveGuestAccess(user, event, session);
+        if (event.after?.holder && (event.action === "Created" || (event.action === "Changed" && !event.before?.holder))) {
+          await preserveGuestAccess(user, event, session);
+        }
         if (event.action === "Changed" || event.action === "Deleted") {
           await reconcileWork(user, state, event, people.get(event.after?.holder || ""), session);
         }

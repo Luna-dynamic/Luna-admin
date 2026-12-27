@@ -131,7 +131,7 @@ function Organization() {
         </li>)}
       </ol>
       <p className="border-t pt-4 text-sm text-slate-700">
-        Supervisors can create positions at lower levels and assign them to themselves or another person.
+        Supervisors can create positions at lower levels and leave them vacant or assign them to themselves or another person.
       </p>
       <p className="text-sm text-slate-700">
         The CEO can create special positions. Board access requires four founder votes. Partners and stakeholders need a project share.
@@ -161,7 +161,7 @@ function Organization() {
 
   const { actor, positions, pending, decisions } = data;
   const current = positions.find(p => p.id === selected) ?? actor;
-  const person = (id: string) => data.people.find(p => p._id === id)?.name || "Unavailable";
+  const person = (id: string) => !id ? "Vacant" : data.people.find(p => p._id === id)?.name || "Unavailable";
   const matches = positions.filter(p => [p.title, p.department, person(p.holder)].join(" ").toLowerCase().includes(positionSearch.trim().toLowerCase()));
   const positionName = (id: string) => {
     const p = positions.find(p => p.id === id) || data.supervisors.find(p => p.id === id);
@@ -250,7 +250,7 @@ function Organization() {
         {current.parent && <p className="text-sm text-slate-600">Reports to {positionName(current.parent)}</p>}
         {current.rank > 0 && <PositionDetails position={current} person={person} parent={positionName}/>}
         {current.rank > 0 && !waiting && <div className="flex flex-wrap gap-2 pt-3 border-t">
-          {canPropose(actor, current) && <button className={plainButton} onClick={() => setEditor({ rank: current.rank, position: current })}>Propose changes</button>}
+          {canPropose(actor, current) && <button className={plainButton} onClick={() => setEditor({ rank: current.rank, position: current })}>{current.holder ? "Propose changes" : "Assign person"}</button>}
           <button className="text-red-700 px-3 text-sm" onClick={() => reason("delete", current.id)}>Request deletion</button>
         </div>}
       </section>
@@ -419,8 +419,8 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
         placeholder="Name or PF number" onChange={e => setSearch(e.target.value)}/></label>
       {rank > 1 && rank < 8 && <button type="button" className="text-orange-700 font-semibold hover:underline"
         onClick={() => setHolder(actor.holder)}>Assign to me</button>}
-      <select className={field} required aria-label="Position holder" value={holder} onChange={e => setHolder(e.target.value)}>
-        <option value="">Choose a person</option>
+      <select className={field} required={!!p?.holder} aria-label="Position holder" value={holder} onChange={e => setHolder(e.target.value)}>
+        <option value="">{p?.holder ? "Choose a person" : "Vacant (assign later)"}</option>
         {options.map(person => <option key={person._id} value={person._id}>{person.name} {person.pfNumber} {person.email}</option>)}
       </select>
       </>}
@@ -437,7 +437,7 @@ function PositionEditor({ data, editor, busy, save, close, feedback }: {
         <span className="block text-slate-600 font-normal">Select an existing department or type a new name.</span>
       </label>
       {p && rank > 1 && <label className={label}>Reports to<select name="parent" className={field} defaultValue={p.parent}>
-        {supervisors.filter(s => canCreate(s, rank)).map(s =>
+        {supervisors.filter(s => s.holder && canCreate(s, rank)).map(s =>
           <option key={s.id} value={s.id}>{s.title} · {s.department} · {data.people.find(a => a._id === s.holder)?.name}</option>)}
       </select></label>}
       <div className="grid sm:grid-cols-2 gap-3">
