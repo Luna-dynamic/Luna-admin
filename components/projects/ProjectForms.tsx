@@ -107,7 +107,7 @@ export function ProjectForm({ people, close, saved, project, admin, initialTab, 
   const teamChanged = !!project && (value.leadPosition !== project.leadPosition ||
     JSON.stringify(value.departments) !== JSON.stringify(project.departments) || JSON.stringify(value.memberPositions) !== JSON.stringify(project.memberPositions) ||
     JSON.stringify(value.members) !== JSON.stringify(project.members) || value.avatar !== project.avatar);
-  const invalid = !value.name?.trim() ? "Enter a project name." : !value.owner ? "Select a project owner." :
+  const invalid = !value.name?.trim() ? "Enter a project name." : !value.owner ? (people.length ? "Select a project owner." : "No eligible project owners are available for your current position.") :
     value.start && value.end && value.end < value.start ? "Check the project dates." :
     value.departments?.some(d => d.roles?.some(r => !r.title.trim() && r.responsibilities.trim())) ? "Add a role for each set of responsibilities." :
     value.departments?.some(d => !d.name.trim()) ? "Name each department in Team." :
@@ -143,12 +143,23 @@ export function ProjectForm({ people, close, saved, project, admin, initialTab, 
     milestones: milestones.map(m => m.id === id ? { ...m, ...patch } : m),
   });
   const memberChoices = people.filter(p => members.includes(key(p)) || owner === key(p));
+  const ownerField = (
+    <label className="block font-medium">
+      Project owner <span className="text-red-700">*</span>
+      <select required className={field} disabled={!admin || locked} value={owner} onChange={e => membership(e.target.value, members)}>
+        <option value="">Select a project owner</option>
+        {owner && !people.some(p => key(p) === owner) && <option value={owner}>{project?.ownerName || "Current owner"}</option>}
+        {people.map(p => <option key={key(p)} value={key(p)}>{label(p)}</option>)}
+      </select>
+    </label>
+  );
   return <Drawer title={project ? "Edit project" : "Create new project"} close={close}>
     <form className="space-y-4 text-sm" onSubmit={e => { e.preventDefault(); void submit(); }}>
       <nav className="flex flex-wrap gap-1 border-b pb-3" aria-label="Project editor">
         {tabs.map(t => <button key={t} type="button" aria-pressed={tab === t} onClick={() => select(t)}
           className={"rounded-md px-3 py-2 font-medium " + (tab === t ? "bg-blue-100 text-blue-900" : "hover:bg-blue-50")}>{t}</button>)}
       </nav>
+      {!project && ownerField}
       {locked && <p className="text-slate-600">Plan changes require executive approval. Team and image edits can be saved separately.</p>}
       {tab === "Details" && <>
         <div className="flex items-center gap-4">
@@ -186,11 +197,7 @@ export function ProjectForm({ people, close, saved, project, admin, initialTab, 
         </select></label>
       </div>}
       {tab === "Team" && <>
-        <label className="block">Project owner<select required className={field} disabled={!admin || locked} value={owner} onChange={e => membership(e.target.value, members)}>
-          <option value="">Select owner</option>
-          {owner && !people.some(p => key(p) === owner) && <option value={owner}>{project?.ownerName || "Current owner"}</option>}
-          {people.map(p => <option key={key(p)} value={key(p)}>{label(p)}</option>)}
-        </select></label>
+        {project && ownerField}
         <label className="block">Chief Specialist<select className={field} value={value.leadPosition || ""} onChange={e => {
           const chief = e.target.value;
           change({ leadPosition: chief, departments: value.departments?.map(d => ({ ...d, members: d.members.filter(k => k !== chief), roles: d.roles?.filter(r => r.key !== chief) })) });
