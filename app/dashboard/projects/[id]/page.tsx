@@ -3,7 +3,7 @@
 import { useEffect, useState, Suspense } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Upload, Download, Pencil } from "lucide-react";
+import { ArrowLeft, Pencil } from "lucide-react";
 import { businessDate, openProject, type ProjectDetail } from "@/lib/projects";
 import { Badge, Progress, ProjectAvatar, ProjectForm, request, field, panel, dates, mainButton, plainButton } from "@/components/projects/ProjectForms";
 import { HealthBar, money } from "@/components/projects/PortfolioMetrics";
@@ -13,6 +13,7 @@ import ProjectLogo from "@/components/projects/ProjectLogo";
 import { Conversation } from "@/components/projects/ProjectDiscussion";
 import { Milestones } from "@/components/projects/ProjectMilestones";
 import { UpdateComposer, Updates } from "@/components/projects/ProjectUpdates";
+import { ProjectDocuments } from "@/components/projects/ProjectDocuments";
 import { Ledger } from "@/components/projects/ProjectLedger";
 
 export default function ProjectPage() {
@@ -28,7 +29,6 @@ function Details() {
   const [editorTab, setEditorTab] = useState("Details");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [technical, setTechnical] = useState(false);
   const load = () => request("?id=" + id).then(setData).catch(e => {
     setData(undefined);
     setMessage(e.message);
@@ -51,7 +51,7 @@ function Details() {
     finally { setBusy(false); }
   }
   if (!data || data.project.id !== id) return <div className={panel}>{message || "Loading project..."}</div>;
-  const { project: p, people, rights, documents, shared } = data;
+  const { project: p, people, rights, shared } = data;
   const send = (command: object) => save("/governance", { project: p.id, revision: p.revision, command });
   const actions = { data, send, busy };
   const external = rights.tier === 5;
@@ -63,7 +63,6 @@ function Details() {
   const tab = search.get("tab") === "Tasks" && !external ? "Milestones" : tabs.find(t => t === search.get("tab")) || tabs[0];
   const openEditor = (section: string, milestone = "") => { setEditorTab(section); setTarget(milestone); setDrawer("project"); };
   const compose = (milestone = "") => { setTarget(milestone); setDrawer("update"); };
-  const documentPath = "/documents?project=" + p.id;
   return <main className="max-w-6xl mx-auto space-y-5 text-blue-950">
     <Link href="/dashboard/projects" className="flex gap-2 items-center text-sm text-slate-600"><ArrowLeft size={18}/>Pathways / Projects</Link>
     <header className="rounded-2xl border border-blue-200 bg-gradient-to-r from-sky-50 via-white to-blue-50 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
@@ -143,26 +142,7 @@ function Details() {
     {tab === "Members" && <ProjectTeam data={data} manage={manage} configure={() => openEditor("Team")}
       add={() => { setTarget(""); setDrawer("member"); }}
       edit={key => { setTarget(key); setDrawer("member"); }}/>}
-    {tab === "Documents" && <section className={panel + " space-y-4"}>
-      <div className="flex flex-wrap justify-between gap-2"><h2 className="font-semibold">{external ? "Shared deliverables" : "Documents"}</h2>
-        {manage && <label className="text-sm"><input type="checkbox" checked={technical} onChange={e => setTechnical(e.target.checked)}/> Share with technical team</label>}
-        {(manage || rights.execute) && <label className={plainButton + " cursor-pointer"}><Upload size={16}/>Upload file
-          <input type="file" className="sr-only" disabled={busy} onChange={e => {
-            const file = e.target.files?.[0];
-            if (file) { const form = new FormData(); form.set("file", file); form.set("technical", String(technical)); void save(documentPath, form); }
-            e.target.value = "";
-          }}/>
-        </label>}
-      </div>
-      {data.autoDocuments && (manage || rights.execute) && <p className="text-sm text-red-900 bg-red-50 rounded-lg p-3">
-        New documents are shared automatically with recipients who follow this project’s documents.
-      </p>}
-      {!documents.length && <p>No documents available.</p>}
-      {documents.map(d => <a key={d.id} className="flex items-center justify-between gap-3 border-t pt-3 hover:text-blue-700" href={"/api/projects" + documentPath + "&id=" + d.id}>
-        <div className="min-w-0"><p className="font-medium break-words">{d.name}</p>
-          <p className="text-sm text-slate-500">{[d.uploadedBy, d.technical && "Technical team", dates(d.date), Math.ceil(d.size / 1024) + " KB"].filter(Boolean).join(" · ")}</p></div><Download size={18}/>
-      </a>)}
-    </section>}
+    {tab === "Documents" && <ProjectDocuments data={data} refresh={load} busy={busy} setBusy={setBusy}/>}
     {tab === "Activity History" && <section className={panel + " space-y-4"}>
       <h2 className="font-semibold">Audit log</h2>
       {data.audit.map((a, i) => <div key={i} className="border-b pb-3"><p className="font-medium break-words">{a.description}</p>

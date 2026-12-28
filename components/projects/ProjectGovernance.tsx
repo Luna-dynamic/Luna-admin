@@ -405,7 +405,7 @@ function ShareEditor({ data, position, shareholder, busy, save }: {
     {!automatic.documents && documents.length > 0 && <details className={item}>
       <summary className="cursor-pointer font-semibold">Choose documents</summary>
       {documents.map(d => <label key={d.id} className="block text-sm"><input type="checkbox" name="documents" value={d.id}
-        defaultChecked={share?.documents.includes(d.id)}/> {d.name}</label>)}
+        defaultChecked={share?.documents.includes(d.id)}/> {d.folder && d.folder + '/'}{d.name}</label>)}
     </details>}
     {visiblePosts.length > 0 && <details className={item}>
       <summary className="cursor-pointer font-semibold">{automatic.updates ? "Additional updates" : "Choose updates and attachments"}</summary>

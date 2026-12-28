@@ -45,7 +45,7 @@ export type ProjectTask = {
   _id: string; positionId?: string; title: string; description: string; dueDate?: string; priority: string;
   status: string; assignedTo: { userId: string; name: string };
 };
-export type ProjectDoc = { technical?: boolean; id: string; name: string; size: number; uploadedBy: string; date: string };
+export type ProjectDoc = { folder?: string; technical?: boolean; id: string; name: string; size: number; uploadedBy: string; date: string };
 export const phases = ["Concept & Feasibility", "Charter Sign-Off", "Execution & Engineering",
   "QA & Compliance", "Handover & Closeout"] as const;
 export const charterFields = {
@@ -90,7 +90,7 @@ export type ProjectAudit = { at: string; actor: string; role: string; descriptio
 export type GateCheck = { label: string; ready: boolean; tab: string };
 export type ProjectDetail = {
   readiness?: GateCheck[];
-  project: Project; people: Member[]; tasks: ProjectTask[]; documents: ProjectDoc[];
+  project: Project; people: Member[]; tasks: ProjectTask[]; documents: ProjectDoc[]; folders?: string[];
   selected?: string; userId: string; admin: boolean; rights: ProjectRights;
   decisions: Decision[]; blockers: Blocker[]; ledger: LedgerRow[]; shares: Share[];
   posts: UpdatePost[]; autoTeamUpdates?: boolean; autoDocuments?: boolean; comments: MilestoneComment[]; contacts: Mention[]; conversationGuests: Mention[]; member: boolean; shareholderPolicy?: ShareholderPolicy; externalPeople: Member[]; audit: ProjectAudit[]; shared?: Pick<Share, "terms" | "value" | "currency">;

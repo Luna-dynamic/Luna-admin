@@ -146,12 +146,13 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
       shared: { terms: share.terms, value: share.value, currency: share.currency } };
   }
   const streams = visibleWorkstreams(user, p);
-  const [records, { people, names }, tasks, documents, audit, roster] = await Promise.all([
+  const [records, { people, names }, tasks, documents, folders, audit, roster] = await Promise.all([
     rights.finance ? actuals([p]) : [], directory(user, [p], true),
     Task.find({ pathwayId: id, ...(streams && { milestoneId: { $in: streams } }) }).select("title description status priority positionId assignedTo.name assignedTo.userId dueDate milestoneId peerReview technicalApproval confirmed logs")
       .sort({ createdAt: -1 }).lean<ProjectTask[]>(),
-    files.find({ project: id, ...(rights.tier === 4 ? { technical: true } : {}) }).project<ProjectDoc>({ _id: 0, id: 1, name: 1, size: 1, date: 1, uploadedBy: 1, technical: 1 })
+    files.find({ project: id, ...(rights.tier === 4 ? { technical: true } : {}) }).project<ProjectDoc>({ _id: 0, id: 1, name: 1, size: 1, date: 1, folder: 1, uploadedBy: 1, technical: 1 })
       .sort({ date: -1 }).toArray(),
+    ProjectModel.db.collection("project_folders").distinct("path", { project: id, ...(rights.tier === 4 ? { technical: true } : {}) }),
     rights.finance ? auditLog(p) : [],
     candidates(undefined, [...(p.memberPositions || []), ...p.members, ...(rights.share ? (p.shares || []).map(s => s.position) : [])]),
   ]);
@@ -173,7 +174,7 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
   const ledger = rights.finance ? (p.ledger || []).filter(row => rights.tier <= 2 || row.kind !== "Labor") : [];
   project.assignments = p.assignments;
   project.departments = p.departments;
-  return { ...common, project, people, externalPeople, documents, audit, decisions, ledger,
+  return { ...common, project, people, externalPeople, documents, folders, audit, decisions, ledger,
     readiness: rights.manage ? await gateReadiness(p) : undefined,
     autoTeamUpdates: p.shares?.some(s => s.automatic?.updates), autoDocuments: p.shares?.some(s => s.automatic?.documents),
     shareholderPolicy: rights.share ? p.shareholderPolicy || "full" : undefined,
