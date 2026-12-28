@@ -24,6 +24,21 @@ export function ProjectTeam({ data, manage, edit, add, configure }: {
   data: ProjectDetail; manage: boolean; edit: (key: string) => void; add: () => void; configure: () => void;
 }) {
   const { project: p, people } = data;
+  const [sending, setSending] = useState("");
+  const [delivery, setDelivery] = useState<Record<string, string>>({});
+
+  async function resend(person: Member) {
+    if (sending || !confirm("Send the assignment email for " + p.name + " to " + person.name + " at their verified email address?")) return;
+    setSending(person.id);
+    try {
+      const result = await request("/assignment-email", { project: p.id, recipient: person.id });
+      setDelivery(current => ({ ...current, [person.id]: result.message }));
+    } catch (error) {
+      setDelivery(current => ({ ...current, [person.id]: (error as Error).message }));
+    } finally {
+      setSending("");
+    }
+  }
   const keyOf = (person: Member) => person.positionId || person.id;
   const members = people.filter(person => p.memberPositions && person.positionId ?
     p.memberPositions.includes(person.positionId) : p.members.includes(person.id));
@@ -43,7 +58,12 @@ export function ProjectTeam({ data, manage, edit, add, configure }: {
         <h4 className="font-semibold">{person.name}</h4>
         <p className="text-xs text-slate-500">{person.title} {person.pfNumber}</p>
         {role && <div className="mt-2 text-sm"><b>{role.title}</b><p className="whitespace-pre-wrap">{role.responsibilities}</p></div>}
-        {manage && <button className="mt-2 text-blue-700 text-sm font-medium hover:underline" onClick={() => edit(key)}>Edit project role</button>}
+        <div className="mt-2 flex flex-wrap gap-3 text-sm font-medium text-blue-700">
+          {manage && <button className="hover:underline" onClick={() => edit(key)}>Edit project role</button>}
+          {(manage || person.id === data.userId) && <button className="hover:underline disabled:opacity-50" disabled={!!sending}
+            onClick={() => resend(person)}>{sending === person.id ? "Sending..." : "Resend assignment email"}</button>}
+        </div>
+        {delivery[person.id] && <p className="mt-2 text-sm" role="status">{delivery[person.id]}</p>}
       </div>
     </article>;
   }

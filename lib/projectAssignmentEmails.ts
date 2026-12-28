@@ -39,7 +39,7 @@ function label(role: Role) {
 }
 
 export async function queueProjectAssignments(session: ClientSession, user: IUser, project: StoredProject,
-  previous?: StoredProject, transfer?: { key: string; holder: string }) {
+  previous?: StoredProject, transfer?: { key: string; holder: string }, recipientId?: string) {
   const old = new Set(previous ? roles(previous).filter(r => r.key !== transfer?.key).map(r => JSON.stringify(r)) : []);
   const previousMembers = new Set(previous?.memberPositions || previous?.members);
   const added = roles(project).filter(r => !old.has(JSON.stringify(r)) &&
@@ -52,7 +52,7 @@ export async function queueProjectAssignments(session: ClientSession, user: IUse
   const grouped = new Map<string, Role[]>();
   for (const role of added) {
     const holder = holders.get(role.key) || role.key;
-    if (!project.members.includes(holder)) continue;
+    if (!project.members.includes(holder) || (recipientId && holder !== recipientId)) continue;
     grouped.set(holder, [...(grouped.get(holder) || []), role]);
   }
   if (!grouped.size) return;
@@ -71,7 +71,10 @@ export async function queueProjectAssignments(session: ClientSession, user: IUse
       actionUrl: "/dashboard/projects/" + id,
     };
   });
-  if (notices.length) await Notification.insertMany(notices, { session });
+  if (notices.length) {
+    const saved = await Notification.insertMany(notices, { session });
+    return String(saved[0]._id);
+  }
 }
 
 const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -100,10 +103,10 @@ export function assignmentEmail(name: string, project: string, assigned: Role[],
   return { subject, text, html };
 }
 
-export async function sendProjectAssignments(projectId?: string) {
+export async function sendProjectAssignments(projectId?: string, noticeId?: string) {
   const now = Date.now();
   const query = {
-    type: "project_assignment", ...(projectId && { "metadata.project": projectId }),
+    type: "project_assignment", ...(noticeId && { _id: noticeId }), ...(projectId && { "metadata.project": projectId }),
     $or: [
       { "metadata.emailStatus": { $in: ["pending", "retry"] } },
       { "metadata.emailStatus": "sending", "metadata.claimedAt": { $lt: new Date(now - 600000) } },
