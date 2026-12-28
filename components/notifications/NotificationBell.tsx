@@ -10,7 +10,7 @@ import Link from 'next/link';
 // Types
 interface Notification {
   _id: string;
-  type: 'project_mention' | 'project_message' | 'project_milestone' | 'task_assigned' | 'task_completed' | 'task_status_changed' | 'task_comment' | 'task_overdue' | 'task_due_soon';
+  type: 'project_assignment' | 'project_mention' | 'project_message' | 'project_milestone' | 'task_assigned' | 'task_completed' | 'task_status_changed' | 'task_comment' | 'task_overdue' | 'task_due_soon';
   project?: { name: string; avatar?: string };
   title: string;
   message: string;

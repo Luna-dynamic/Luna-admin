@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
+import { sendProjectAssignments } from "@/lib/projectAssignmentEmails";
 import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
 import { canReservePF, companyEmail } from "@/lib/staffNumber";
@@ -166,6 +167,7 @@ async function update(request: Request) {
       }
       return action.action === "change" && audit.some(e => e.action === "Changed") ? "Vacancy updated." : "Saved.";
     });
+    after(() => sendProjectAssignments());
     return NextResponse.json({ message });
   } catch (error) {
     if (error instanceof PolicyError) return fail(error.message, 409);

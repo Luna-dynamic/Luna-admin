@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
+import { queueProjectAssignments, sendProjectAssignments } from "@/lib/projectAssignmentEmails";
 import { connectDB } from "@/lib/db";
 import { departmentThemes, openProject, projectProgress, statuses } from "@/lib/projects";
 import { canManageProjects, projectPeople, event, getProject, rightsFor, type StoredProject } from "@/lib/projectAccess";
@@ -140,12 +141,15 @@ async function save(request: Request) {
   });
   const { connection } = await connectDB();
   try {
-    return await connection.transaction(async session => {
+    const projectId = await connection.transaction(async session => {
       const data = await prepare(session);
       const [project] = await Project.create([{ ...data, phase: 1, activity: [event(user, "Created project draft")] }], { session });
       await recordProjectAction(session, user, String(project._id), 0, "Created project draft", data);
-      return NextResponse.json({ id: String(project._id) }, { status: 201 });
+      await queueProjectAssignments(session, user, project.toObject() as StoredProject);
+      return String(project._id);
     });
+    after(() => sendProjectAssignments(projectId));
+    return NextResponse.json({ id: projectId }, { status: 201 });
   } catch (error) { return projectFailure(error); }
 }
 

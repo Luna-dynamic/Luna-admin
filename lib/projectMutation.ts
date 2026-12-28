@@ -1,4 +1,5 @@
 import { NextResponse, after } from "next/server";
+import { queueProjectAssignments, sendProjectAssignments } from "./projectAssignmentEmails";
 import { sendMentionEmails } from "./projectMentionEmails";
 import type { ClientSession } from "mongoose";
 import { connectDB } from "@/lib/db";
@@ -36,6 +37,9 @@ export async function saveProjectMutation(session: ClientSession, user: IUser, p
     { $set: fields || {}, $inc: { revision: 1 }, $push: { activity: event(user, description) } }, { session });
   requireProject(saved.modifiedCount, "The project changed. Reload and try again.", 409);
   await recordProjectAction(session, user, id, revision, description, evidence);
+  if (fields && ["owner", "ownerPosition", "leadPosition", "members", "memberPositions", "assignments", "departments"].some(k => k in fields)) {
+    await queueProjectAssignments(session, user, { ...project, ...fields }, project);
+  }
   await notifyProjectChange(session, user, project, fields || {}, description, milestoneEvents);
   return revision;
 }
@@ -53,6 +57,7 @@ export async function changeProject(user: IUser, id: string, revision: number | 
       const nextRevision = await saveProjectMutation(session, user, project, mutation);
       return { response: NextResponse.json({ id, revision: nextRevision, ...mutation.result }, { status }), mentionComment: mutation.mentionComment };
     });
+    after(() => sendProjectAssignments(id));
     if (mentionComment) after(() => sendMentionEmails(mentionComment));
     return response;
   } catch (error) { return projectFailure(error); }

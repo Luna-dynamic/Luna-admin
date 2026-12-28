@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
+import { sendProjectAssignments } from "@/lib/projectAssignmentEmails";
 import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
 import { organizationStore } from "@/lib/organizationStore";
@@ -128,6 +129,7 @@ export const POST = withAuth(async (req: Request) => {
       }));
       if (notices.length) await Notification.insertMany(notices, { session });
     });
+    after(() => sendProjectAssignments());
     return NextResponse.json({ message: labels[action.action] });
   } catch (error) {
     if (error instanceof PolicyError) return fail(error.message);

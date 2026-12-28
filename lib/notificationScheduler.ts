@@ -2,6 +2,7 @@ import { connectDB } from "@/lib/db";
 import Notification from "@/models/Notification";
 import Task from "@/models/Task";
 import Project from "@/models/Project";
+import { sendProjectAssignments } from "./projectAssignmentEmails";
 import { sendMentionEmails } from "./projectMentionEmails";
 import { sendRegistrationEmails } from "./registrationMail";
 import { notifyMilestones } from "./projectNotifications";
@@ -65,6 +66,7 @@ export class NotificationScheduler {
         if (created) sent++;
       }
     }
+    await sendProjectAssignments();
     await sendMentionEmails();
     return { sent };
   }

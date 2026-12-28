@@ -5,6 +5,7 @@ import Task from "@/models/Task";
 import Project from "@/models/Project";
 import FinancialRecord from "@/models/FinancialRecord";
 import { PolicyError } from "./positionWorkflow";
+import { queueProjectAssignments } from "./projectAssignmentEmails";
 import { recordProjectAction } from "./projectMutation";
 
 export async function reconcileWork(user: IUser, state: Organization, event: Audit, person: IUser | undefined, session: ClientSession) {
@@ -30,6 +31,8 @@ export async function reconcileWork(user: IUser, state: Organization, event: Aud
   for (const project of await Project.find(projects).session(session)) {
     const members = project.memberPositions.map((id: string) => byPosition.get(id) ?? (/^[0-9a-f]{24}$/i.test(id) ? id : undefined));
     if (members.some((id: string | undefined) => !id)) throw new PolicyError("Review project membership before this handover.");
+    await queueProjectAssignments(session, user, { ...project.toObject(), members: [...new Set(members)] },
+      project.toObject(), { key: positionId, holder: event.after.holder });
     await recordProjectAction(session, user, String(project._id), project.revision + 1, "Position handover to " + person.name);
     await Project.updateOne({ _id: project._id }, {
       $set: { members: [...new Set(members)], ...(project.ownerPosition === positionId ? { owner: event.after.holder } : {}) },

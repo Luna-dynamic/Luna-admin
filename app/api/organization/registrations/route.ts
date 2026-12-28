@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
+import { sendProjectAssignments } from "@/lib/projectAssignmentEmails";
 import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
 import { organizationStore } from "@/lib/organizationStore";
@@ -398,9 +399,10 @@ export const POST = withAuth(async (request: Request) => {
       }
       await history.insertMany([...audit, event], { session });
       const ids = await notifyRegistration(session, user, holder, notices);
-      return { message, ids };
+      return { message, ids, project: joining && current.project?.id };
     });
     if (response instanceof NextResponse) return response;
+    if (response.project) after(() => sendProjectAssignments(response.project));
     const delivery = response.ids.length ? await deliverNotices(holder, response.ids) : "";
     return NextResponse.json({ message: [response.message, delivery].filter(Boolean).join(" ") });
   } catch (error) {
