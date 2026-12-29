@@ -276,6 +276,12 @@ const Sidebar: React.FC<SidebarProps> = ({
                   );
                 })}
 
+                {user && (user.access?.mode !== "special" || ["Director", "Shareholder"].includes(user.access.projectRole || "")) && (
+                  <Link href="/dashboard/mail" onClick={onCloseSidebar}
+                    className={`flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium hover:bg-slate-700/50 ${pathname === "/dashboard/mail" ? "bg-slate-700 text-white" : "text-slate-300"}`}>
+                    <Mail size={20}/> Luna Mail
+                  </Link>
+                )}
                 <Link
                   href="/dashboard/notifications" onClick={onCloseSidebar}
                   className={`

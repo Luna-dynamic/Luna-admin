@@ -63,14 +63,14 @@ export async function middleware(request: NextRequest) {
     if (mode === "special" && authResult.user?.access?.projectRole) {
       if (pathname === "/dashboard/position") return NextResponse.next();
       if (!authResult.user.profileComplete) return createRedirectResponse(request, "/profile");
-      if (pathname === "/invoice-generator/assets/logo.png" || /^\/dashboard\/projects(\/|$)/.test(pathname) ||
+      if ((pathname === "/dashboard/mail" && ["Director", "Shareholder"].includes(authResult.user.access.projectRole)) || pathname === "/invoice-generator/assets/logo.png" || /^\/dashboard\/projects(\/|$)/.test(pathname) ||
           pathname === "/dashboard/notifications") return NextResponse.next();
       return createRedirectResponse(request, "/dashboard/projects");
     }
     if (mode && ["special", "choose", "waiting"].includes(mode)) {
       return pathname === "/dashboard/position" ? NextResponse.next() : createRedirectResponse(request, "/dashboard/position");
     }
-    if (mode === "system" && pathname !== "/profile" && !/^\/dashboard(?:\/(users|logs|position|organization|system|notifications)(\/.*)?)?$/.test(pathname)) {
+    if (mode === "system" && pathname !== "/profile" && !/^\/dashboard(?:\/(users|logs|position|organization|system|notifications|mail)(\/.*)?)?$/.test(pathname)) {
       return createRedirectResponse(request, "/dashboard/system");
     }
     if (mode === "system" && pathname === "/dashboard") return createRedirectResponse(request, "/dashboard/system");
@@ -181,7 +181,7 @@ function checkRouteAccess(pathname: string, user?: AuthResult["user"]) {
       return { allowed: false, redirectTo: "/dashboard/expenditure" };
     }
     if (pathname === "/dashboard/access" && user.access) return { allowed: false, redirectTo: "/dashboard/organization" };
-    if (pathname === "/dashboard/workspace" || pathname === "/dashboard/notifications" ||
+    if (pathname === "/dashboard/mail" || pathname === "/dashboard/workspace" || pathname === "/dashboard/notifications" ||
         pathname.startsWith("/dashboard/projects") || pathname.startsWith("/dashboard/expenditure") || (user.canManageStaff &&
         ["/dashboard/access", "/dashboard/users/new"].includes(pathname))) {
       return { allowed: true };

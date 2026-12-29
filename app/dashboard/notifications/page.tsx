@@ -23,7 +23,7 @@ import Link from 'next/link';
 // Types
 interface Notification {
   _id: string;
-  type: 'project_assignment' | 'project_mention' | 'project_message' | 'project_milestone' | 'role_changed' | 'task_assigned' | 'task_completed' | 'task_status_changed' | 'task_comment' | 'task_overdue' | 'task_due_soon';
+  type: 'new_message' | 'project_assignment' | 'project_mention' | 'project_message' | 'project_milestone' | 'role_changed' | 'task_assigned' | 'task_completed' | 'task_status_changed' | 'task_comment' | 'task_overdue' | 'task_due_soon';
   project?: { name: string; avatar?: string };
   title: string;
   message: string;
@@ -229,6 +229,7 @@ const FilterBar = ({
             <option value="project_milestone">Project milestones</option>
             <option value="project_assignment">Project assignments</option>
             <option value="project_mention">Mentions</option>
+            <option value="new_message">Messages</option>
             <option value="project_message">Project conversations</option>
             <option value="task_assigned">Task Assigned</option>
             <option value="task_comment">Comments</option>

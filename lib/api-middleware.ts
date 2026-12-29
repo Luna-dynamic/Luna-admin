@@ -22,12 +22,13 @@ export function withAuth(handler: Function, options?: { roles?: string[]; setup?
 
       const mode = authResult.user?.organization?.mode;
       const path = request.nextUrl.pathname;
-      const systemRoute = ["/api/notifications", "/api/notifications/unread-count", "/api/notifications/reviews"].includes(path) ||
+      const systemRoute = ["/api/mail", "/api/notifications", "/api/notifications/unread-count", "/api/notifications/reviews"].includes(path) ||
         /^\/api\/(users|logs|user|sessions|system)(\/|$)/.test(path) ||
         (path === "/api/organization" && request.method === "GET") || path === "/api/organization/registrations" || path === "/api/organization/registrations/delivery";
       const access = authResult.user?.organization;
+      const boardMail = path === "/api/mail" && ["Director","Shareholder"].includes(access?.current?.projectRole || access?.projectRole || "");
       const projectOnly = mode === "special" && (access?.current?.projectRole || access?.projectRole) &&
-        (/^\/api\/projects(\/|$)/.test(path) ||
+        (boardMail || /^\/api\/projects(\/|$)/.test(path) ||
           /^\/api\/notifications(\/|$)/.test(path));
       const personal = ["/api/user/profile", "/api/user/photo", "/api/user/membership-documents"].includes(path) ||
         ((mode === "waiting" || mode === "special") && path === "/api/user/registration");

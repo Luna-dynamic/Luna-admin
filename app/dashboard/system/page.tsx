@@ -82,6 +82,9 @@ export default function SystemOverview() {
       <div className="grid lg:grid-cols-2 gap-4">
         <section className="bg-white p-5 rounded-xl border space-y-4">
           <h2 className="font-semibold text-lg flex items-center gap-2"><ShieldCheck size={20}/>Account security</h2>
+          {user?.role === "super_admin" && <Link href="/dashboard/mail?accounts=1" className="flex items-center justify-between gap-3 py-3 border-b">
+            Luna Mail accounts <ArrowRight size={16}/>
+          </Link>}
           <Link href="/profile" className="flex items-center justify-between gap-3 py-3 border-b">
             Your two-step sign-in <span className={data.twoStep ? "text-green-700" : "text-orange-700"}>{data.twoStep ? "On" : "Turn on"}</span>
           </Link>

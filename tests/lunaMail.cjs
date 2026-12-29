@@ -1,0 +1,248 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const ts = require("typescript");
+const sift = require("sift").default;
+function load(file, imports = {}) {
+  const exports = {};
+  const { outputText } = ts.transpileModule(
+    fs.readFileSync(require.resolve(file), "utf8"),
+    {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2022,
+      },
+    },
+  );
+  new Function("exports", "require", outputText)(
+    exports,
+    (key) => imports[key] ?? require(key),
+  );
+  return exports;
+}
+const mail = load("../lib/lunaMail.ts");
+const people = ["Ada", "Ben", "Cleo", "Dan"].map((name, i) => ({
+  id: String(i + 1).repeat(24),
+  name,
+  title: "Director",
+  address: mail.initialAddress(name, "a" + i),
+  disabled: i === 3,
+}));
+const [a, b, c, d] = people;
+class ProjectError extends Error {
+  constructor(msg, status = 403) {
+    super(msg);
+    this.status = status;
+  }
+}
+const guards = {
+  ProjectError,
+  requireProject: (ok, ...args) => {
+    if (!ok) throw new ProjectError(...args);
+  },
+};
+const files = load("../lib/projectFiles.ts", {
+  "./projectMutation": guards,
+  "./projectUpdates": {},
+});
+function setup() {
+  const rows = [],
+    alerts = [],
+    changes = [];
+  const messages = {
+    findOne: async (filter) => rows.find(sift(filter)),
+    insertOne: async (m) => rows.push(m),
+    updateOne: async (filter, op) => {
+      const m = rows.find(sift(filter));
+      if (!m) return { matchedCount: 0 };
+      if (op.$set) Object.assign(m, op.$set);
+      for (const [key, id] of Object.entries(op.$addToSet || {}))
+        m[key].push(id);
+      return { matchedCount: 1 };
+    },
+  };
+  const route = load("../app/api/mail/route.ts", {
+    "@/lib/api-middleware": { withAuth: (f) => f },
+    "@/lib/lunaMail": mail,
+    "@/lib/mailStore": {
+      mailStore: async (me) => ({
+        me,
+        contacts: people,
+        manage: me === c,
+        messages,
+        accounts: {
+          updateOne: (...args) => {
+            changes.push(args);
+            return { matchedCount: 1 };
+          },
+        },
+        connection: { transaction: (fn) => fn({}) },
+      }),
+    },
+    "@/lib/projectMutation": guards,
+    "@/lib/projectFiles": files,
+    "@/models/Notification": {
+      default: { insertMany: (ns) => alerts.push(...ns), updateMany: () => {} },
+    },
+  });
+  const id = crypto.randomUUID();
+  async function send(overrides = {}, user = a, upload = false) {
+    const form = new FormData();
+    form.set(
+      "data",
+      JSON.stringify({
+        id,
+        revision: 0,
+        draft: false,
+        to: [b.id],
+        subject: "Hello",
+        body: "Private",
+        signature: true,
+        keep: [],
+        ...overrides,
+      }),
+    );
+    if (upload) form.append("file", new Blob(["test"]), "report.bin");
+    return route.POST({ user, formData: () => form });
+  }
+  const get = (user, file) =>
+    route.GET({
+      user,
+      nextUrl: {
+        searchParams: new URLSearchParams({ id, ...(file ? { file } : {}) }),
+      },
+    });
+  const patch = (user, action, rest = {}) =>
+    route.PATCH({ user, json: () => ({ id, action, ...rest }) });
+  return { rows, alerts, changes, id, send, get, patch };
+}
+test("Draft attachments are private. Sending once publishes to recipients and prevents stale edits", async () => {
+  const { rows, alerts, id, send, get } = setup();
+  assert.equal((await send({ draft: true }, a, true)).status, 200);
+  assert.equal(alerts.length, 0);
+  const file = rows[0].files[0].id;
+  assert.equal((await get(b, file)).status, 404);
+  assert.equal((await get(c)).status, 404);
+  assert.equal((await send({ revision: 1, to: [a.id] }, b)).status, 409);
+  assert.equal(
+    (await send({ revision: 1, source: id, keep: [file] })).status,
+    200,
+  );
+  assert.equal((await send({ revision: 1 })).status, 409);
+  assert.equal(alerts.length, 1);
+  assert.equal(alerts[0].recipient.userId, b.id);
+  assert.equal(await (await get(b, file)).text(), "test");
+  assert.equal((await get(c, file)).status, 404);
+  const letter = await (await get(b)).json();
+  assert.equal(letter.read, false);
+  assert.equal(letter.readBy, undefined);
+  assert.equal(letter.files[0].bytes, undefined);
+  assert.equal(
+    (await send({ id: crypto.randomUUID(), source: id, keep: [file] }, c))
+      .status,
+    404,
+  );
+});
+test("Sender impersonation, suspended and external recipients are blocked", async () => {
+  const { send, rows } = setup();
+  for (const invalid of [
+    { from: c },
+    { to: [d.id] },
+    { to: ["guest@example.com"] },
+    { to: [] },
+    { to: [a.id] },
+  ])
+    assert.equal((await send(invalid)).status, 400);
+  assert.equal(rows.length, 0);
+});
+test("Personal trash and stars cannot affect another mailbox", async () => {
+  const { send, patch, rows } = setup();
+  await send();
+  assert.equal((await patch(c, "trash")).status, 404);
+  await patch(b, "star");
+  await patch(b, "trash");
+  const sees = (p, f) => sift(mail.folderScope(p.id, f))(rows[0]);
+  assert.ok(sees(a, "Sent") && sees(b, "Trash"));
+  assert.ok(!sees(a, "Trash") && !sees(b, "Inbox") && !sees(b, "Starred"));
+});
+test("Only system Super Admins can manage aliases and they cannot suspend themselves", async () => {
+  const { patch, changes } = setup();
+  const change = {
+    id: b.id,
+    address: b.address,
+    previous: false,
+    local: "ben",
+    disabled: true,
+  };
+  assert.equal((await patch(a, "account", change)).status, 403);
+  assert.equal(
+    (await patch(c, "account", { ...change, id: c.id })).status,
+    400,
+  );
+  assert.equal((await patch(c, "account", change)).status, 200);
+  assert.equal(changes[0][1].$addToSet.reserved, "ben@lunadynamic.com");
+});
+test("Reply all excludes self and deduplicates participants", () => {
+  assert.deepEqual(
+    mail.replyRecipients({ from: a, to: [b, c, c] }, b.id, true),
+    [a.id, c.id],
+  );
+});
+
+test("Provision once, preserve addresses after name changes and block suspended accounts", async () => {
+  const members = [a, b].map((p) => ({
+    _id: p.id,
+    name: p.name,
+    role: "normal",
+    isActive: true,
+    isEmailVerified: true,
+    profileComplete: true,
+  }));
+  const rows = [];
+  const db = {
+    createIndex: async () => {},
+    find: () => ({ toArray: () => rows }),
+    bulkWrite: async (ops) => {
+      for (const { updateOne: o } of ops)
+        rows.push({ ...o.filter, ...o.update.$setOnInsert });
+    },
+  };
+  const { mailStore } = load("../lib/mailStore.ts", {
+    "@/models/User": {
+      default: {
+        find: (q) => ({
+          select: () => ({
+            sort: () => ({ lean: () => members.filter(sift(q)) }),
+          }),
+        }),
+      },
+    },
+    "./organizationStore": {
+      organizationStore: async () => ({
+        company: {
+          findOne: () => ({
+            positions: members.map((p) => ({
+              holder: p._id,
+              title: "Officer",
+              rank: 3,
+            })),
+          }),
+        },
+        connection: { db: { collection: () => db } },
+      }),
+    },
+    "./organization": { inTerm: () => true },
+    "./access": { fullAdmin: () => false },
+    "./lunaMail": mail,
+    "./projectMutation": guards,
+  });
+  const box = await mailStore(members[0]);
+  assert.equal(box.contacts.length, 2);
+  members[0].name = "Renamed";
+  rows[1].disabled = true;
+  const next = await mailStore(members[0]);
+  assert.equal(next.me.address, box.me.address);
+  assert.equal(next.contacts.length, 1);
+  assert.equal(rows.length, 2);
+  await assert.rejects(mailStore(members[1]), /suspended/);
+});
