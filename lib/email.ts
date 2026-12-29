@@ -1,7 +1,8 @@
 // @/lib/email.ts - Updated with HTML content handling
 import { Resend } from 'resend';
 import { getEnvironmentVariable } from './utils';
-import { EmailVerificationTemplate, NotifyTaskAssigned, PasswordResetSuccessTemplate, ResetPasswordEmailTemplate } from '@/components/EmailTemplate';
+import { getAssignmentTemplates } from "./assignmentTemplateStore";
+import { renderNotice } from "./assignmentTemplates";
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
@@ -45,84 +46,33 @@ const truncateText = (text: string, maxLength: number = 300): string => {
 
 export async function sendProjectMention(email: string, actor: string, path: string, id: string) {
   const link = new URL(path, getEnvironmentVariable("APP_ORIGIN")).href;
-  const subject = actor.replace(/[\r\n]+/g, " ").slice(0, 120) + " just mentioned you in a comment";
+  const { mention } = await getAssignmentTemplates();
+  const content = renderNotice("mention", mention, { actor: actor.replace(/[\r\n]+/g, " ").slice(0, 120) }, { link });
   const { error } = await resend.emails.send({
     from: process.env.FROM_EMAIL || "no-reply@lunadynamic.com",
-    to: email, subject, text: subject + ".\n\nOpen conversation\n" + link,
+    to: email, ...content,
   }, { idempotencyKey: "project-mention/" + id });
   if (error) throw error;
 }
 
 export async function sendLoginCode(email: string, code: string) {
+  const { login } = await getAssignmentTemplates();
   const { error } = await resend.emails.send({
-    from: process.env.FROM_EMAIL || 'no-reply@lunadynamic.com',
-    to: email, subject: "Luna Admin sign-in code",
-    text: "Your sign-in code is " + code + ". It expires in 10 minutes. Keep it private.",
+    from: process.env.FROM_EMAIL || "no-reply@lunadynamic.com",
+    to: email, ...renderNotice("login", login, {}, { code }),
   });
   if (error) throw error;
 }
 
 export async function sendVerificationEmail(email: string, code: string) {
-  try {
-    const { error } = await resend.emails.send({
-      from: process.env.FROM_EMAIL || 'no-reply@lunadynamic.com',
-      to: email,
-      subject: 'Verify Your Email Address',
-      html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-          <h2>Email Verification</h2>
-          <p>Thank you for registering! Please use the following verification code to complete your registration:</p>
-          <div style="background-color: #f4f4f4; padding: 20px; text-align: center; font-size: 24px; font-weight: bold; letter-spacing: 5px; margin: 20px 0;">
-            ${code}
-          </div>
-          <p>This code will expire in 24 hours.</p>
-          <p>If you didn't create an account, please ignore this email.</p>
-        </div>
-      `,
-    });
-    if (error) throw error;
-  } catch {
-    throw new Error('Failed to send verification email');
-  }
-}
-
-export async function sendPasswordResetEmail(email: string, code: string) {
-  try {
-    await resend.emails.send({
-      from: process.env.FROM_EMAIL || 'no-reply@lunadynamic.com',
-      to: email,
-      subject: 'Password Reset Request',
-      html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-          <h2>Password Reset</h2>
-          <p>You requested a password reset. Please use the following code to reset your password:</p>
-          <div style="background-color: #f4f4f4; padding: 20px; text-align: center; font-size: 24px; font-weight: bold; letter-spacing: 5px; margin: 20px 0;">
-            ${code}
-          </div>
-          <p>This code will expire in 1 hour.</p>
-          <p>If you didn't request a password reset, please ignore this email.</p>
-        </div>
-      `,
-    });
-  } catch (error) {
-    throw new Error('Failed to send password reset email');
-  }
-}
-
-export async function sendConfirmationStartupEmail({email, token, name}:{email:string, token: string, name:string}) {
-  const confirmationUrl = `${getEnvironmentVariable('APP_ORIGIN')}/email/verify?token=${token}`;
-  const { data, error } = await resend.emails.send({
-    from: "lunadynamic <verification@lunadynamic.com>",
-    to: [email],
-    subject: "Confirm your Email",
-    react: EmailVerificationTemplate({  confirmationUrl, username: name, }),
+  const { verification } = await getAssignmentTemplates();
+  const { error } = await resend.emails.send({
+    from: process.env.FROM_EMAIL || "no-reply@lunadynamic.com",
+    to: email, ...renderNotice("verification", verification, {}, { code }),
   });
-
-  if (error) throw error;
-  return data;
+  if (error) throw new Error("Failed to send verification email");
 }
 
-// Updated function to handle HTML content properly
 export async function NOtifyAdminuser({
   email, 
   name: sender, 
@@ -140,32 +90,15 @@ export async function NOtifyAdminuser({
   const plainDescription = stripHtmlTags(description);
   const truncatedDescription = truncateText(plainDescription, 250);
   
-  // Log for debugging
-
-  try {
-    const { data, error } = await resend.emails.send({
-      from: "lunadynamic <newtasks@lunadynamic.com>",
-      to: [email],
-      subject: "New Task Assigned - Luna",
-      react: NotifyTaskAssigned({  
-        description: truncatedDescription, // Use plain text version
-        sender, 
-        title, 
-        username 
-      }),
-      headers: {
-        'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click'
-      }
-    });
-
-    if (error) {
-      throw error;
-    }
-
-    return data;
-  } catch (error) {
-    throw error;
-  }
+  const { task } = await getAssignmentTemplates();
+  const { data, error } = await resend.emails.send({
+    from: "lunadynamic <newtasks@lunadynamic.com>",
+    to: [email],
+    ...renderNotice("task", task, { name: username, sender, title, description: truncatedDescription }),
+    headers: { "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
+  });
+  if (error) throw error;
+  return data;
 }
 
 // Updated function for multiple users
@@ -229,36 +162,23 @@ export function getEmailContentPreview(htmlContent: string, maxLength: number = 
 
 // 
 export async function SendPWDResetEmail({token, email, name}:{token:string, email:string, name:string}){
-  const confirmationUrl = `${getEnvironmentVariable('APP_ORIGIN')}/auth/reset-password?token=${token}`;
+  const { reset } = await getAssignmentTemplates();
+  const link = new URL("/auth/reset-password", getEnvironmentVariable("APP_ORIGIN"));
+  link.searchParams.set("token", token);
   const { data, error } = await resend.emails.send({
     from: "lunadynamic <reset-password@lunadynamic.com>",
-    to: [email],
-    subject: "Reset Your password",
-    react: ResetPasswordEmailTemplate({  resetUrl:confirmationUrl, username: name, }),
-    headers: {
-      'List-Unsubscribe': `<${confirmationUrl}>`,
-      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click'
-    }
+    to: [email], ...renderNotice("reset", reset, { name }, { link: link.href }),
   });
-
   if (error) throw error;
   return data;
 }
 
-
-export async function sendPasswordChangedEmail({ email, name}:{ email:string, name:string}){
-
+export async function sendPasswordChangedEmail({ email, name }: { email: string; name: string }) {
+  const { changed } = await getAssignmentTemplates();
   const { data, error } = await resend.emails.send({
     from: "lunadynamic <reset-password@lunadynamic.com>",
-    to: [email],
-    subject: "Password Changed Successfully",
-    react: PasswordResetSuccessTemplate({   username: name, }),
-    headers: {
-      
-      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click'
-    }
+    to: [email], ...renderNotice("changed", changed, { name }),
   });
-
   if (error) throw error;
   return data;
 }

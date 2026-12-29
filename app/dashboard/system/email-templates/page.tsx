@@ -2,8 +2,13 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { defaults, kinds, labels, problem, renderEmail, sender, tokens, type Copy, type Kind, type Templates } from "@/lib/assignmentTemplates";
+import { actions, defaults, labels, problem, renderNotice, securityNotes, tokens, type Copy, type Kind, type Templates } from "@/lib/assignmentTemplates";
 
+const groups: Record<string, Kind[]> = {
+  "Projects and tasks": ["owner", "chief", "member", "mention", "task"],
+  "Company and membership": ["appointment", "birthday", "welcome", "registration", "review", "documents"],
+  "Account security": ["verification", "login", "reset", "changed"],
+};
 const path = "/api/system/email-templates";
 const field = "mt-1 block w-full rounded-lg border border-slate-300 p-3 text-sm font-normal leading-6 focus:outline-blue-600";
 const button = "rounded-lg border border-blue-200 px-3 py-2 text-sm font-medium text-blue-900 hover:bg-blue-50 disabled:opacity-50";
@@ -30,11 +35,17 @@ export default function EmailTemplates() {
   const changed = (key: Kind) => published && (draft[key].body !== published[key].body || draft[key].subject !== published[key].subject);
   const issue = problem(kind, copy);
   const role = kind === "member" ? "Technical Support (Engineering)" : labels[kind];
-  const preview = kind === "appointment" ? renderEmail(copy, {
-    name: "Enock Kiptoo", role: "Chief Technical Officer", department: "Engineering",
-  }, "https://admin.lunadynamic.com/dashboard/position") : renderEmail(copy, {
-    name: "Enock Kiptoo", role, roles: role, project: "Luna Flight Systems",
-  }, "https://admin.lunadynamic.com/dashboard/projects");
+  const preview = renderNotice(kind, copy, {
+    name: "Enock Kiptoo", role: kind === "appointment" ? "Chief Technical Officer" : role,
+    department: "Engineering", roles: role, project: "Luna Flight Systems",
+    sender: "Alex Morgan", actor: "Alex Morgan", description: "Review the flight test results.",
+    title: kind === "task" ? "Flight test report" : labels[kind],
+    message: kind === "documents" ? "Your membership certificate is attached." : "Your registration is ready for review.",
+  }, {
+    link: actions[kind] ? "https://admin.lunadynamic.com/dashboard" : undefined,
+    code: kind === "login" || kind === "verification" ? "123456" : undefined,
+    attached: kind === "welcome",
+  });
 
   function update(patch: Partial<Copy>) {
     setDraft({ ...draft, [kind]: { ...copy, ...patch } });
@@ -75,31 +86,40 @@ export default function EmailTemplates() {
     <Link href="/dashboard/system" className="text-sm font-medium text-blue-800">Back to System overview</Link>
     <header>
       <h1 className="text-3xl font-bold tracking-tight">Email templates</h1>
-      <p className="mt-2 text-sm text-slate-600">Edit assignment emails sent from {sender}. Changes apply to future sends and resends.</p>
+      <p className="mt-2 text-sm text-slate-600">Edit automatic emails. Published changes apply to future sends and resends.</p>
     </header>
     {!published ? <p role="status">{message || "Loading templates..."}</p> : <>
-      <nav aria-label="Email type" className="flex flex-wrap gap-2">
-        {kinds.map(k => <button key={k} disabled={busy} aria-pressed={kind === k}
-          className={kind === k ? "rounded-lg bg-blue-800 px-3 py-2 text-sm font-medium text-white" : button}
-          onClick={() => { setKind(k); active.current = "body"; setMessage(""); }}>{labels[k]}{changed(k) ? " *" : ""}</button>)}
-      </nav>
+      <label className="block max-w-md font-semibold">Email type
+        <select className={field} value={kind} disabled={busy} onChange={event => {
+          setKind(event.target.value as Kind);
+          active.current = "body";
+          setMessage("");
+        }}>
+          {Object.entries(groups).map(([group, items]) => <optgroup key={group} label={group}>
+            {items.map(k => <option key={k} value={k}>{labels[k]}{changed(k) ? " *" : ""}</option>)}
+          </optgroup>)}
+        </select>
+      </label>
       <div className="grid gap-5 lg:grid-cols-2">
         <fieldset disabled={busy} className="min-w-0 space-y-4 rounded-2xl border border-blue-100 bg-white p-5">
           <label className="block font-semibold">Subject
             <input className={field} ref={subject} maxLength={180} value={copy.subject}
               onFocus={() => active.current = "subject"} onChange={e => update({ subject: e.target.value })}/>
           </label>
-          <div>
+          {tokens(kind).length > 0 && <div>
             <p className="mb-2 text-sm text-slate-600">Place the cursor in the subject or message, then insert a field.</p>
             <div className="flex flex-wrap gap-2">{tokens(kind).map(t =>
               <button key={t} className={button} onClick={() => insert(t)}>{'{{' + t + '}}'}</button>)}</div>
-            {kind !== "appointment" && <p className="mt-2 text-xs text-slate-600">Use {"{{role}}"} for the first role or {"{{roles}}"} for all new roles.</p>}
-          </div>
+            {tokens(kind).includes("roles") && <p className="mt-2 text-xs text-slate-600">Use {"{{role}}"} for the first role or {"{{roles}}"} for all new roles.</p>}
+          </div>}
           <label className="block font-semibold">Message
             <textarea ref={body} className={field} rows={12} maxLength={6000} value={copy.body}
               onFocus={() => active.current = "body"} onChange={e => update({ body: e.target.value })}/>
           </label>
-          <p className="text-xs text-slate-600">The dashboard button is included automatically. Drafts marked * are lost if you leave this page.</p>
+          <p className="text-xs text-slate-600">{securityNotes[kind] && "The system adds the security details automatically. "}
+            {actions[kind] && "The system adds the " + actions[kind] + " button. "}
+            {tokens(kind).includes("message") && "Keep {{message}} for the individual notice. "}
+            Drafts marked * are lost if you leave this page.</p>
           <div className="flex flex-wrap gap-2">
             <button disabled={!!issue || !changed(kind)} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
               onClick={publish}>{busy ? "Publishing..." : "Publish template"}</button>
@@ -115,9 +135,8 @@ export default function EmailTemplates() {
           <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
             <div className="border-b p-4">
               <p className="break-words font-semibold">{preview.subject}</p>
-              <p className="mt-1 text-sm text-slate-600">From {sender}</p>
             </div>
-            <iframe sandbox="" title="Sample assignment email" srcDoc={preview.html} className="h-[30rem] w-full"/>
+            <iframe sandbox="" title="Sample email" srcDoc={preview.html} className="h-[30rem] w-full"/>
           </div>
         </section>
       </div>

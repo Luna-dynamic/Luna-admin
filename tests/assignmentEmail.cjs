@@ -118,3 +118,113 @@ test("system template access, version conflict and per-template publishing",asyn
   assert.equal((await route.POST(request("super_admin","system",1))).status,200);
   assert.equal(current.version,2);
 });
+
+test("older publications retain their edits and gain all missing templates", async () => {
+  const original = { subject: "Custom", body: "Hello {{name}}" };
+  const store = load("../lib/assignmentTemplateStore.ts", {
+    "./assignmentTemplates": templates,
+    "./organizationStore": { organizationStore: async () => ({
+      connection: { db: { collection: () => ({ findOne: async () => ({ version: 3, member: original }) }) } },
+    }) },
+  });
+  const current = await store.getAssignmentTemplates();
+  assert.deepEqual(current.member, original);
+  for (const kind of templates.kinds) assert.equal(templates.problem(kind, current[kind]), "");
+  assert.ok(templates.problem("documents", { subject: "New", body: "Hello" }));
+  assert.ok(templates.problem("login", { subject: "{{code}}", body: "Hello" }));
+});
+
+test("birthday delivery uses published copy, escapes names and sends once per day", async () => {
+  const sent = [];
+  const keys = new Set();
+  const deliveries = {
+    insertOne: async entry => {
+      if (keys.has(entry._id)) throw { code: 11000 };
+      keys.add(entry._id);
+    },
+    updateOne: async () => {},
+  };
+  const worker = load("../lib/birthdays.ts", {
+    "@/lib/db": { connectDB: async () => ({ connection: { db: { collection: () => deliveries } } }) },
+    "@/models/User": { default: { find: () => ({ select: async () => [{ _id: "a", name: "A & B", email: "a@example.test" }] }) } },
+    "@/models/Notification": { default: { create: async () => {} } },
+    "./assignmentTemplates": templates,
+    "./assignmentTemplateStore": { getAssignmentTemplates: async () => ({
+      birthday: { subject: "Celebrate {{name}}", body: "Enjoy your day, {{name}}!" },
+    }) },
+    resend: { Resend: class { emails = { send: async mail => { sent.push(mail); return {}; } }; } },
+  });
+  const now = new Date("2026-12-29T05:00:00Z");
+  assert.equal((await worker.sendBirthdays(now)).sent, 1);
+  assert.equal((await worker.sendBirthdays(now)).sent, 0);
+  assert.equal(sent[0].subject, "Celebrate A & B");
+  assert.match(sent[0].html, /Enjoy your day, A &amp; B!/);
+  assert.doesNotMatch(sent[0].html, /<a /);
+});
+
+test("published account emails keep secrets out of subjects and preserve links and expiry", async () => {
+  const sent = [];
+  const published = { ...templates.defaults };
+  for (const kind of ["login", "verification", "reset", "changed", "task", "mention"]) {
+    published[kind] = { subject: kind, body: "Custom " + templates.defaults[kind].body };
+  }
+  const mail = load("../lib/email.ts", {
+    "./utils": { getEnvironmentVariable: () => "https://example.test" },
+    "./assignmentTemplates": templates,
+    "./assignmentTemplateStore": { getAssignmentTemplates: async () => published },
+    resend: { Resend: class { emails = { send: async item => { sent.push(item); return {}; } }; } },
+  });
+  const email = "a@example.test";
+  await mail.sendLoginCode(email, "987654");
+  await mail.sendVerificationEmail(email, "123456");
+  await mail.SendPWDResetEmail({ email, name: "Alex", token: "test-token" });
+  await mail.sendPasswordChangedEmail({ email, name: "Alex" });
+  await mail.NOtifyAdminuser({ email, name: "Sam", username: "Alex", title: "Review", description: "<b>Report</b>" });
+  await mail.sendProjectMention(email, "Sam", "/dashboard/projects/a", "id");
+  assert.deepEqual(sent.map(item => item.subject), ["login", "verification", "reset", "changed", "task", "mention"]);
+  assert.ok(sent.every(item => item.text.startsWith("Custom ")));
+  assert.match(sent[0].text, /987654[\s\S]*10 minutes/);
+  assert.match(sent[1].text, /123456[\s\S]*24 hours/);
+  assert.match(sent[2].html, /https:\/\/example.test\/auth\/reset-password\?token=test-token/);
+  assert.match(sent[4].text, /Review\nReport/);
+  assert.match(sent[5].text, /Open conversation\nhttps:\/\/example.test\/dashboard\/projects\/a/);
+});
+
+test("registration and document deliveries use their own templates and preserve attachments", async () => {
+  const sent = [];
+  const published = { ...templates.defaults };
+  const queue = ["welcome", "documents", "review", "registration"].map(kind => {
+    published[kind] = { subject: kind + " for {{name}}", body: "Update: {{message}}" };
+    return {
+      _id: kind, recipient: { userId: "a", name: "Alex", email: "a@example.test" },
+      title: "Update", message: "Your details", actionUrl: kind === "review" ? "/dashboard/organization" : "/profile",
+      metadata: { welcome: kind === "welcome", resendDocuments: kind === "documents" ? ["certificate"] : undefined },
+    };
+  });
+  const original = process.env.RESEND_API_KEY;
+  process.env.RESEND_API_KEY = "test";
+  try {
+    const worker = load("../lib/registrationMail.ts", {
+      "./assignmentTemplates": templates,
+      "./assignmentTemplateStore": { getAssignmentTemplates: async () => published },
+      "./membershipTemplates": load("../lib/membershipTemplates.ts"),
+      "./membershipDocuments": { membershipFiles: async () => ({
+        certificate: { buffer: Buffer.from("test") }, agreement: { buffer: Buffer.from("test") },
+      }) },
+      "@/models/User": { default: { findOne: () => ({ select: async () => ({ _id: "a", email: "a@example.test" }) }) } },
+      "@/models/Notification": { default: {
+        find: () => ({ sort: () => ({ limit: () => ({ lean: async () => queue }) }) }),
+        updateOne: async () => ({ modifiedCount: 1 }),
+      } },
+      resend: { Resend: class { emails = { send: async mail => { sent.push(mail); return { data: { id: "ref" } }; } }; } },
+    });
+    await worker.sendRegistrationEmails("a", queue.map(item => item._id));
+    assert.deepEqual(sent.map(item => item.subject), queue.map(item => item._id + " for Alex"));
+    assert.ok(sent.every(item => item.text.startsWith("Update: Your details")));
+    assert.deepEqual(sent.map(item => item.attachments?.length), [2, 1, undefined, undefined]);
+    assert.match(sent[2].text, /Review applicant profile/);
+  } finally {
+    if (original === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = original;
+  }
+});

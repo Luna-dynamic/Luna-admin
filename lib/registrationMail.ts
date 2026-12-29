@@ -1,3 +1,5 @@
+import { getAssignmentTemplates } from "./assignmentTemplateStore";
+import { renderNotice } from "./assignmentTemplates";
 import { Resend } from "resend";
 import { membershipFiles } from "./membershipDocuments";
 import { documentTypes, documentLabels, type DocumentType } from "./membershipTemplates";
@@ -28,8 +30,6 @@ export async function notifyRegistration(session: ClientSession, actor: IUser, h
   })), { session });
   return records.map(item => String(item._id));
 }
-
-const escape = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
 function deliveryProblem(error: { name: string; message: string }) {
   const description = error.message.toLowerCase();
@@ -83,6 +83,7 @@ export async function sendRegistrationEmails(holder?: string, ids?: string[]) {
   };
   const queue = await Notification.find(query).sort({ createdAt: 1 }).limit(30).lean();
   if (!queue.length) return;
+  const templates = await getAssignmentTemplates();
   const key = process.env.RESEND_API_KEY?.trim();
   const mail = key ? new Resend(key) : undefined;
   for (const item of queue) {
@@ -119,25 +120,14 @@ export async function sendRegistrationEmails(holder?: string, ids?: string[]) {
           filename: documentLabels[type] + ".pdf", content: Buffer.from(files[type].buffer).toString("base64"),
           contentType: "application/pdf",
         }));
-        const subject = registrationEmailCopy(item.title);
-        const message = registrationEmailCopy(item.message);
-        const greeting = "Dear " + item.recipient.name + ",";
-        const body = welcome
-          ? "Welcome to Luna Dynamics! We’re so glad you’re here. Your registration is complete, and you’re officially part of our team.\n\n" +
-            message + (attachments ? "\n\nYour membership certificate and service agreement are attached. You can also download them from My profile." : "") + "\n\nWe’re excited to learn from you and see what we’ll accomplish together. Take your time getting to know your workspace, and please reach out to your supervisor whenever you need a hand."
-          : message;
-        const action = resend ? "Open my profile" : welcome ? "Open your workspace" : item.actionUrl.startsWith("/dashboard/organization") ? "Review applicant profile" : "View registration status";
-        const closing = welcome ? "With a warm welcome,\nThe Luna Dynamics team" : "Luna Dynamics";
-        const text = [greeting, body, action + "\n" + link, closing].join("\n\n");
-        const html = `<div style="font-family:Arial,sans-serif;color:#142752;line-height:1.6;max-width:620px;margin:auto;padding:24px">
-          <div style="border-top:4px solid #1755b5;padding-top:18px;font-weight:bold;letter-spacing:2px">LUNA DYNAMICS</div>
-          <h1 style="font-size:24px;color:#163e88">${escape(subject)}</h1><p>${escape(greeting)}</p>
-          <p>${escape(body).replaceAll("\n", "<br>")}</p>
-          <p><a href="${escape(link)}" style="display:inline-block;background:#1755b5;border-radius:8px;color:#fff;padding:12px 20px;text-decoration:none">${action}</a></p>
-          <p>${escape(closing).replaceAll("\n", "<br>")}</p></div>`;
+        const kind = resend ? "documents" : welcome ? "welcome" :
+          item.actionUrl.startsWith("/dashboard/organization") ? "review" : "registration";
+        const content = renderNotice(kind, templates[kind], {
+          name: item.recipient.name, title: registrationEmailCopy(item.title), message: registrationEmailCopy(item.message),
+        }, { link, attached: welcome && !!attachments });
         const { data, error } = await mail.emails.send({
           from: process.env.FROM_EMAIL?.trim() || "no-reply@lunadynamic.com",
-          to: person.email, subject, text, html, attachments,
+          to: person.email, ...content, attachments,
         }, { idempotencyKey: "registration/" + String(item._id) });
         if (error) {
           problem = deliveryProblem(error);

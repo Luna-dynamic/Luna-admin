@@ -1,6 +1,8 @@
 import { connectDB } from "@/lib/db";
 import User from "@/models/User";
 import Notification from "@/models/Notification";
+import { getAssignmentTemplates } from "./assignmentTemplateStore";
+import { renderNotice } from "./assignmentTemplates";
 import { Resend } from "resend";
 
 export async function sendBirthdays(now = new Date()) {
@@ -11,6 +13,8 @@ export async function sendBirthdays(now = new Date()) {
     isActive: true, isEmailVerified: true, profileComplete: true,
     dateOfBirth: { $regex: date.slice(4) + "$" },
   }).select("name email");
+  if (!people.length) return { sent: 0 };
+  const { birthday } = await getAssignmentTemplates();
   const mail = new Resend(process.env.RESEND_API_KEY);
   let sent = 0;
   for (const person of people) {
@@ -22,17 +26,17 @@ export async function sendBirthdays(now = new Date()) {
       if ((error as { code?: number }).code === 11000) continue;
       throw error;
     }
-    const message = "Happy birthday, " + person.name + "! Wishing you a wonderful day and a rewarding year ahead. From everyone at Luna Dynamics.";
     try {
+      const content = renderNotice("birthday", birthday, { name: person.name });
       const result = await mail.emails.send({
         from: process.env.FROM_EMAIL || "no-reply@lunadynamic.com",
-        to: person.email, subject: "Happy birthday from Luna Dynamics", text: message,
+        to: person.email, ...content,
       }, { idempotencyKey: "birthday-" + key });
       if (result.error) throw new Error("Birthday email delivery failed");
       await deliveries.updateOne({ _id: key }, { $set: { sent: true } });
       sent++;
       await Notification.create({
-        type: "system_announcement", title: "Happy birthday!", message,
+        type: "system_announcement", title: "Happy birthday!", message: content.text,
         recipient: { userId: person._id, name: person.name, email: person.email },
       }).catch(() => console.error("Birthday notification failed"));
     } catch {
