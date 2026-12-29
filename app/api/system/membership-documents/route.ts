@@ -14,7 +14,8 @@ export const GET = withAuth(async () => NextResponse.json(await getTemplates(), 
 }), access);
 
 export const POST = withAuth(async (request: Request) => {
-  const parsed = templateSchema.safeParse(await request.json().catch(() => null));
+  const body = await request.json().catch(() => null);
+  const parsed = templateSchema.safeParse(body);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     return NextResponse.json({ message: "Check " + (issue.path[0] || "the template") + ". " + issue.message }, { status: 400 });
@@ -23,10 +24,10 @@ export const POST = withAuth(async (request: Request) => {
   if (preview && preview !== "certificate" && preview !== "agreement") {
     return NextResponse.json({ message: "Choose a document to preview." }, { status: 400 });
   }
-  const draft = parsed.data;
   const current = await getTemplates();
+  const draft = { ...parsed.data, card: body.card ?? current.card };
   if (!preview && current.version !== draft.version) return conflict();
-  if (!preview && Object.keys(draft).every(key => draft[key as keyof typeof draft] === current[key as keyof typeof draft])) {
+  if (!preview && JSON.stringify(draft) === JSON.stringify(templateSchema.parse(current))) {
     return NextResponse.json({ message: "No changes to publish." }, { status: 400 });
   }
   let files;

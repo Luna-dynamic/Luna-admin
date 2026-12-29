@@ -11,7 +11,22 @@ export const fields = {
   company: "Company name",
 };
 
+const color = z.string().regex(/^#[0-9a-f]{6}$/i);
+export const cardSchema = z.object({
+  company: z.string().trim().min(1).max(36).regex(/^[^\r\n{}]+$/),
+  email: z.string().trim().email().max(52),
+  nameColor: color, titleColor: color, contactColor: color,
+  uppercaseName: z.boolean(), showDepartment: z.boolean(),
+}).strict();
+export type CardTemplate = z.infer<typeof cardSchema>;
+export const defaultCard: CardTemplate = {
+  company: "Luna Dynamics Ltd.", email: "info.lunadynamics@gmail.com",
+  nameColor: "#000000", titleColor: "#d10405", contactColor: "#050000",
+  uppercaseName: false, showDepartment: false,
+};
+
 export const initialTemplates = {
+  card: defaultCard,
   version: 1,
   company: "Luna Dynamics Limited",
   contact: "Engineering Africa's Next Generation of Solutions\nAerospace • Autonomous Systems • Robotics • AI • Manufacturing • Research & Innovation\nTel. +254 797 344 147\ninfo.lunadynamics@gmail.com",
@@ -41,6 +56,7 @@ This contract is sent as a digital version and requires no physical signing or s
 
 const text = (length: number) => z.string().trim().min(1).max(length);
 export const templateSchema = z.object({
+  card: cardSchema.default(defaultCard),
   version: z.number().int().positive(),
   company: text(90), contact: text(380), certificateTitle: text(100), certificateBody: text(700),
   agreementTitle: text(100), subject: text(240), agreementBody: text(16000), closing: text(240),

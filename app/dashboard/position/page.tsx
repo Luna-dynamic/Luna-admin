@@ -56,6 +56,7 @@ export default function PositionPage() {
           {choice.label}<ArrowRight size={17} className="shrink-0"/>
         </button>)}
       </div>}
+      <a href="/profile#membership-documents" className="block font-medium text-blue-800 underline">My membership documents</a>
       {user.profileComplete && <Handovers/>}
       {message && <p role="alert" className="text-red-700">{message}</p>}
       <button className="text-sm flex items-center gap-2 text-slate-600" onClick={logout}><LogOut size={16}/>Sign out</button>

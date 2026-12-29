@@ -186,9 +186,20 @@ function agreement(template: Templates, member: MemberFields, image: Uint8Array)
   return doc;
 }
 
-export async function membershipPDFs(template: Templates, details: Omit<MemberFields, "company">) {
+export async function membershipPDFs(template: Templates, details: Omit<MemberFields, "company">, preview = false) {
   const member = { ...details, company: template.company };
   const image = await logo();
-  const render = (doc: jsPDF) => Buffer.from(doc.output("arraybuffer"));
+  const render = (doc: jsPDF) => {
+    if (preview) {
+      for (let page = 1; page <= doc.getNumberOfPages(); page++) {
+        doc.setPage(page);
+        const width = doc.internal.pageSize.getWidth();
+        doc.setFillColor(red).rect(0, 0, width, 17, "F");
+        doc.setTextColor("#ffffff").setFont("helvetica", "bold").setFontSize(9)
+          .text("PREVIEW ONLY - NOT ISSUED BY HR", width / 2, 12, { align: "center" });
+      }
+    }
+    return Buffer.from(doc.output("arraybuffer"));
+  };
   return { certificate: render(certificate(template, member, image)), agreement: render(agreement(template, member, image)) };
 }

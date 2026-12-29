@@ -5,7 +5,7 @@ import { withAuth } from "@/lib/api-middleware";
 import User, { IUser } from "@/models/User";
 import { ensurePF, canReservePF } from "@/lib/staffNumber";
 import { positionTitle } from "@/lib/businessCard";
-import { membershipRecord } from "@/lib/membershipDocuments";
+import { personalIssues, getTemplates } from "@/lib/membershipDocuments";
 
 type Request = NextRequest & { user: IUser };
 const input = z.object({
@@ -22,22 +22,22 @@ const error = (message: string) => NextResponse.json({ message }, { status: 400 
 
 async function profile(request: Request) {
   const user = await User.findById(request.user._id).select("+dateOfBirth +country +city +postalCode +idKind");
-  const documents = await membershipRecord(String(user._id), undefined, undefined, false);
+  const [issues, templates] = await Promise.all([personalIssues(String(user._id)), getTemplates()]);
   const access = request.user.organization;
   // Only current appointments from the authenticated account, never system access or a reporting branch.
-  const cardPositions = documents ? (access?.choices || []).flatMap(choice => choice.title
-    ? [{ id: choice.id, title: positionTitle(choice.title, choice.department || "") }] : []) : [];
+  const cardPositions = (access?.choices || []).flatMap(choice => choice.title && !choice.external
+    ? [{ id: choice.id, title: positionTitle(choice.title, choice.department || ""), department: choice.department }] : []);
   const selected = cardPositions.findIndex(p => p.id === access?.selected);
   if (selected > 0) cardPositions.unshift(...cardPositions.splice(selected, 1));
   return NextResponse.json({ user: {
     cardPositions,
-    hasMembershipDocuments: !!documents,
+    issues, cardTemplate: templates.card,
     name: user.name, email: user.email, phone: user.phone, dateOfBirth: user.dateOfBirth,
     country: user.country, city: user.city, postalCode: user.postalCode, idKind: user.idKind,
     avatar: user.avatar, profileComplete: user.profileComplete, pfNumber: await ensurePF(user),
     multifactorAuthentication: !!user.multifactorAuthentication,
     role: user.role, canReservePF: canReservePF(user),
-  } });
+  } }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 async function save(request: Request) {

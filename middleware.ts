@@ -59,7 +59,7 @@ export async function middleware(request: NextRequest) {
       return createRedirectResponse(request, "/dashboard" + pathname + request.nextUrl.search);
     }
     const mode = authResult.user?.access?.mode;
-    if ((mode === "waiting" || mode === "special") && pathname === "/profile") return NextResponse.next();
+    if (pathname === "/profile") return NextResponse.next();
     if (mode === "special" && authResult.user?.access?.projectRole) {
       if (pathname === "/dashboard/position") return NextResponse.next();
       if (!authResult.user.profileComplete) return createRedirectResponse(request, "/profile");

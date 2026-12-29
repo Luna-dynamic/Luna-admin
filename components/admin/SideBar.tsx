@@ -93,6 +93,12 @@ const Sidebar: React.FC<SidebarProps> = ({
         router.push("/profile");
       },
     },
+    {
+      id: "membership",
+      label: "Membership documents",
+      icon: User,
+      action: () => router.push("/profile#membership-documents"),
+    },
     ...(user?.access ? [{
       id: "handovers", label: "Position handovers", icon: LucideWorkflow,
       action: () => router.push("/dashboard/position"),

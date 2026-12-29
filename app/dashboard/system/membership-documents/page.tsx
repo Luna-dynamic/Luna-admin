@@ -2,16 +2,17 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { documentLabels, documentTypes, fields, type DocumentType, type Templates } from "@/lib/membershipTemplates";
+import BusinessCard from "@/components/BusinessCard";
+import { defaultCard, type CardTemplate, documentLabels, documentTypes, fields, type DocumentType, type Templates } from "@/lib/membershipTemplates";
 
 const path = "/api/system/membership-documents";
 const input = "mt-1 block w-full rounded-xl border border-slate-300 bg-white p-3 text-sm font-normal leading-6 focus:outline-2 focus:outline-blue-600";
 const button = "rounded-lg border border-blue-300 bg-white px-4 py-2 font-medium text-blue-900 disabled:opacity-50";
-type TextField = Exclude<keyof Templates, "version">;
+type TextField = Exclude<keyof Templates, "version" | "card">;
 
 export default function MembershipTemplates() {
   const [draft, setDraft] = useState<Templates>();
-  const [tab, setTab] = useState<DocumentType>("certificate");
+  const [tab, setTab] = useState<DocumentType | "card">("certificate");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const active = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null);
@@ -34,6 +35,11 @@ export default function MembershipTemplates() {
     setMessage("");
   }
 
+  function changeCard(values: Partial<CardTemplate>) {
+    setDraft(previous => previous && { ...previous, card: { ...previous.card, ...values } });
+    setMessage("");
+  }
+
   function insert(token: string) {
     const target = active.current;
     if (!target || !target.isConnected) return setMessage("Select a text field before inserting a value.");
@@ -48,7 +54,7 @@ export default function MembershipTemplates() {
   }
 
   async function save(showPreview: boolean) {
-    if (!draft || busy || (!showPreview && !window.confirm("Publish both templates for future registrations?"))) return;
+    if (!draft || busy || (!showPreview && !window.confirm("Publish all template changes? Card changes apply to all members on their next preview. Previously issued PDF originals stay unchanged."))) return;
     setMessage("");
     setBusy(true);
     try {
@@ -84,13 +90,40 @@ export default function MembershipTemplates() {
     <Link href="/dashboard/system" className="text-blue-800">Back to System overview</Link>
     <h1 className="text-3xl font-bold">Membership documents</h1>
     {draft && <>
-      <p>Published version {draft.version}. HR approval issues both PDFs using the latest published version. Previously issued copies stay available.</p>
+      <p>Published version {draft.version}. Card changes apply to all members. Certificate and agreement changes apply to future issues only.</p>
       <div className="flex flex-wrap gap-2">
         {documentTypes.map(type => <button key={type} aria-pressed={tab === type} disabled={busy}
           className={tab === type ? "rounded-lg bg-blue-800 px-4 py-2 font-medium text-white" : button}
           onClick={() => { setTab(type); setPreview(""); setMessage(""); active.current = null; }}>{documentLabels[type]}</button>)}
+        <button aria-pressed={tab === "card"} disabled={busy}
+          className={tab === "card" ? "rounded-lg bg-blue-800 px-4 py-2 font-medium text-white" : button}
+          onClick={() => { setTab("card"); setMessage(""); setPreview(""); active.current = null; }}>Business card</button>
       </div>
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_250px]">
+      {tab === "card" ? <section className="space-y-4 rounded-2xl border border-blue-100 bg-white p-5">
+        <p className="text-sm text-slate-600">Each card uses the member's saved name, phone number and full position. Both QR codes link to www.lunadynamic.com.</p>
+        <fieldset className="grid gap-4 sm:grid-cols-2" disabled={busy}>
+          <label>Company name<input className={input} value={draft.card.company} maxLength={36}
+            onChange={e => changeCard({ company: e.target.value })}/></label>
+          <label>Contact email<input className={input} type="email" value={draft.card.email} maxLength={52}
+            onChange={e => changeCard({ email: e.target.value })}/></label>
+          <label><input type="checkbox" checked={draft.card.uppercaseName}
+            onChange={e => changeCard({ uppercaseName: e.target.checked })}/> Uppercase member name</label>
+          <label><input type="checkbox" checked={draft.card.showDepartment}
+            onChange={e => changeCard({ showDepartment: e.target.checked })}/> Include department after position</label>
+          <div className="flex flex-wrap gap-5 sm:col-span-2">
+            {(["nameColor", "titleColor", "contactColor"] as const).map((key, i) =>
+              <label key={key} className="flex items-center gap-2 text-sm">
+                <input type="color" value={draft.card[key]} onChange={e => changeCard({ [key]: e.target.value })}/>
+                {["Name and company", "Position", "Phone and email"][i]}</label>)}
+            <button className={button} onClick={() => changeCard(defaultCard)}>Restore card defaults</button>
+          </div>
+        </fieldset>
+        <BusinessCard sample template={draft.card} name="Alex Morgan" phone="+254700000000" positions={[
+          { id: "support", title: "Technical Support", department: "Engineering" },
+          { id: "vp", title: "Vice President of Human Resources", department: "Human Resources" },
+          { id: "chief", title: "Chief Technical Officer", department: "Technical Operations" },
+        ]}/>
+      </section> : <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_250px]">
         <section className="space-y-4 rounded-2xl border border-blue-100 bg-white p-5">
           {tab === "certificate" ? <>
             {field("certificateTitle", "Certificate title")}
@@ -118,12 +151,12 @@ export default function MembershipTemplates() {
               onClick={() => insert(key)}>{label}</button>)}
           </div>
         </aside>
-      </div>
+      </div>}
       <div className="flex flex-wrap items-center gap-3">
-        <button onClick={() => save(true)} disabled={busy} className={button}>Preview with sample data</button>
+        {tab !== "card" && <button onClick={() => save(true)} disabled={busy} className={button}>Preview with sample data</button>}
         {preview && <a className="font-medium text-blue-800 underline" href={preview} target="_blank" rel="noreferrer">Open PDF preview</a>}
         <button onClick={() => save(false)} disabled={busy} className="rounded-lg bg-blue-800 px-5 py-2 text-white disabled:opacity-50">
-          {busy ? "Preparing PDFs…" : "Publish both templates"}
+          {busy ? "Preparing PDFs…" : "Publish template changes"}
         </button>
       </div>
     </>}

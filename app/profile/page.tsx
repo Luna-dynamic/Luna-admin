@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { Camera, ArrowLeft, LogOut, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { roleLabels } from "@/lib/access";
+import type { PersonalIssue } from "@/lib/membershipDocuments";
+import { documentLabels, documentTypes, type CardTemplate } from "@/lib/membershipTemplates";
 import BusinessCard from "@/components/BusinessCard";
 import type { CardPosition } from "@/lib/businessCard";
 import Link from "next/link";
@@ -12,7 +14,7 @@ type Profile = {
   name: string; phone: string; email: string; dateOfBirth: string; country: string; city: string;
   postalCode: string; idKind: string; avatar: string; profileComplete: boolean; pfNumber: string;
   multifactorAuthentication: boolean;
-  hasMembershipDocuments?: boolean;
+  issues: PersonalIssue[]; cardTemplate: CardTemplate;
   cardPositions: CardPosition[];
   role: keyof typeof roleLabels;
 };
@@ -52,13 +54,32 @@ export default function ProfilePage() {
           <button className="text-sm flex items-center gap-2" onClick={logout}><LogOut size={16}/> Sign out on all devices</button>
         </div>
         {message && <p role="status" className="bg-orange-50 rounded-lg p-3">{message}</p>}
-        {profile?.hasMembershipDocuments && <section className="rounded-2xl border border-blue-100 bg-white p-5 space-y-3">
+        {profile && <section id="membership-documents" className="rounded-2xl border border-blue-100 bg-white p-5 space-y-3">
           <h2 className="font-semibold text-blue-950">Membership documents</h2>
-          <div className="flex flex-wrap gap-3 text-sm font-medium text-blue-800">
-            <a className="underline" href="/api/user/membership-documents?document=certificate">Download membership certificate</a>
-            <a className="underline" href="/api/user/membership-documents?document=agreement">Download service agreement</a>
-          </div>
-          <BusinessCard name={profile.name} phone={profile.phone} positions={profile.cardPositions || []}/>
+          {profile.issues.map(issue => <div key={issue.key} className="space-y-2 text-sm">
+            <p className="font-medium">{issue.title || profile.cardPositions.find(p => p.id === issue.position)?.title || "Issued documents"}
+              {issue.date && " \u00b7 " + new Date(issue.date).toLocaleDateString("en-GB")}</p>
+            <div className="flex flex-wrap gap-3 text-blue-800">
+              {documentTypes.map(type => issue[type] && <a key={type} className="underline"
+                href={"/api/user/membership-documents?document=" + type + "&issue=" + encodeURIComponent(issue.key)}>
+                Download {documentLabels[type].toLowerCase()}</a>)}
+            </div>
+          </div>)}
+          {!profile.issues.length && <p className="text-sm text-slate-600">No originals have been issued yet. Contact HR for official copies.</p>}
+          {profile.profileComplete && profile.cardPositions.map(position => {
+            const missing = documentTypes.filter(type => !profile.issues.some(issue => issue.position === position.id && issue[type]));
+            return missing.length > 0 && <div key={position.id} className="rounded-lg bg-slate-50 p-3 text-sm">
+              <p className="font-medium">{position.title}</p>
+              <p className="mb-2 text-slate-600">Preview only. HR has not issued these documents for this position.</p>
+              <div className="flex flex-wrap gap-3">
+                {missing.map(type => <a key={type} target="_blank" rel="noreferrer" className="text-blue-800 underline"
+                  href={"/api/user/membership-documents?document=" + type + "&preview=" + encodeURIComponent(position.id)}>
+                  Preview {documentLabels[type].toLowerCase()}</a>)}
+              </div>
+            </div>;
+          })}
+          {profile.profileComplete ? <BusinessCard name={profile.name} phone={profile.phone} positions={profile.cardPositions} template={profile.cardTemplate}/> :
+            <p className="text-sm text-slate-600">Complete your profile below to access previews and your business card.</p>}
         </section>}
         {profile && <form onSubmit={e => { e.preventDefault(); void save(e.currentTarget); }} className="bg-white border border-slate-200 rounded-2xl shadow-sm p-5 sm:p-8 space-y-6">
           <div>

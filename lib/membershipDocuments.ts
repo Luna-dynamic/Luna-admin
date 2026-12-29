@@ -23,7 +23,7 @@ export async function templateStore() {
 export async function getTemplates(session?: ClientSession) {
   const collection = await templateStore();
   const published = await collection.findOne({}, { session, sort: { _id: -1 }, projection: { _id: 0, publisher: 0, publishedAt: 0 } });
-  return published ?? initialTemplates;
+  return { ...initialTemplates, ...published };
 }
 
 function dateLabel(date: string) {
@@ -40,9 +40,9 @@ export async function issueMembership(session: ClientSession, member: IUser, ite
   return renderMembership(session, member, item.proposal!.details, supervisor, at, item.project);
 }
 
-export async function renderMembership(session: ClientSession, member: IUser, position: Pick<Position,
+export async function renderMembership(session: ClientSession | undefined, member: IUser, position: Pick<Position,
   "title" | "department" | "duties" | "responsibilities" | "payment" | "timeline" | "starts" | "ends">,
-  supervisor: string, at: string, project?: Registration["project"]) {
+  supervisor: string, at: string, project?: Registration["project"], preview = false) {
   const template = await getTemplates(session);
   const scope = [sentence(position.duties), sentence(position.responsibilities)];
   if (project) {
@@ -57,7 +57,7 @@ export async function renderMembership(session: ClientSession, member: IUser, po
     department: position.department, position: position.title, supervisor, scope: [...new Set(scope)].join(" "),
     payment: sentence(position.payment), timeline: sentence(position.timeline), term, date: dateLabel(at),
     project: project?.name || "", projectRole: project?.title || "",
-  });
+  }, preview);
   return {
     documentVersion: template.version,
     documents: { certificate: new mongo.Binary(files.certificate), agreement: new mongo.Binary(files.agreement) },
@@ -76,6 +76,40 @@ export async function membershipRecord(holder: string, position?: string, sessio
   const record = await connection.db!.collection<CompletedRegistration>("registration_records").findOne(
     { ...filter, documentVersion: { $exists: true } }, { session, projection, sort: { completedAt: -1 } });
   return record || connection.db!.collection<MembershipIssue>("membership_issues").findOne(filter, { session, projection });
+}
+
+export type PersonalIssue = {
+  key: string; position?: string; title?: string; date?: string; certificate: boolean; agreement: boolean;
+};
+const sources = ["registration_records", "membership_issues"] as const;
+
+// List originals without loading PDFs or exposing registration details to the client.
+export async function personalIssues(holder: string) {
+  const { connection } = await organizationStore();
+  const groups = await Promise.all(sources.map((source, index) =>
+    connection.db!.collection(source).aggregate<PersonalIssue>([
+      { $match: { holder } },
+      { $project: {
+        _id: 0, position: 1, title: "$proposal.details.title",
+        key: { $concat: [String(index) + "-", { $toString: "$_id" }] },
+        date: { $ifNull: ["$issuedAt", "$completedAt"] },
+        certificate: { $eq: [{ $type: "$documents.certificate" }, "binData"] },
+        agreement: { $eq: [{ $type: "$documents.agreement" }, "binData"] },
+      } },
+      { $match: { $or: [{ certificate: true }, { agreement: true }] } },
+    ]).toArray()
+  ));
+  return groups.flat().sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+}
+
+export async function personalFile(holder: string, key: string, type: DocumentType) {
+  const source = sources.find((_, index) => key.startsWith(index + "-"));
+  if (!source) return;
+  const { connection } = await organizationStore();
+  const record = await connection.db!.collection(source).findOne({
+    holder, $expr: { $eq: [{ $toString: "$_id" }, { $literal: key.slice(2) }] },
+  }, { projection: { ["documents." + type]: 1 } });
+  return record?.documents?.[type] as mongo.Binary | undefined;
 }
 
 export async function membershipFiles(holder: string, position?: string) {
