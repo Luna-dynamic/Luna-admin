@@ -95,6 +95,17 @@ export const GET = withAuth(async ({ user }: Request) => {
     const assignment = assignmentRows(state, me, applicants, positions, names);
     choices = assignment.choices;
     rows.push(...org.rows, ...assignment.rows);
+    // Keep a single entry per applicant, even without a VP or HR reviewer.
+    const listed = new Set(rows.filter(r => r.kind === "assign" || r.kind === "registration").map(r => r.id));
+    const cases = new Map(state.registrations?.map(r => [r.holder, r]));
+    for (const person of applicants) {
+      const id = String(person._id);
+      const item = cases.get(id);
+      if (id === me || listed.has(id) || item?.request?.kind === "declined" || !choices.length) continue;
+      rows.push({ kind: "registration", id, revision: state.revision, title: person.name, finishOnly: true,
+        context: item?.title || "Registration", action: "Complete registration",
+        details: [item?.department, item?.request?.message, !person.profileComplete && "Profile incomplete"].filter(Boolean).join("\n") });
+    }
     waiting.push(...pendingOrganization(state, me, rows, applicants, positions, names));
   }
   const [funds, partners, personnel] = await Promise.all([

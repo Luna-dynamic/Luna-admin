@@ -156,11 +156,12 @@ test("supervisor assignment needs dedicated fields and cannot be sent as another
 test("GET includes people without a registration record, pending finance and partners when no override is possible",async()=>{
   const query=rows=>({find:()=>({select:()=>({lean:async()=>rows,sort:()=>({session:()=>({lean:async()=>rows})})})})});
   const current={positions:[],pending:[],revision:1};
+  const activeOfficers=[];
   const collection=()=>({find:()=>({toArray:async()=>[],sort:()=>({limit:()=>({toArray:async()=>[]})})})});
   const route=load("../app/api/system/overrides/route.ts",{
     "@/lib/projectAssignmentEmails":{sendProjectAssignments:async()=>{}},
     "@/lib/api-middleware":{withAuth:fn=>fn},"@/lib/approvalQueue":queue,"@/lib/overridePolicy":policy,
-    "@/lib/pendingReviews":pending,"@/lib/registrationStore":{officers:async()=>({positions:[]})},
+    "@/lib/pendingReviews":pending,"@/lib/registrationStore":{officers:async()=>({positions:activeOfficers})},
     "@/lib/organization":org,"@/models/Partner":{default:query([{companyName:"Example",status:"reviewing"}])},
     "@/models/FinancialRecord":{default:query([{title:"Supplies",type:"expenditure",currency:"KES",amount:100}])},
     "@/lib/organizationStore":{organizationStore:async()=>({company:{findOne:async()=>current},connection:{db:{collection}}})},
@@ -173,6 +174,12 @@ test("GET includes people without a registration record, pending finance and par
   assert.equal(result.rows.length,0);
   assert.deepEqual(result.waiting.map(w=>w.category),["Registration","Finance","Partner"]);
   assert.equal((await route.GET({user:{...admin,role:"admin"}})).status,403);
+  activeOfficers.push({id:"sup",rank:4,title:"Director",holder:"boss",department:"Engineering"});
+  const withSupervisor=await (await route.GET({user:admin})).json();
+  assert.equal(withSupervisor.rows.length,1);
+  assert.equal(withSupervisor.rows[0].finishOnly,true);
+  assert.equal(withSupervisor.rows[0].id,"new");
+  assert.deepEqual(withSupervisor.waiting.map(w=>w.category),["Finance","Partner"]);
 });
 
 test("founder routing permits independent ordinary changes, never CEO or board votes",async()=>{

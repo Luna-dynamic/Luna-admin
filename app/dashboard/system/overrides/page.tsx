@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import CompleteRegistration from "@/components/admin/CompleteRegistration";
 import DepartmentPicker from "@/components/admin/DepartmentPicker";
 import Link from "next/link";
 import { ShieldCheck, RefreshCw } from "lucide-react";
@@ -18,6 +19,7 @@ type Queue = { departmentNames?: string[]; rows: Review[]; waiting: Waiting[]; c
 export default function Overrides() {
   const [queue, setQueue] = useState<Queue>();
   const [review, setReview] = useState<Review>();
+  const [finishing, setFinishing] = useState(false);
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(true);
@@ -70,7 +72,7 @@ export default function Overrides() {
         <button disabled={busy} className={button + " inline-flex items-center gap-2"} onClick={() => void load()}><RefreshCw size={15}/>Refresh</button>
       </div>
       <p className="text-sm text-slate-600">This queue includes requests awaiting other reviewers. Each override records your name, time and reason. You cannot approve your own request or task.</p>
-      <p className="text-sm text-slate-600">Expense approval does not issue payment. CEO and board votes, final HR verification and personal acceptance remain separate.</p>
+      <p className="text-sm text-slate-600">Expense approval does not issue payment. Complete registration skips all remaining signup reviews. CEO and board votes and personal acceptance remain separate.</p>
     </header>
     {message && <p role="status" className="rounded-lg bg-blue-50 p-3 text-sm">{message}</p>}
     {!queue && busy && <p>Loading requests…</p>}
@@ -94,16 +96,25 @@ export default function Overrides() {
         {!rows.length && !waiting.length && <p className="rounded-xl border bg-white p-5 text-slate-600">{category !== "All categories" || filter.trim() ? "No matching requests. Clear the filters to see other requests." : view === "Available to me" ? "No actions are available to you. Check All pending for other reviews." : view === "Waiting" ? "Nothing is waiting on another reviewer." : "No pending requests found."}</p>}
         {!!rows.length && <h2 className="font-semibold">Available to me ({rows.length})</h2>}
         {rows.map(row => <article key={[row.kind,row.project,row.id].join("-")} className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 break-words">
               <p className="text-xs font-medium text-blue-800">{labels[row.kind]} · {row.context}</p>
               <h3 className="font-semibold">{row.title}</h3>
               <p className="text-sm text-slate-600">{row.action}</p>
             </div>
-            <button className="shrink-0 rounded-lg bg-blue-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" aria-expanded={review === row} disabled={busy}
-              onClick={() => { setReview(review === row ? undefined : row); setAssignment({rank:7,department:"",supervisor:"",vicePresident:""}); setReason(""); setMessage(""); }}>{review === row ? "Close" : "Override"}</button>
+            <div className="flex flex-wrap gap-2">
+            {(row.kind === "registration" || row.kind === "assign") && <button disabled={busy} aria-expanded={review === row && finishing}
+              className="rounded-lg bg-emerald-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              onClick={() => { setReview(review === row && finishing ? undefined : row); setFinishing(true); setMessage(""); }}>
+              {review === row && finishing ? "Close" : "Complete registration"}
+            </button>}
+            {!row.finishOnly && <button className="shrink-0 rounded-lg bg-blue-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" aria-expanded={review === row && !finishing} disabled={busy}
+              onClick={() => { setReview(review === row && !finishing ? undefined : row); setFinishing(false); setAssignment({rank:7,department:"",supervisor:"",vicePresident:""}); setReason(""); setMessage(""); }}>{review === row && !finishing ? "Close" : "Override"}</button>}
+            </div>
           </div>
-          {review === row && <>
+          {review === row && finishing && <CompleteRegistration holder={row.id} revision={row.revision}
+            choices={queue.choices} departments={queue.departmentNames || []} saved={load} busy={busy} setBusy={setBusy}/>}
+          {review === row && !finishing && <>
             <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm whitespace-pre-wrap break-words max-h-72 overflow-auto">{row.details}</div>
             {row.kind === "assign" && <fieldset disabled={busy} className="grid gap-3 text-sm sm:grid-cols-2">
               <label>Position level<select className="mt-1 block w-full rounded-lg border p-2" value={assignment.rank}

@@ -18,7 +18,7 @@ export const overrideInput = z.object({
 }).strict().refine(v => (v.kind === "assign") === !!v.assignment);
 export type Override = z.infer<typeof overrideInput>;
 export type Review = Omit<Override, "approve" | "reason"> & {
-  title: string; context: string; details: string; action: string; reject?: boolean;
+  title: string; context: string; details: string; action: string; reject?: boolean; finishOnly?: boolean;
 };
 
 export function projectQueue(p: StoredProject, tasks: ProjectTask[], me: string) {
