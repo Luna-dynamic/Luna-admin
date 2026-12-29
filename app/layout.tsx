@@ -7,7 +7,7 @@ import PopupProvider from "@/context/PopupContext";
 export const metadata: Metadata = {
   title: "Luna",
   description: "Created with Luna",
-  generator: "Luna Drone",
+  generator: "Luna Dynamics",
 };
 
 export default function RootLayout({
