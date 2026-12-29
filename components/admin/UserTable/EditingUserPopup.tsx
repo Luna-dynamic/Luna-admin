@@ -218,7 +218,9 @@ export function EditingUserPopup(
                       {security.isSuper && <SelectItem value="super_admin">Super Admin</SelectItem>}
                     </SelectContent>
                   </Select>
-                  <p className="mt-2 text-xs text-gray-600">Use Registration approvals to assign a supervisor and company position. Project visibility controls access to shared projects.</p>
+                  <p className="mt-2 text-xs text-gray-600">{security.isSuper
+                    ? "Changing the account role signs this user out. Their staff assignments, company positions and project memberships stay in place."
+                    : "Use Registration approvals to assign a supervisor and company position. Project visibility controls access to shared projects."}</p>
                 </div>
 
                 {/* Status Toggles - Fixed with better contrast */}

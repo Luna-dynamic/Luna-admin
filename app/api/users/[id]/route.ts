@@ -90,7 +90,7 @@ async function updateUserHandler(request: NextRequest) {
 
     // Security checks
     // 1. Prevent self-modification
-    if (userId === String(performingUser._id)) {
+    if (String(currentUser._id) === String(performingUser._id)) {
       return returnError({
         message: "You cannot modify your own account",
         status: 403,
@@ -139,7 +139,7 @@ async function updateUserHandler(request: NextRequest) {
     if (
       currentUser.role === "admin" &&
       userData.role &&
-      userData.role !== "admin"
+      userData.role !== "admin" && userData.role !== "super_admin"
     ) {
       const adminCount = await User.countDocuments({ role: "admin" });
       if (adminCount <= 1) {
@@ -173,7 +173,7 @@ async function updateUserHandler(request: NextRequest) {
       if (!currentPassword || !account || !await account.comparePassword(currentPassword)) {
         return returnError({ message: "Confirm your current password to grant system access.", status: 403 });
       }
-      if (!currentUser.isActive || !currentUser.profileComplete) {
+      if (!currentUser.isActive || userData.isActive === false || !currentUser.profileComplete) {
         return returnError({ message: "Activate the user and complete their profile before granting system access.", status: 409 });
       }
     }
@@ -193,8 +193,10 @@ async function updateUserHandler(request: NextRequest) {
     const updatePayload: any = { ...userData };
     if (userData.phone !== undefined && userData.phone !== (currentUser.phone || "")) updatePayload.profileComplete = false;
     if (userData.role && userData.role !== currentUser.role) {
-      if (currentUser.assignments?.length) return returnError({ message: "Change assigned roles in Staff & Access", status: 409 });
-      updatePayload.assignments = [];
+      // Users changes account access only. Staff assignments are managed separately.
+      if (currentUser.assignments?.length && performingUser.role !== "super_admin") {
+        return returnError({ message: "Ask a Super Admin to change the account role or edit assignments in Staff & Access.", status: 409 });
+      }
       updatePayload.scoped = userData.role !== "super_admin" && userData.role !== "admin";
     }
     if (userData.isActive === false || userData.isEmailVerified === false || (userData.role && userData.role !== currentUser.role)) {
