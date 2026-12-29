@@ -21,6 +21,7 @@ import {
 import {
   outside,
   domain,
+  teamAddress,
   folders,
   type Folder,
   type Letter,
@@ -204,7 +205,10 @@ function MailView() {
         </span>
         <div className="min-w-0 flex-1">
           <h1 className="text-2xl font-bold tracking-tight">Luna Mail</h1>
-          <p className="break-all text-sm text-slate-500">{box?.me.address}</p>
+          <p className="break-all text-sm text-slate-500">
+            {box &&
+              (box.external ? teamAddress(box.me.address) : box.me.address)}
+          </p>
         </div>
         <span className="flex items-center gap-1 rounded-full bg-teal-50 px-3 py-1 text-xs font-medium text-teal-800">
           <LockKeyhole size={13} />
@@ -568,7 +572,7 @@ function Accounts({
       />
       {box.contacts
         .filter((c) =>
-          (c.name + " " + c.address)
+          (c.name + " " + c.address + " " + teamAddress(c.address))
             .toLowerCase()
             .includes(query.toLowerCase()),
         )
@@ -597,6 +601,12 @@ function Accounts({
             }}
           >
             <strong>{c.name}</strong> · {c.title}
+            <p className="break-all text-sm text-slate-600">
+              {box.external && !c.disabled
+                ? "External address"
+                : "External address (inactive)"}{" "}
+              - {teamAddress(c.address)}
+            </p>
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <label className="flex min-w-0 flex-1 items-center gap-1">
                 <input

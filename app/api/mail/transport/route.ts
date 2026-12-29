@@ -3,7 +3,12 @@ import { mongo } from "mongoose";
 import { z } from "zod";
 import { organizationStore } from "@/lib/organizationStore";
 import { inTerm } from "@/lib/organization";
-import { outside, externalContact, type Contact } from "@/lib/lunaMail";
+import {
+  teamAddress,
+  outside,
+  externalContact,
+  type Contact,
+} from "@/lib/lunaMail";
 import type { Message } from "@/lib/mailStore";
 import { download, readFiles } from "@/lib/projectFiles";
 import { ProjectError } from "@/lib/projectMutation";
@@ -102,7 +107,7 @@ export async function POST(req: Request) {
       const form = await req.formData();
       const data = incoming.parse(JSON.parse(String(form.get("data"))));
       const target = (await directory(store)).find(
-        (c) => c.address === data.recipient,
+        (c) => teamAddress(c.address) === data.recipient,
       );
       if (!target) return reply({ error: "Unknown recipient" }, 422);
       const from = externalContact(data.sender);
@@ -163,7 +168,7 @@ export async function POST(req: Request) {
     const command = requestSchema.parse(await req.json());
     if (command.action === "directory")
       return reply({
-        addresses: (await directory(store)).map((c) => c.address),
+        addresses: (await directory(store)).map((c) => teamAddress(c.address)),
       });
     if (command.action === "finish") {
       const result = await messages.updateOne(
@@ -225,11 +230,14 @@ export async function POST(req: Request) {
       job: {
         id: m._id,
         claim,
-        from: m.from.address,
+        from: teamAddress(m.from.address),
         recipients,
         subject: m.subject,
         body: m.body,
-        signature: m.signature,
+        signature: m.signature?.replaceAll(
+          m.from.address,
+          teamAddress(m.from.address),
+        ),
         files: m.files,
       },
     });

@@ -12,22 +12,22 @@ class TestTransport(unittest.TestCase):
     def setUp(self):
         self.job = dict(id=str(uuid.uuid4()), claim=str(uuid.uuid4()), subject="Project", body="Hello",
                         recipients=["client1@example.org"], signature="Luna", files=[])
-        self.job["from"] = "alex@lunadynamic.com"
+        self.job["from"] = "alex@team.lunadynamic.com"
 
     @patch("luna_mail.call")
     def test_incoming(self, call):
         raw = (b"From: Client <client1@example.org>\r\nTo: other@example.org\r\n"
                b"Subject: Example\r\nContent-Type: text/html\r\n\r\n"
                b"<p>Hi</p><script>bad()</script>")
-        worker.receive(raw, "alex@lunadynamic.com")
+        worker.receive(raw, "alex@team.lunadynamic.com")
         first = call.call_args.args[0]
-        self.assertIn(b'"recipient": "alex@lunadynamic.com"', first)
+        self.assertIn(b'"recipient": "alex@team.lunadynamic.com"', first)
         self.assertIn(b'"body": "Hi"', first)
         self.assertNotIn(b"bad()", first)
-        worker.receive(raw, "alex@lunadynamic.com")
+        worker.receive(raw, "alex@team.lunadynamic.com")
         self.assertEqual(first.split(b'"id": ')[1][:38], call.call_args.args[0].split(b'"id": ')[1][:38])
         with self.assertRaises(ValueError):
-            worker.receive(raw.replace(b"example.org", b"lunadynamic.com"), "alex@lunadynamic.com")
+            worker.receive(raw.replace(b"example.org", b"lunadynamic.com"), "alex@team.lunadynamic.com")
 
     @patch("luna_mail.call", return_value=b"abc")
     def test_files(self, call):
@@ -35,7 +35,7 @@ class TestTransport(unittest.TestCase):
         raw = worker.compose(self.job)
         msg = BytesParser(policy=policy.default).parsebytes(raw)
         self.assertEqual(next(msg.iter_attachments()).get_payload(decode=True), b"abc")
-        worker.receive(raw.replace(b"alex@lunadynamic.com", b"user@example.org"), "alex@lunadynamic.com")
+        worker.receive(raw.replace(b"alex@team.lunadynamic.com", b"user@example.org"), "alex@team.lunadynamic.com")
         self.assertIn(b'filename="report.bin"', call.call_args.args[0])
         self.assertIn(b"abc", call.call_args.args[0])
 
@@ -51,8 +51,16 @@ class TestTransport(unittest.TestCase):
             worker.submit(self.job)
         self.assertEqual(call.call_args.args[0]["status"], "uncertain")
 
+    def test_root_domain_is_never_hosted(self):
+        with self.assertRaises(ValueError):
+            worker.compose({**self.job, "from": "alex@lunadynamic.com"})
+        with self.assertRaises(ValueError):
+            worker.receive(b"From: client@example.org\n\nHi", "alex@lunadynamic.com")
+        self.assertFalse(worker.remote("alex@team.lunadynamic.com"))
+        self.assertIn(b"@team.lunadynamic.com>", worker.compose(self.job))
+
     def test_invalid_envelope(self):
-        for address in ["-x@example.org", "alex@lunadynamic.com", "user@example.org\nBcc: victim@example.org"]:
+        for address in ["-x@example.org", "alex@team.lunadynamic.com", "user@example.org\nBcc: victim@example.org"]:
             with self.assertRaises(ValueError):
                 worker.compose({**self.job, "recipients": [address]})
 

@@ -16,7 +16,7 @@ from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 URL = "https://admin.lunadynamic.com/api/mail/transport"
-LOCAL = re.compile(r"[a-z]+(?:[._-][a-z]+)*@lunadynamic\.com")
+LOCAL = re.compile(r"[a-z]+(?:[._-][a-z]+)*@team\.lunadynamic\.com")
 REMOTE = re.compile(r"(?!-)[a-zA-Z0-9_+%-]+(?:\.[a-zA-Z0-9_+%-]+)*@(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,63}")
 
 
@@ -39,7 +39,7 @@ def call(data, content_type="application/json", binary=False):
 
 
 def remote(address):
-    return (REMOTE.fullmatch(address) and not address.lower().endswith("@lunadynamic.com")
+    return (REMOTE.fullmatch(address) and not address.lower().endswith(("@lunadynamic.com", "@team.lunadynamic.com"))
             and len(address) <= 254 and len(address.split("@")[0]) <= 64)
 
 
@@ -51,7 +51,7 @@ def compose(job):
     msg["To"] = ", ".join(job["recipients"])
     msg["Date"] = formatdate(localtime=False)
     msg["Subject"] = job["subject"]
-    msg["Message-ID"] = "<" + str(uuid.UUID(job["id"])) + "@lunadynamic.com>"
+    msg["Message-ID"] = "<" + str(uuid.UUID(job["id"])) + "@team.lunadynamic.com>"
     msg.set_content(job["body"] + ("\n\n" + job["signature"] if job.get("signature") else ""))
     for f in job["files"]:
         data = call({"action": "file", "id": job["id"], "claim": job["claim"], "file": f["id"]}, binary=True)

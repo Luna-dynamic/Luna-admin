@@ -1,4 +1,17 @@
 export const domain = "@lunadynamic.com";
+// Portal identities are independent of the separately hosted team domain.
+export const teamDomain = "@team.lunadynamic.com";
+export function teamAddress(internal: string) {
+  const local = internal.split("@")[0];
+  if (
+    internal !== local + domain ||
+    !localPattern.test(local) ||
+    local.length > 64 ||
+    reservedLocal(local)
+  )
+    throw new Error("Invalid portal address");
+  return local + teamDomain;
+}
 export const folders = ["Inbox", "Starred", "Sent", "Drafts", "Trash"] as const;
 export type Folder = (typeof folders)[number];
 export type Contact = {
@@ -126,7 +139,8 @@ export function outside(address: string) {
     /^[a-z0-9_+%-]+(?:\.[a-z0-9_+%-]+)*$/i.test(local) &&
     !local.startsWith("-") &&
     /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(host) &&
-    !address.toLowerCase().endsWith(domain)
+    !address.toLowerCase().endsWith(domain) &&
+    !address.toLowerCase().endsWith(teamDomain)
   );
 }
 export function externalContact(address: string): Contact {

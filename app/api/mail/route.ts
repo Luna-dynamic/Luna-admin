@@ -5,6 +5,7 @@ import { withAuth } from "@/lib/api-middleware";
 import {
   domain,
   outside,
+  teamAddress,
   externalContact,
   localPattern,
   reservedLocal,
@@ -260,7 +261,12 @@ export const POST = route(
       at: new Date(),
       revision: revision + 1,
       signature: data.signature
-        ? [me.name, me.title, "Luna Dynamics", me.address].join("\n")
+        ? [
+            me.name,
+            me.title,
+            "Luna Dynamics",
+            outgoing ? teamAddress(me.address) : me.address,
+          ].join("\n")
         : "",
     };
     await connection.transaction(async (session) => {

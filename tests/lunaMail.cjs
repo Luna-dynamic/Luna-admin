@@ -318,6 +318,7 @@ test("External mail requires configuration and only local recipients get portal 
   process.env.LUNA_EXTERNAL_SEND = "true";
   for (const target of [
     "unknown@LUNADYNAMIC.com",
+    "unknown@TEAM.lunadynamic.COM",
     "-x@example.org",
     "client@example.org\nBcc: bad@example.org",
   ])
@@ -330,6 +331,7 @@ test("External mail requires configuration and only local recipients get portal 
   assert.equal(rows[0].delivery, undefined);
   assert.equal((await send({ to, revision: 1 })).status, 200);
   assert.equal(rows[0].delivery, "queued");
+  assert.ok(rows[0].signature.endsWith("ada@team.lunadynamic.com"));
   assert.equal(alerts.length, 1);
   assert.equal(alerts[0].recipient.userId, b.id);
   assert.deepEqual(
@@ -409,7 +411,7 @@ test("Transport authenticates, verifies the envelope, deduplicates retries and n
   process.env.LUNA_EXTERNAL_RECEIVE = "true";
   const incoming = {
     id: crypto.randomUUID(),
-    recipient: a.address,
+    recipient: "ada@team.lunadynamic.com",
     sender: "user@example.org",
     subject: "Hello",
     body: "Incoming",
@@ -419,6 +421,18 @@ test("Transport authenticates, verifies the envelope, deduplicates retries and n
     f.set("data", JSON.stringify(data));
     return call(f);
   }
+  assert.deepEqual(
+    (await (await call({ action: "directory" })).json()).addresses,
+    ["ada@team.lunadynamic.com"],
+  );
+  assert.equal(
+    (await receive({ ...incoming, recipient: a.address })).status,
+    422,
+  );
+  assert.equal(
+    (await receive({ ...incoming, sender: "ada@team.lunadynamic.com" })).status,
+    400,
+  );
   assert.equal((await receive({ ...incoming, sender: b.address })).status, 400);
   assert.equal(
     (await receive({ ...incoming, recipient: b.address })).status,
@@ -438,6 +452,7 @@ test("Transport authenticates, verifies the envelope, deduplicates retries and n
     files: [],
   });
   const { job } = await (await call({ action: "claim" })).json();
+  assert.equal(job.from, "ada@team.lunadynamic.com");
   assert.deepEqual(job.recipients, [incoming.sender]);
   assert.equal((await (await call({ action: "claim" })).json()).job, null);
   const finish = {
