@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { Camera, ArrowLeft, LogOut, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { roleLabels } from "@/lib/access";
+import BusinessCard from "@/components/BusinessCard";
+import type { CardPosition } from "@/lib/businessCard";
 import Link from "next/link";
 
 type Profile = {
@@ -11,6 +13,7 @@ type Profile = {
   postalCode: string; idKind: string; avatar: string; profileComplete: boolean; pfNumber: string;
   multifactorAuthentication: boolean;
   hasMembershipDocuments?: boolean;
+  cardPositions: CardPosition[];
   role: keyof typeof roleLabels;
 };
 const field = "mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm w-full focus:outline-2 focus:outline-orange-500";
@@ -55,6 +58,7 @@ export default function ProfilePage() {
             <a className="underline" href="/api/user/membership-documents?document=certificate">Download membership certificate</a>
             <a className="underline" href="/api/user/membership-documents?document=agreement">Download service agreement</a>
           </div>
+          <BusinessCard name={profile.name} phone={profile.phone} positions={profile.cardPositions || []}/>
         </section>}
         {profile && <form onSubmit={e => { e.preventDefault(); void save(e.currentTarget); }} className="bg-white border border-slate-200 rounded-2xl shadow-sm p-5 sm:p-8 space-y-6">
           <div>

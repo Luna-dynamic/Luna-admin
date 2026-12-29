@@ -65,7 +65,7 @@ export type Audit = {
   position: string; request?: string; reason?: string; before?: Position; after?: Position;
   recipient?: string; message?: string;
 };
-export type Choice = { id: string; label: string };
+export type Choice = { id: string; label: string; title?: string; department?: string };
 export type Access = {
   choices: Choice[];
   selected: string;
@@ -101,9 +101,9 @@ export function inTerm<T extends Pick<Position, "holder" | "rank" | "starts" | "
 
 export function accessFor(positions: Position[], userId: string, role: string, selected: string) {
   const mine = positions.filter(p => p.holder === userId && inTerm(p));
-  const choices = mine.map(p => {
+  const choices: Choice[] = mine.map(p => {
     const parent = positions.find(other => other.id === p.parent);
-    return { id: p.id, label: [p.title, p.projectRole, p.department, parent?.title].filter(Boolean).join(" · ") };
+    return { id: p.id, title: p.title, department: p.department, label: [p.title, p.projectRole, p.department, parent?.title].filter(Boolean).join(" · ") };
   });
   if (role === "admin" || role === "super_admin") {
     choices.push({ id: "system", label: role === "admin" ? "Admin · System" : "Super Admin · System" });
