@@ -12,7 +12,7 @@ export const handoverAction = z.discriminatedUnion("action", [
 
 export type Handover = {
   id: string; target: string; from: string; to: string; startedBy: string; notes: string;
-  requestedAt: string; releasedAt?: string; approvals: { by: string; position: string; at: string }[];
+  requestedAt: string; releasedAt?: string; approvals: { by: string; position: string; at: string; systemOverride?: boolean }[];
 };
 
 export function canOversee(positions: Position[], actor: Position, target: Position) {

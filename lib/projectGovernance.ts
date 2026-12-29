@@ -1,3 +1,4 @@
+import { overrideAccess, overridableDecision } from "./overridePolicy";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import type { ClientSession } from "mongoose";
@@ -230,7 +231,8 @@ async function publish(user: IUser, p: StoredProject, session: ClientSession,
     evidence: share };
 }
 
-export async function govern(user: IUser, p: StoredProject, session: ClientSession, input: Command): Promise<Mutation> {
+export async function govern(user: IUser, p: StoredProject, session: ClientSession, input: Command, override = false): Promise<Mutation> {
+  requireProject(!override || (overrideAccess(user) && input.action === "decide"), "Super Admin system access required.");
   const rights = rightsFor(user, p);
   const phase = phaseOf(p);
   const action = input.action;
@@ -294,7 +296,7 @@ export async function govern(user: IUser, p: StoredProject, session: ClientSessi
   }
   if (action === "decide") {
     const d = p.decisions?.find(a => a.id === input.id);
-    requireProject(d && canDecideProject(user, p, d), "An independent authorized reviewer is required.");
+    requireProject(d && (override ? overridableDecision(p, d, String(user._id)) : canDecideProject(user, p, d)), "An independent authorized reviewer is required.");
     if (input.approve && d.kind === "gate") requireProject(await gate(p, session) === d.title, "The gate changed.", 409);
     if (input.approve && d.plan) await checkPlan(p, d.plan, session);
     const signedDecision: Decision = { ...d, state: input.approve ? "Approved" : "Rejected",

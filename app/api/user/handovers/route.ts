@@ -82,15 +82,15 @@ export const POST = withAuth(async (req: Request) => {
       };
       const supervisors = state.positions.filter(p => canOversee(state.positions, p, target));
       if (action.action === "accept" && request.approvals.some(v =>
-        !supervisors.some(p => p.id === v.position && p.holder === v.by))) {
+        v.systemOverride ? requiredApprovals(target) !== 1 : !supervisors.some(p => p.id === v.position && p.holder === v.by))) {
         throw new PolicyError("The approving position changed. Cancel and restart the handover.");
       }
-      const ids = [request.from, request.to, request.startedBy, ...supervisors.map(p => p.holder)].filter(Boolean);
+      const ids = [request.from, request.to, request.startedBy, ...supervisors.map(p => p.holder), ...request.approvals.map(v => v.by)].filter(Boolean);
       const people = await User.find({ _id: { $in: ids }, ...active }).select("name role email").session(session).lean<IUser[]>();
       const accounts = new Map(people.map(p => [String(p._id), p]));
       const candidate = accounts.get(request.to);
       if (action.action !== "cancel" && action.action !== "decline") {
-        if (action.action === "accept" && request.approvals.some(v => !accounts.has(v.by))) {
+        if (action.action === "accept" && request.approvals.some(v => !accounts.has(v.by) || (v.systemOverride && accounts.get(v.by)?.role !== "super_admin"))) {
           throw new PolicyError("An approver is no longer active. Cancel and restart the handover.");
         }
         if (!candidate) throw new PolicyError("Choose an active, verified person with a completed profile.");

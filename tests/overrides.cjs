@@ -1,0 +1,110 @@
+const {test} = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const ts = require("typescript");
+function load(file, imports = {}) {
+  const exports = {};
+  const {outputText} = ts.transpileModule(fs.readFileSync(require.resolve(file),"utf8"),{
+    compilerOptions: {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022}
+  });
+  new Function("exports","require",outputText)(exports, key => imports[key] ?? require(key));
+  return exports;
+}
+const org = load("../lib/organization.ts");
+const projects = load("../lib/projects.ts");
+const policy = load("../lib/overridePolicy.ts", {"./organization":org,"./projects":projects});
+const me = "me";
+const admin = {role:"super_admin", organization:{mode:"system"}, _id:me, name:"Test reviewer"};
+const p = {status:"Active",budget:100, milestones:[{id:"m"}], revision:8, _id:"a".repeat(24)};
+const d = {id:"d",kind:"milestone",target:"m",state:"Pending", requester:"other",title:"Review"};
+const task = {_id:"b".repeat(24),status:"completed",assignedTo:{userId:"worker"},milestoneId:"m"};
+const position = {id:"pos",rank:5,holder:"member",title:"Manager",payment:"fixed"};
+const request = {id:"r",kind:"change",target:"pos",before:position,after:{...position,title:"Manager of design"},initiatedByHolder:"boss"};
+const state = {positions:[position],pending:[request]};
+test("overrides require both Super Admin and System access",()=>{
+  assert.ok(policy.overrideAccess(admin));
+  for (const role of ["admin","normal","moderator"]) assert.ok(!policy.overrideAccess({...admin,role}));
+  for (const mode of ["position","choose","waiting","special"]) assert.ok(!policy.overrideAccess({...admin,organization:{mode}}));
+});
+test("no self review, founder requests, holder swaps or money and delegation changes",()=>{
+  assert.ok(policy.overridableChange(state,request,me));
+  for(const user of ["member","boss"]) assert.ok(!policy.overridableChange(state,request,user));
+  for(const changes of [{kind:"delete"},{founderReview:true},{kind:"appoint"}])
+    assert.ok(!policy.overridableChange(state,{...request,...changes},me));
+  for(const changes of [{payment:"raise"},{financialApproval:true},{paymentOfficer:true},{holder:"x"},{externalRelations:true}])
+    assert.ok(!policy.overridableChange(state,{...request,after:{...request.after,...changes}},me));
+});
+test("project decisions preserve budget, external acceptance, closed state and independence",()=>{
+  for (const kind of ["gate","milestone","plan","change"])
+    assert.ok(policy.overridableDecision(p,{...d,kind,plan:{budget:100},definition:{}},me));
+  for (const change of [{requester:me},{state:"Approved"},{kind:"acceptance"},{kind:"contract"},{kind:"capital"},
+      {kind:"plan",plan:{budget:500}},{kind:"change",cost:1,definition:{}},{target:"missing"}])
+    assert.ok(!policy.overridableDecision(p,{...d,...change},me));
+  assert.ok(!policy.overridableDecision({...p,status:"On Hold"},d,me));
+});
+test("tasks must be independent, complete, unlocked and reviewed in sequence",()=>{
+  assert.equal(policy.taskReview(p,task,me),"technical");
+  assert.equal(policy.taskReview(p,{...task,technicalApproval:"reviewed"},me),"confirm");
+  assert.equal(policy.taskReview(p,task,"worker"),undefined);
+  assert.equal(policy.taskReview({...p,decisions:[d]},task,me),undefined);
+  assert.equal(policy.taskReview(p,{...task,confirmed:"done"},me),undefined);
+  assert.equal(policy.taskReview(p,{...task,status:"pending"},me),undefined);
+});
+const queue = load("../lib/approvalQueue.ts", {"./projects":projects,"./overridePolicy":policy,
+  "./handovers":{requiredApprovals:t=>t.rank===1?4:1}, "./registrations":{}, "./registrationStore":{},
+  "@/models/User":{default:{find:()=>({select:()=>({session:()=>({lean:()=>[{_id:"other",name:"Incoming"}]})})})}}});
+test("handover authorization requires release and never transfers ownership",async()=>{
+  const h={id:"h",target:"pos",from:"member",to:"other",startedBy:"member",approvals:[]};
+  const list=async patch=>(await queue.organizationQueue({...state,pending:[],handovers:[{...h,...patch}]},me)).rows;
+  assert.equal((await list({})).length,0);
+  assert.equal((await list({releasedAt:"now"})).length,1);
+  assert.equal((await list({releasedAt:"now",to:me})).length,0);
+  assert.equal((await list({releasedAt:"now",approvals:[{}]})).length,0);
+  assert.equal(position.holder,"member");
+});
+test("server rechecks revision, role and reason and commits an audit entry with the mutation",async()=>{
+  const records=[], updates=[];
+  class ProjectError extends Error { constructor(message,status){super(message);this.status=status;} }
+  const route=load("../app/api/system/overrides/route.ts",{
+    "@/lib/api-middleware":{withAuth:fn=>fn},"@/lib/approvalQueue":queue,"@/lib/overridePolicy":policy,
+    "@/lib/organizationStore":{organizationStore:async()=>({connection:{transaction:fn=>fn("session"),
+      db:{collection:()=>({insertOne:async (entry,opts)=>records.push({entry,opts})})}}})},
+    "@/lib/positionWorkflow":{PolicyError:Error},"@/lib/reconcileWork":{},"@/lib/registrationProjects":{},
+    "@/lib/registrations":{},"@/lib/projectGovernance":{govern:async()=>({description:"milestone"})},
+    "@/lib/projectMutation":{ProjectError,requireProject:(condition,msg,status)=>{if(!condition)throw new ProjectError(msg,status)},
+      saveProjectMutation:async(session,user,project,mutation)=>updates.push({session,mutation})},
+    "@/models/Notification":{},"@/models/Task":{},"@/models/User":{},
+    "@/models/Project":{default:{findById:()=>({session:()=>({lean:()=>({...p,decisions:[d]})})})}}
+  });
+  const post=(patch={},user=admin)=>route.POST({user,json:async()=>({kind:"decision",project:p._id,id:"d",revision:8,
+    approve:true,reason:"The reviewer is unavailable",...patch})});
+  assert.equal((await post({},{...admin,role:"admin"})).status,403);
+  assert.equal((await post({reason:" "})).status,400);
+  assert.equal((await post({revision:7})).status,409);
+  assert.equal((await post({id:"unknown"})).status,409);
+  assert.equal(updates.length,0);
+  assert.equal(records.length,0);
+  assert.equal((await post()).status,200);
+  assert.equal(records[0].entry.by,me);
+  assert.equal(records[0].entry.reason,"The reviewer is unavailable");
+  assert.equal(records[0].opts.session,updates[0].session);
+});
+
+test("registration overrides only advance validated VP cases to available HR reviewers", async () => {
+  const registrations = load("../lib/registrations.ts", {"./organization":org});
+  const supervisor = {id:"supervisor",holder:"boss",rank:4,parent:"vp",starts:"2020-01-01",ends:""};
+  const vp = {id:"vp",holder:"reviewer",rank:3,title:"VP",department:"Engineering",starts:"2020-01-01",ends:""};
+  const hr = {...vp,id:"hr",holder:"hr-officer",department:"Human Resources"};
+  const item = {stage:"vp",supervisor:"supervisor",supervisorHolder:"boss",holder:"member",vicePresident:"vp",
+    vpHolder:"reviewer",rank:5,proposal:{details:{parent:"supervisor",holder:"member",title:"Manager"}}};
+  const api = load("../lib/approvalQueue.ts", {"./projects":projects,"./overridePolicy":policy,
+    "./handovers":{}, "./registrations":registrations, "./registrationStore":{officers:async state=>state},
+    "@/models/User":{default:{find:()=>({select:()=>({session:()=>({lean:()=>[{_id:"member",name:"Applicant"}]})})})}}});
+  const list = async (patch,positions=[vp,hr,supervisor]) => (await api.organizationQueue({
+    revision:1, positions, pending:[], registrations:[{...item,...patch}]},me)).rows;
+  const rows = await list({});
+  assert.equal(rows[0].action,"Advance to HR verification");
+  for (const changes of [{stage:"hr"},{stage:"supervisor"},{request:{kind:"hold"}},{proposal:null},{vpHolder:"wrong"}])
+    assert.equal((await list(changes)).length,0);
+  assert.equal((await list({},[supervisor,vp])).length,0);
+});

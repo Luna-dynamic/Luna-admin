@@ -24,7 +24,7 @@ export function establish(founders: string[], by: string) {
   return { state: { revision: 1, positions, pending: [] }, audit };
 }
 
-function validatePosition(positions: Position[], p: Position) {
+export function validatePosition(positions: Position[], p: Position) {
   requireRule(!p.projectRole || p.rank === 8, "Only special positions have a separate project role.");
   requireRule(p.rank === 1 ? !!p.appointment && !p.parent : !p.appointment, "Check the appointment and reporting line.");
   if (p.rank !== 1) {
