@@ -7,6 +7,7 @@ import { organizationStore } from "@/lib/organizationStore";
 import { organizationQueue, projectQueue, overrideInput, type Override, type Review } from "@/lib/approvalQueue";
 import { overrideAccess } from "@/lib/overridePolicy";
 import { PolicyError, validatePosition, checkRemoval } from "@/lib/positionWorkflow";
+import { removalWork, transferRemovalWork } from "@/lib/positionRemoval";
 import { reconcileWork } from "@/lib/reconcileWork";
 import { reviewRegistrationProject } from "@/lib/registrationProjects";
 import { pendingOrganization, pendingProject, assignmentRows, type Waiting } from "@/lib/pendingReviews";
@@ -95,6 +96,16 @@ export const GET = withAuth(async ({ user, nextUrl }: Request) => {
     const assignment = assignmentRows(state, me, applicants, positions, names);
     choices = assignment.choices;
     rows.push(...org.rows, ...assignment.rows);
+    if (nextUrl?.searchParams.get("inbox") !== "1") {
+      for (const row of org.rows.filter(r => r.deletion)) {
+        const target = state.pending.find(r => r.id === row.id)!.before!;
+        const work = await removalWork(state, target);
+        row.removal = {
+          projects: work.projects.map(p => p.name), tasks: work.tasks.map(t => t.title), blocker: work.blocker,
+          choices: work.choices.map(p => ({ id: p.id, label: work.users.get(p.holder)!.name + " / " + p.title + " / " + p.department })),
+        };
+      }
+    }
     // Keep a single entry per applicant, even without a VP or HR reviewer.
     const listed = new Set(rows.filter(r => r.kind === "assign" || r.kind === "registration").map(r => r.id));
     const cases = new Map(state.registrations?.map(r => [r.holder, r]));
@@ -234,6 +245,7 @@ async function organizationOverride(user: IUser, input: Override, session: Clien
   } else if (input.kind === "position") {
     const r = state.pending.find(r => r.id === input.id)!;
     const before = r.before!, next = r.after!;
+    requireProject(!input.replacement || r.kind === "delete", stale, 409);
     event.position = r.target;
     event.before = before;
     event.after = next;
@@ -244,6 +256,10 @@ async function organizationOverride(user: IUser, input: Override, session: Clien
         checkRemoval(state, before);
         requireProject(!state.registrations?.some(reg => reg.supervisor === before.id || reg.vicePresident === before.id),
           "Reassign registrations linked to this position first.", 409);
+        if (input.replacement) {
+          await transferRemovalWork(session, user, state, before, input.replacement);
+          event.message = "Work transferred to position " + input.replacement;
+        }
         await reconcileWork(user, state, { ...event, action: "Deleted" }, undefined, session);
         removedPosition = r.target;
       } else {
@@ -342,10 +358,12 @@ export const POST = withAuth(async (request: Request) => {
       return row;
     });
 
+    if (input.kind === "position" && input.approve && (!result.deletion || input.replacement)) after(() => sendProjectAssignments());
     if (input.kind === "position" && input.approve && result.deletion) {
-      return NextResponse.json({ message: result.title + " was removed from Company structure. The user account remains." });
+      return NextResponse.json({ message: result.title + " was removed from Company structure. " +
+        (input.replacement ? "Open work was transferred. " : "") + "The user account remains." });
     }
-    if (input.kind === "position" && input.approve) after(() => sendProjectAssignments());
+
     return NextResponse.json({ message: "Override recorded." });
   } catch (error) {
     if (error instanceof ProjectError) return fail(error.message, error.status);

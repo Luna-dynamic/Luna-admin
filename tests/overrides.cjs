@@ -72,7 +72,7 @@ test("server rechecks revision, role and reason and commits an audit entry with 
     "@/models/Partner":{}, "@/models/FinancialRecord":{},
     "@/lib/organizationStore":{organizationStore:async()=>({connection:{transaction:fn=>fn("session"),
       db:{collection:()=>({insertOne:async (entry,opts)=>records.push({entry,opts})})}}})},
-    "@/lib/positionWorkflow":{PolicyError:Error},"@/lib/reconcileWork":{},"@/lib/registrationProjects":{},
+    "@/lib/positionWorkflow":{PolicyError:Error},"@/lib/positionRemoval":{},"@/lib/reconcileWork":{},"@/lib/registrationProjects":{},
     "@/lib/registrations":{},"@/lib/projectGovernance":{govern:async()=>({description:"milestone"})},
     "@/lib/projectMutation":{ProjectError,requireProject:(condition,msg,status)=>{if(!condition)throw new ProjectError(msg,status)},
       saveProjectMutation:async(session,user,project,mutation)=>updates.push({session,mutation})},
@@ -165,7 +165,7 @@ test("GET includes people without a registration record, pending finance and par
     "@/lib/organization":org,"@/models/Partner":{default:query([{companyName:"Example",status:"reviewing"}])},
     "@/models/FinancialRecord":{default:query([{title:"Supplies",type:"expenditure",currency:"KES",amount:100}])},
     "@/lib/organizationStore":{organizationStore:async()=>({company:{findOne:async()=>current},connection:{db:{collection}}})},
-    "@/lib/positionWorkflow":{},"@/lib/reconcileWork":{},"@/lib/registrationProjects":{},
+    "@/lib/positionWorkflow":{},"@/lib/positionRemoval":{},"@/lib/reconcileWork":{},"@/lib/registrationProjects":{},
     "@/lib/registrations":registrationRules,"@/lib/projectGovernance":{},"@/lib/projectMutation":{},
     "@/models/Notification":{},"@/models/Task":{default:query([])},"@/models/User":{default:query([{_id:"new",name:"New applicant"}])},
     "@/models/Project":{default:query([])}
@@ -225,7 +225,7 @@ test("position override approves or rejects after checking revision and the curr
       history:{insertOne:async()=>{}},connection:{transaction:fn=>fn("session"),
       db:{collection:()=>({insertOne:async entry=>records.push(entry)})}}})},
     "@/lib/positionWorkflow":load("../lib/positionWorkflow.ts",{"./organization":org}),
-    "@/lib/reconcileWork":{reconcileWork:async()=>{}},"@/lib/registrationProjects":{},
+    "@/lib/positionRemoval":{},"@/lib/reconcileWork":{reconcileWork:async()=>{}},"@/lib/registrationProjects":{},
     "@/lib/registrations":registrationRules,"@/lib/projectGovernance":{},
     "@/lib/projectMutation":{ProjectError,requireProject:(condition,msg,status)=>{if(!condition)throw new ProjectError(msg,status)}},
     "@/models/Notification":{default:{insertMany:async()=>{}}},"@/models/Task":{},"@/models/User":{},"@/models/Project":{}
@@ -271,7 +271,7 @@ test("finance overrides appear for independent reviewers, check freshness and ne
       updateOne:async(filter,update,options)=>{updates.push({filter,update,options});return {modifiedCount:1};}
     }},
     "@/lib/organizationStore":{organizationStore:async()=>({company:{findOne:async()=>null},connection:{transaction:fn=>fn("session"),db:{collection}}})},
-    "@/lib/positionWorkflow":{PolicyError:Error},"@/lib/reconcileWork":{},"@/lib/registrationProjects":{},
+    "@/lib/positionWorkflow":{PolicyError:Error},"@/lib/positionRemoval":{},"@/lib/reconcileWork":{},"@/lib/registrationProjects":{},
     "@/lib/registrations":registrationRules,"@/lib/projectGovernance":{},
     "@/lib/projectMutation":{ProjectError,requireProject:(condition,msg,status)=>{if(!condition)throw new ProjectError(msg,status)}},
     "@/models/Notification":{},"@/models/Task":{default:query([])},"@/models/User":{},"@/models/Project":{default:query([])}
@@ -296,4 +296,32 @@ test("finance overrides appear for independent reviewers, check freshness and ne
   assert.equal((await post(true)).status,409);
   assert.equal(history.length,2);
   assert.equal(updates.length,2);
+});
+
+test("deletion transfers open work and preserves completed milestones and financial ownership", async () => {
+  const source = {...position, starts:"2020-01-01", ends:""};
+  const dest = {...source,id:"new",holder:"other"};
+  const project = {...p,owner:source.holder,ownerPosition:source.id,memberPositions:[source.id],members:[source.holder],
+    milestones:[{id:"open",lead:source.id,responsible:[source.id]},{id:"done",lead:source.id,done:true}]};
+  const company = {positions:[source,dest],pending:[]};
+  let finance=1, saved, transferred;
+  const query = rows => ({select(){return this},session(){return this},lean:async()=>rows});
+  const service = load("../lib/positionRemoval.ts",{
+    "./organization":org,"./projectMutation":{requireProject:(ok,msg)=>{if(!ok)throw Error(msg)},
+      saveProjectMutation:async(_,__,___,mutation)=>{saved=mutation.fields}},
+    "@/models/Project":{default:{find:()=>query([project])}},
+    "@/models/User":{default:{find:()=>query([{_id:dest.holder,name:"Staff"}])}},
+    "@/models/FinancialRecord":{default:{countDocuments:()=>({session:async()=>finance})}},
+    "@/models/Task":{default:{find:()=>query([{title:"Open task"}]),updateMany:async(_,u)=>{transferred=u.$set;return {matchedCount:1}}}}
+  });
+  const transfer=()=>service.transferRemovalWork({},admin,company,source,dest.id);
+  await assert.rejects(transfer,/financial/);
+  assert.equal(saved,undefined);
+  finance=0;
+  await transfer();
+  assert.equal(saved.owner,dest.holder);
+  assert.deepEqual(saved.memberPositions,[dest.id]);
+  assert.equal(saved.milestones[0].lead,dest.id);
+  assert.equal(saved.milestones[1].lead,source.id);
+  assert.equal(transferred.positionId,dest.id);
 });

@@ -12,12 +12,14 @@ import User, { type IUser } from "@/models/User";
 export const overrideInput = z.object({
   kind: z.enum(["position", "handover", "registration", "decision", "technical", "confirm", "assign", "personnel", "finance"]),
   id: z.string().min(1).max(100), project: z.string().regex(/^[a-f0-9]{24}$/).optional(),
+  replacement: z.string().uuid().optional(),
   assignment: z.object({ supervisor: z.string().uuid(), rank: z.number().int().min(3).max(7),
     department: z.string().trim().min(2).max(100), vicePresident: z.string().uuid().optional() }).strict().optional(),
   revision: z.number().int().nonnegative(), approve: z.boolean(), reason: z.string().trim().min(10).max(400),
-}).strict().refine(v => (v.kind === "assign") === !!v.assignment);
+}).strict().refine(v => (v.kind === "assign") === !!v.assignment && (!v.replacement || v.kind === "position" && v.approve));
 export type Override = z.infer<typeof overrideInput>;
 export type Review = Omit<Override, "approve" | "reason"> & {
+  removal?: { projects: string[]; tasks: string[]; blocker: string; choices: { id: string; label: string }[] };
   title: string; context: string; details: string; action: string; reject?: boolean; finishOnly?: boolean; deletion?: boolean;
 };
 

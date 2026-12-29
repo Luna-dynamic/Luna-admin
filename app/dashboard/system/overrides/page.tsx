@@ -20,6 +20,7 @@ export default function Overrides() {
   const [queue, setQueue] = useState<Queue>();
   const [review, setReview] = useState<Review>();
   const [finishing, setFinishing] = useState(false);
+  const [replacement, setReplacement] = useState("");
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(true);
@@ -32,6 +33,7 @@ export default function Overrides() {
   async function load(success = "") {
     setBusy(true);
     setReview(undefined);
+    setReplacement("");
     if (success) setFocus("");
     setReason("");
     try {
@@ -52,13 +54,13 @@ export default function Overrides() {
   async function decide(approve: boolean) {
     if (!review || busy || reason.trim().length < 10) return;
     const action = approve ? review.deletion ? "Complete deletion" : review.action : "Reject request";
-    if (!window.confirm(action + " for " + review.title + "? This will override the normal review and record your name and reason.")) return;
+    if (!window.confirm(action + " for " + review.title + (approve && replacement ? " and transfer linked work to " + review.removal?.choices.find(c => c.id === replacement)?.label : "") + "? This will override the normal review and record your name and reason.")) return;
     setBusy(true);
     setMessage("");
     const { kind, project, id, revision } = review;
     try {
       const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind, project, id, revision, approve, reason: reason.trim(), ...(kind === "assign" && { assignment }) }) });
+        body: JSON.stringify({ kind, project, id, revision, approve, reason: reason.trim(), ...(approve && review.deletion && replacement && { replacement }), ...(kind === "assign" && { assignment }) }) });
       const result = await response.json();
       if (response.ok || response.status === 409 || response.status === 403) await load(result.message);
       else setMessage(result.message || "Unable to save. Refresh the queue.");
@@ -120,7 +122,7 @@ export default function Overrides() {
             </button>}
             {row.deletion && <button disabled={busy} aria-expanded={review === row}
               className="rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-              onClick={() => { setReview(review === row ? undefined : row); setFinishing(false); setReason(""); setMessage(""); }}>
+              onClick={() => { setReview(review === row ? undefined : row); setFinishing(false); setReplacement(""); setReason(""); setMessage(""); }}>
               {review === row ? "Close" : "Complete deletion"}
             </button>}
             {!row.finishOnly && !row.deletion && <button className="shrink-0 rounded-lg bg-blue-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" aria-expanded={review === row && !finishing} disabled={busy}
@@ -131,6 +133,19 @@ export default function Overrides() {
             choices={queue.choices} departments={queue.departmentNames || []} saved={load} busy={busy} setBusy={setBusy}/>}
           {review === row && !finishing && <>
             <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm whitespace-pre-wrap break-words max-h-72 overflow-auto">{row.details}</div>
+            {row.removal && <div className="space-y-2 text-sm">
+              <p>Open projects ({row.removal.projects.length}) {row.removal.projects.join(", ")}</p>
+              <p>Open tasks ({row.removal.tasks.length}) {row.removal.tasks.join(", ")}</p>
+              {row.removal.blocker ? <p role="alert" className="text-red-800">{row.removal.blocker}</p> :
+                !!(row.removal.projects.length || row.removal.tasks.length) && <label className="block font-medium">
+                  Transfer linked work before deletion
+                  <select className="mt-1 block w-full rounded-lg border p-2" value={replacement}
+                    onChange={event => setReplacement(event.target.value)} disabled={busy}>
+                    <option value="">{row.removal.choices.length ? "Choose a replacement position" : "No eligible replacement available"}</option>
+                    {row.removal.choices.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+                  </select>
+                </label>}
+            </div>}
             {row.kind === "assign" && <fieldset disabled={busy} className="grid gap-3 text-sm sm:grid-cols-2">
               <label>Position level<select className="mt-1 block w-full rounded-lg border p-2" value={assignment.rank}
                 onChange={e=>setAssignment({...assignment,rank:Number(e.target.value),supervisor:"",department:"",vicePresident:""})}>
@@ -155,7 +170,8 @@ export default function Overrides() {
             <p className="text-xs text-slate-600">{reason.trim().length < 10 ? "Enter at least 10 characters to enable the decision buttons." : "Your name and reason will be recorded."}</p>
             <div className="flex flex-wrap gap-3">
               <button className={"rounded-lg text-white px-4 py-2 text-sm font-medium disabled:opacity-50 " + (row.deletion ? "bg-red-700" : "bg-blue-800")}
-                disabled={busy || reason.trim().length < 10 || (row.kind === "assign" && (!supervisor || !assignment.vicePresident || assignment.department.trim().length < 2))} onClick={() => decide(true)}>{row.deletion ? "Confirm deletion" : row.action}</button>
+                disabled={busy || reason.trim().length < 10 || !!row.removal?.blocker ||
+                  !!(row.removal?.projects.length || row.removal?.tasks.length) && !replacement || (row.kind === "assign" && (!supervisor || !assignment.vicePresident || assignment.department.trim().length < 2))} onClick={() => decide(true)}>{row.deletion ? "Confirm deletion" : row.action}</button>
               {row.reject && <button className={button + " text-red-800"} disabled={busy || reason.trim().length < 10}
                 onClick={() => decide(false)}>Reject request</button>}
             </div>
