@@ -70,7 +70,7 @@ export async function middleware(request: NextRequest) {
     if (mode && ["special", "choose", "waiting"].includes(mode)) {
       return pathname === "/dashboard/position" ? NextResponse.next() : createRedirectResponse(request, "/dashboard/position");
     }
-    if (mode === "system" && pathname !== "/profile" && !/^\/dashboard(?:\/(users|logs|position|organization|system)(\/.*)?)?$/.test(pathname)) {
+    if (mode === "system" && pathname !== "/profile" && !/^\/dashboard(?:\/(users|logs|position|organization|system|notifications)(\/.*)?)?$/.test(pathname)) {
       return createRedirectResponse(request, "/dashboard/system");
     }
     if (mode === "system" && pathname === "/dashboard") return createRedirectResponse(request, "/dashboard/system");

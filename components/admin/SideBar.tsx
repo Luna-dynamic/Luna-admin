@@ -276,7 +276,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                   );
                 })}
 
-                {user?.access?.mode !== "system" && <Link
+                <Link
                   href="/dashboard/notifications" onClick={onCloseSidebar}
                   className={`
                         group w-full flex items-center px-4 py-3 text-sm font-medium rounded-xl
@@ -292,7 +292,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                     </div>
                     <p className="text-xs text-slate-400 mt-0.5"></p>
                   </div>
-                </Link>}
+                </Link>
               </div>
             </div>
           </div>

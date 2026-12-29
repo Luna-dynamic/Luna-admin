@@ -28,9 +28,11 @@ export default function Overrides() {
   const [assignment, setAssignment] = useState({ rank: 7, supervisor: "", department: "", vicePresident: "" });
   const supervisor = queue?.choices.find(p => p.id === assignment.supervisor);
   const [filter, setFilter] = useState("");
+  const [focus, setFocus] = useState("");
   async function load(success = "") {
     setBusy(true);
     setReview(undefined);
+    if (success) setFocus("");
     setReason("");
     try {
       const response = await fetch(path, { cache: "no-store" });
@@ -42,7 +44,11 @@ export default function Overrides() {
       setMessage((error as Error).message);
     } finally { setBusy(false); }
   }
-  useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("item");
+    if (id) setFocus(id);
+    void load();
+  }, []);
   async function decide(approve: boolean) {
     if (!review || busy || reason.trim().length < 10) return;
     const action = approve ? review.action : "Reject request";
@@ -61,8 +67,8 @@ export default function Overrides() {
   }
   const matches = (group: string, ...parts: string[]) => (category === "All categories" || group === category) &&
     [group,...parts].join(" ").toLowerCase().includes(filter.trim().toLowerCase());
-  const rows = queue?.rows.filter(r => view !== "Waiting" && matches(labels[r.kind],r.context,r.title,r.action,r.details));
-  const waiting = queue?.waiting.filter(r => view !== "Available to me" && matches(r.category,r.title,r.context,r.next));
+  const rows = queue?.rows.filter(r => (!focus || r.id === focus) && view !== "Waiting" && matches(labels[r.kind],r.context,r.title,r.action,r.details));
+  const waiting = queue?.waiting.filter(r => (!focus || r.id === focus) && view !== "Available to me" && matches(r.category,r.title,r.context,r.next));
   const categories = queue ? Array.from(new Set([...queue.rows.map(r => labels[r.kind]), ...queue.waiting.map(r => r.category)])).sort() : [];
   return <main className="mx-auto max-w-4xl space-y-6 text-slate-900">
     <Link href="/dashboard/system" className="text-sm font-medium text-blue-800">Back to System overview</Link>
@@ -77,11 +83,15 @@ export default function Overrides() {
     {message && <p role="status" className="rounded-lg bg-blue-50 p-3 text-sm">{message}</p>}
     {!queue && busy && <p>Loading requests…</p>}
     {queue && rows && waiting && <>
+      {focus && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-blue-50 p-3 text-sm">
+        {queue.rows.some(r => r.id === focus) ? "Opened from Notifications" : "This request is no longer available to review."}
+        <button className={button} onClick={() => setFocus("")}>Show all requests</button>
+      </div>}
       <section className="space-y-3">
         <div className="flex flex-wrap gap-2">
           {["All pending","Available to me","Waiting"].map((label,i) =>
             <button key={label} aria-pressed={view === label} className={view === label ? "rounded-lg bg-blue-800 px-4 py-2 text-sm font-medium text-white" : button}
-              onClick={() => {setView(label);setReview(undefined);setCategory("All categories");setFilter("");}}>
+              onClick={() => {setFocus("");setView(label);setReview(undefined);setCategory("All categories");setFilter("");}}>
               {label} ({[queue.rows.length+queue.waiting.length,queue.rows.length,queue.waiting.length][i]})
             </button>)}
         </div>

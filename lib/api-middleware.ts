@@ -22,7 +22,8 @@ export function withAuth(handler: Function, options?: { roles?: string[]; setup?
 
       const mode = authResult.user?.organization?.mode;
       const path = request.nextUrl.pathname;
-      const systemRoute = /^\/api\/(users|logs|user|sessions|system)(\/|$)/.test(path) ||
+      const systemRoute = ["/api/notifications", "/api/notifications/unread-count", "/api/notifications/reviews"].includes(path) ||
+        /^\/api\/(users|logs|user|sessions|system)(\/|$)/.test(path) ||
         (path === "/api/organization" && request.method === "GET") || path === "/api/organization/registrations" || path === "/api/organization/registrations/delivery";
       const access = authResult.user?.organization;
       const projectOnly = mode === "special" && (access?.current?.projectRole || access?.projectRole) &&

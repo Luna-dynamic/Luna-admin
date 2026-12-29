@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ProjectAvatar } from "@/components/projects/ProjectForms";
+import ReviewInbox from "@/components/notifications/ReviewInbox";
+import { useAuth } from "@/context/AuthContext";
 import Link from 'next/link';
 
 // Types
@@ -140,7 +142,7 @@ const NotificationCard = ({
               </p>
               
               <div className="flex items-center gap-4 text-sm text-gray-500">
-                <span>{notification.timeAgo}</span>
+                <span>{notification.timeAgo || new Date(notification.createdAt).toLocaleString()}</span>
                 {notification.actor && (
                   <span>by {notification.actor.name}</span>
                 )}
@@ -268,6 +270,9 @@ const FilterBar = ({
 
 // Main notifications page
 const NotificationsPage = () => {
+  const { user } = useAuth();
+  const system = user?.access?.mode === "system";
+  const [refresh, setRefresh] = useState(0);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -468,7 +473,7 @@ const NotificationsPage = () => {
         >
           <div className="flex items-center gap-4">
             <Link
-              href="/dashboard/workspace?area=tasks"
+              href={system ? "/dashboard/system" : "/dashboard/workspace?area=tasks"}
               className="p-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
             >
               <ArrowLeft className="w-5 h-5" />
@@ -491,7 +496,8 @@ const NotificationsPage = () => {
 
           <div className="flex items-center gap-2">
             <button
-              onClick={() => fetchNotifications(pagination.currentPage)}
+              aria-label="Refresh messages and reviews"
+              onClick={() => { setRefresh(value => value + 1); void fetchNotifications(pagination.currentPage); }}
               className="p-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
             >
               <RefreshCw className="w-5 h-5" />
@@ -499,6 +505,9 @@ const NotificationsPage = () => {
           </div>
         </motion.div>
 
+        {user && (!system || user.role === "super_admin") && <ReviewInbox
+          key={user.id + "/" + user.access?.selected} system={system} refresh={refresh}/>}
+        <h2 className="mb-3 text-lg font-semibold text-slate-900">Messages</h2>
         {/* Filters */}
         <FilterBar filters={filters} onFilterChange={handleFilterChange} />
 
@@ -562,11 +571,11 @@ const NotificationsPage = () => {
         ) : notifications.length === 0 ? (
           <div className="text-center py-12">
             <Bell className="w-12 h-12 text-gray-400 mx-auto mb-4" />
-            <h3 className="text-lg font-medium text-gray-900 mb-2">No notifications</h3>
+            <h3 className="text-lg font-medium text-gray-900 mb-2">No messages</h3>
             <p className="text-gray-600">
               {filters.includeRead === 'false' 
                 ? 'You have no unread notifications' 
-                : 'You have no notifications yet'}
+                : 'You have no messages yet'}
             </p>
           </div>
         ) : (

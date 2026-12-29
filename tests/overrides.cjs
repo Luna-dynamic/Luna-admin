@@ -179,6 +179,10 @@ test("GET includes people without a registration record, pending finance and par
   assert.equal(withSupervisor.rows.length,1);
   assert.equal(withSupervisor.rows[0].finishOnly,true);
   assert.equal(withSupervisor.rows[0].id,"new");
+  const inbox=await (await route.GET({user:admin,nextUrl:new URL("https://example.test/?inbox=1")})).json();
+  assert.equal(inbox.reviews.length,1);
+  assert.equal(inbox.reviews[0].href,"/dashboard/system/overrides?item=new");
+  assert.equal(inbox.waiting,undefined);
   assert.deepEqual(withSupervisor.waiting.map(w=>w.category),["Finance","Partner"]);
 });
 

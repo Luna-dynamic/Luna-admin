@@ -81,7 +81,7 @@ async function financeOverride(user: IUser, input: Override, session: ClientSess
   return row;
 }
 
-export const GET = withAuth(async ({ user }: Request) => {
+export const GET = withAuth(async ({ user, nextUrl }: Request) => {
   if (!overrideAccess(user)) return fail(forbidden);
   const { company, connection } = await organizationStore();
   const state = await company.findOne({ _id: "company" });
@@ -151,6 +151,14 @@ export const GET = withAuth(async ({ user }: Request) => {
   for (const tasks of groups.values()) for (const task of tasks) waiting.push({
     category: "Task", id: String(task._id), title: task.title, context: "Completed task", next: "The linked project is unavailable.",
   });
+  if (nextUrl?.searchParams.get("inbox") === "1") {
+    const recent = await connection.db!.collection(historyName).find({ by: me },
+      { projection: { _id: 0, title: 1, action: 1, at: 1 } }).sort({ at: -1 }).limit(10).toArray();
+    return NextResponse.json({ recent, reviews: rows.map(row => ({
+      title: row.title, action: row.action, context: row.context,
+      href: "/dashboard/system/overrides?item=" + encodeURIComponent(row.id),
+    })) }, { headers: { "Cache-Control": "private, no-store" } });
+  }
   const history = await connection.db!.collection(historyName).find({}, { projection: { _id: 0 } })
     .sort({ at: -1 }).limit(20).toArray();
   return NextResponse.json({ rows, waiting, choices, history, departmentNames: [...new Set(state?.positions.map(p => p.department))] }, { headers: { "Cache-Control": "private, no-store" } });
@@ -281,7 +289,8 @@ async function organizationOverride(user: IUser, input: Override, session: Clien
     type: "role_changed", title: "Super Admin override", message: action + " - " + row.title,
     recipient: { userId: person._id, name: person.name, email: person.email },
     actor: { userId: user._id, name: user.name, email: user.email },
-    priority: "high", actionUrl: input.kind === "handover" || String(person._id) === input.id ? "/dashboard/position" : "/dashboard/organization",
+    ...(assignment && String(person._id) === state.positions.find(p => p.id === event.position)?.holder && { metadata: { position: event.position } }),
+    priority: "high", actionUrl: input.kind === "handover" || String(person._id) === input.id ? "/dashboard/position" : assignment ? "/dashboard/organization?tab=Registrations&holder=" + input.id : "/dashboard/organization",
   }));
   if (notices.length) await Notification.insertMany(notices, { session });
   return row;
