@@ -113,7 +113,7 @@ test("document cards and upload controls render according to project permissions
   const { ProjectDocuments } = load("../components/projects/ProjectDocuments.tsx", {
     "@/lib/projects": load("../lib/projects.ts"),
     "@/lib/projectFolders": folders,
-    "./ProjectForms": load("../components/projects/ProjectForms.tsx", { "@/lib/projects": load("../lib/projects.ts") }),
+    "./ProjectForms": load("../components/projects/ProjectForms.tsx", { "@/lib/projectTeam": load("../lib/projectTeam.ts"), "@/lib/projects": load("../lib/projects.ts") }),
     "./DocumentPreview": load("../components/projects/DocumentPreview.tsx"),
   });
   const render = (rights, status = "Active", member = false) => renderToStaticMarkup(createElement(ProjectDocuments, { data: {

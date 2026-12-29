@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { teamChoices } from "@/lib/projectTeam";
 import { X, Plus, Trash2, Layers3, Check } from "lucide-react";
 import { type Member, type Project, type Milestone, type ProjectDepartment, type ProjectAssignment, departmentThemes, type DepartmentTheme } from "@/lib/projects";
 
@@ -77,7 +78,7 @@ export function Drawer({ title, close, children }: { title: string; close: () =>
 }
 
 type Props = { people: Member[]; close: () => void; saved: (id: string) => void };
-export function ProjectForm({ people, close, saved, project, admin, initialTab, initialMilestone }: Props & {
+export function ProjectForm({ people: directory, close, saved, project, admin, initialTab, initialMilestone }: Props & {
   project?: Project; admin: boolean; initialTab?: string; initialMilestone?: string;
 }) {
   const [value, set] = useState<Partial<Project>>(project ?? {
@@ -95,8 +96,8 @@ export function ProjectForm({ people, close, saved, project, admin, initialTab, 
   const milestones = value.milestones ?? [];
   const key = (p: Member) => p.positionId || p.id;
   const label = (p: Member) => [p.name, p.title, p.pfNumber].filter(Boolean).join(" · ");
-  const owner = value.ownerPosition || people.find(p => p.id === value.owner)?.positionId || value.owner;
-  const members = value.memberPositions ?? (value.members ?? []).map(id => people.find(p => p.id === id)?.positionId || id);
+  const { people, owner, members, unavailable } = teamChoices(directory, value);
+  const owners = people.filter(p => !p.positionId || p.positionId !== p.id);
   const tabs = ["Details", "Schedule & budget", "Team", "Milestones", "Review"];
   const locked = !!project?.locked;
   const plan = (p: Partial<Project>) => ({
@@ -107,7 +108,9 @@ export function ProjectForm({ people, close, saved, project, admin, initialTab, 
   const teamChanged = !!project && (value.leadPosition !== project.leadPosition ||
     JSON.stringify(value.departments) !== JSON.stringify(project.departments) || JSON.stringify(value.memberPositions) !== JSON.stringify(project.memberPositions) ||
     JSON.stringify(value.members) !== JSON.stringify(project.members) || value.avatar !== project.avatar);
+  const rosterChanged = !project || project.owner !== value.owner || project.memberPositions !== value.memberPositions || project.members !== value.members;
   const invalid = !value.name?.trim() ? "Enter a project name." : !value.owner ? (people.length ? "Select a project owner." : "No eligible project owners are available for your current position.") :
+    rosterChanged && unavailable.length ? "Open Team to review unavailable assignments before saving." :
     value.start && value.end && value.end < value.start ? "Check the project dates." :
     value.departments?.some(d => d.roles?.some(r => !r.title.trim() && r.responsibilities.trim())) ? "Add a role for each set of responsibilities." :
     value.departments?.some(d => !d.name.trim()) ? "Name each department in Team." :
@@ -119,7 +122,7 @@ export function ProjectForm({ people, close, saved, project, admin, initialTab, 
     const selected = people.filter(p => chosen.includes(key(p)));
     change({
       owner: lead?.id || (ownerKey === owner ? value.owner : ""), ownerPosition: lead?.positionId || (ownerKey === owner ? value.ownerPosition : undefined),
-      members: [...new Set([...selected.map(p => p.id), ...(value.members || []).filter(id => !people.some(p => p.id === id))])],
+      members: [...new Set([...selected.map(p => p.id), ...(value.members || []).filter(id => chosen.includes(id) && unavailable.some(item => item.key === id))])],
       memberPositions: people.some(p => p.positionId) ? chosen : undefined,
       leadPosition: value.leadPosition && chosen.includes(value.leadPosition) && value.leadPosition !== ownerKey ? value.leadPosition : "",
       departments: value.departments?.map(d => ({ ...d, members: d.members.filter(k => chosen.includes(k) && k !== ownerKey),
@@ -149,7 +152,7 @@ export function ProjectForm({ people, close, saved, project, admin, initialTab, 
       <select required className={field} disabled={!admin || locked} value={owner} onChange={e => membership(e.target.value, members)}>
         <option value="">Select a project owner</option>
         {owner && !people.some(p => key(p) === owner) && <option value={owner}>{project?.ownerName || "Current owner"}</option>}
-        {people.map(p => <option key={key(p)} value={key(p)}>{label(p)}</option>)}
+        {owners.map(p => <option key={key(p)} value={key(p)}>{label(p)}</option>)}
       </select>
     </label>
   );
@@ -208,6 +211,14 @@ export function ProjectForm({ people, close, saved, project, admin, initialTab, 
         <p className="text-xs text-slate-600">Add someone to the team below to make them available as Chief Specialist.</p>
         <fieldset className="space-y-2">
           <legend className="font-semibold">Assigned members ({members.length})</legend>
+          {unavailable.length > 0 && <div className="rounded-lg bg-amber-50 p-3 text-amber-950">
+            <p>These assignments have no matching active position. To change the team, remove the old entries and select the correct positions below.</p>
+            {unavailable.map(item => <div key={item.key} className="flex items-center justify-between gap-2 py-1">
+              <span>{item.name}</span>
+              {item.key === owner ? <span>Review project owner</span> :
+                <button type="button" className={plainButton} onClick={() => membership(owner || "", members.filter(k => k !== item.key))}>Remove</button>}
+            </div>)}
+          </div>}
           <input className={field} type="search" placeholder="Find staff by name or PF number" value={search} onChange={e => setSearch(e.target.value)}/>
           <div className="max-h-48 overflow-y-auto divide-y">
             {people.filter(p => label(p).toLowerCase().includes(search.toLowerCase())).map(p =>
