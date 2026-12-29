@@ -142,7 +142,7 @@ export const GET = withAuth(async ({ user }: Request) => {
   });
   const history = await connection.db!.collection(historyName).find({}, { projection: { _id: 0 } })
     .sort({ at: -1 }).limit(20).toArray();
-  return NextResponse.json({ rows, waiting, choices, history }, { headers: { "Cache-Control": "private, no-store" } });
+  return NextResponse.json({ rows, waiting, choices, history, departmentNames: [...new Set(state?.positions.map(p => p.department))] }, { headers: { "Cache-Control": "private, no-store" } });
 }, access);
 
 function selected(rows: Review[], input: Override) {

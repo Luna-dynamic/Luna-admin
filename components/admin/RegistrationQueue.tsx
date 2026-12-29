@@ -1,5 +1,7 @@
 "use client";
 
+import DepartmentPicker from "./DepartmentPicker";
+
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Mail, RefreshCw, UserRound, UserRoundPlus } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -26,6 +28,7 @@ type Review = {
   assignment?: { rank?: number; title?: string; department?: string; supervisor?: Officer; vp?: Officer; details?: Details; advice?: string; project?: Registration["project"] };
   projectOptions: { id: string; name: string; relationship: string; departments: { id: string; name: string }[] }[];
   request?: Registration["request"]; responses: NonNullable<Registration["responses"]>;
+  departmentNames?: string[];
   supervisors: (Officer & { vp?: Officer; reviewingVPs: string[] })[];
   canAssign: boolean; reviewers: Officer[]; recipients: Officer[];
   actor: string; intake: boolean; hr: boolean; completedAt?: string; documentVersion?: number; documentPosition?: string; canResend?: boolean; suggestionOnly: boolean; canSuggest: boolean; chooseVP: boolean;
@@ -563,8 +566,8 @@ function Assignment({ review, submit, busy, preferred }: ActionProps & { preferr
       <label className={label}>Position title (optional)
         <input className={field} name="title" maxLength={100} defaultValue={previous?.title} placeholder="Let the supervisor confirm the title"/>
       </label>
-      <label className={label}>Department<input required className={field} name="department" minLength={2} maxLength={100}
-        defaultValue={previous?.department || supervisor.department}/></label>
+      <DepartmentPicker initial={previous?.department || supervisor.department}
+        names={review.departmentNames ?? review.supervisors.map(s => s.department)}/>
     </div>}
     {supervisor && <Recipients officers={[supervisor]} heading={replacing ? "Restart review with" : "Send to supervisor"}/>}
     <button className={mainButton} disabled={!supervisor || busy}>{replacing ? "Change supervisor and restart review" : "Send to supervisor"}</button>

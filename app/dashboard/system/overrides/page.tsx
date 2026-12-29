@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import DepartmentPicker from "@/components/admin/DepartmentPicker";
 import Link from "next/link";
 import { ShieldCheck, RefreshCw } from "lucide-react";
 import type { Waiting, assignmentRows } from "@/lib/pendingReviews";
@@ -12,7 +13,7 @@ const button = "rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm fo
 const labels = { finance: "Finance", assign: "Registration", personnel: "Personnel", position: "Position", registration: "Registration", handover: "Handover",
   decision: "Project", technical: "Technical review", confirm: "Management review" };
 type Entry = Pick<Review, "title" | "context" | "action"> & { at: string; actor: string; reason: string };
-type Queue = { rows: Review[]; waiting: Waiting[]; choices: ReturnType<typeof assignmentRows>["choices"]; history: Entry[] };
+type Queue = { departmentNames?: string[]; rows: Review[]; waiting: Waiting[]; choices: ReturnType<typeof assignmentRows>["choices"]; history: Entry[] };
 
 export default function Overrides() {
   const [queue, setQueue] = useState<Queue>();
@@ -106,15 +107,16 @@ export default function Overrides() {
             <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm whitespace-pre-wrap break-words max-h-72 overflow-auto">{row.details}</div>
             {row.kind === "assign" && <fieldset disabled={busy} className="grid gap-3 text-sm sm:grid-cols-2">
               <label>Position level<select className="mt-1 block w-full rounded-lg border p-2" value={assignment.rank}
-                onChange={e=>setAssignment({...assignment,rank:Number(e.target.value),supervisor:"",vicePresident:""})}>
+                onChange={e=>setAssignment({...assignment,rank:Number(e.target.value),supervisor:"",department:"",vicePresident:""})}>
                 {[3,4,5,6,7].map(rank=><option key={rank} value={rank}>{ranks[rank]}</option>)}</select></label>
               <label>Supervisor<select className="mt-1 block w-full rounded-lg border p-2" value={assignment.supervisor}
                 onChange={e=>{const selected=queue.choices.find(p=>p.id===e.target.value);
                   setAssignment({...assignment,supervisor:e.target.value,department:selected?.department || "",vicePresident:selected?.vp || ""});}}>
                 <option value="">Choose supervisor</option>
                 {queue.choices.filter(p=>p.rank < assignment.rank && queue.choices.some(v=>v.rank===3 && v.account!==p.account)).map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></label>
-              <label>Department<input className="mt-1 block w-full rounded-lg border p-2" maxLength={100} value={assignment.department}
-                onChange={e=>setAssignment({...assignment,department:e.target.value})}/></label>
+              {supervisor && <DepartmentPicker key={supervisor.id} initial={supervisor.department}
+                names={queue.departmentNames ?? queue.choices.map(p => p.department)}
+                onChange={department => setAssignment(current => ({ ...current, department }))}/>}
               <label>Reviewing VP<select className="mt-1 block w-full rounded-lg border p-2" value={assignment.vicePresident} disabled={!supervisor || !!supervisor.vp}
                 onChange={e=>setAssignment({...assignment,vicePresident:e.target.value})}>
                 <option value="">Choose reviewing VP</option>

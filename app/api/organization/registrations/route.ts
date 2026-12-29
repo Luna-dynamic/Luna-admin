@@ -130,6 +130,7 @@ export const GET = withAuth(async ({ user, nextUrl }: Request) => {
       actor: actor.id, intake, hr, completedAt: completed?.completedAt, documentVersion: completed?.documentVersion,
       ...(completed && { documentPosition: completed.position, canResend: person.isActive && person.isEmailVerified }),
       suggestionOnly, nominations, canSuggest: !completed && canSuggestSupervisor(actor, item),
+      departmentNames: !completed && canAssignSupervisor(actor, item) ? [...new Set(state.positions.map(p => p.department))] : [],
       canAssign: !completed && canAssignSupervisor(actor, item), reviewers: responsible.map(describe), recipients: recipients.map(describe),
       projectOptions: current && stage === "supervisor" ? await registrationProjectOptions(actor, state.positions) : [],
       chooseVP: !completed && intake && needsVP(item), revision: state.revision, review: completed ? "" : reviewToken(person, actor, state.revision, positions, accounts), current, stage, warning,
