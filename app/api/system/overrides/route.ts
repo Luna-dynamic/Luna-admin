@@ -7,7 +7,13 @@ import { overrideAccess } from "@/lib/overridePolicy";
 import { PolicyError, validatePosition } from "@/lib/positionWorkflow";
 import { reconcileWork } from "@/lib/reconcileWork";
 import { reviewRegistrationProject } from "@/lib/registrationProjects";
-import { eligibleRegistration } from "@/lib/registrations";
+import { pendingOrganization, pendingProject, assignmentRows, type Waiting } from "@/lib/pendingReviews";
+import { officers } from "@/lib/registrationStore";
+import { canCreate, type Organization } from "@/lib/organization";
+import type { Personnel } from "@/lib/people";
+import Partner from "@/models/Partner";
+import FinancialRecord from "@/models/FinancialRecord";
+import { eligibleRegistration, awaitingAssignments, reportingVP } from "@/lib/registrations";
 import { govern } from "@/lib/projectGovernance";
 import { ProjectError, requireProject, saveProjectMutation } from "@/lib/projectMutation";
 
@@ -27,12 +33,53 @@ const forbidden = "Select Super Admin system access.";
 const completed = { status: "completed", confirmed: { $in: [null, ""] } };
 const historyName = "system_approval_overrides";
 
+async function applicantsFor(state: Organization, session?: ClientSession, holder?: string) {
+  return User.find({ ...eligibleRegistration, _id: { $nin: [...awaitingAssignments(state)], ...(holder && { $eq: holder }) } })
+    .select("name email profileComplete").sort({ createdAt: -1 }).session(session || null).lean<IUser[]>();
+}
+
+function personnelReview(record: Personnel, name: string): Review {
+  return { kind: "personnel", id: record.holder, revision: record.revision, title: name, context: "People directory",
+    action: "Approve personnel update", reject: true, details: [
+      "Location: " + (record.location || "-") + " -> " + (record.proposal?.location || "-"),
+      "Extension: " + (record.extension || "-") + " -> " + (record.proposal?.extension || "-"),
+    ].join("\n") };
+}
+
 export const GET = withAuth(async ({ user }: Request) => {
   if (!overrideAccess(user)) return fail(forbidden);
   const { company, connection } = await organizationStore();
   const state = await company.findOne({ _id: "company" });
   const me = String(user._id);
-  const rows = state ? (await organizationQueue(state, me)).rows : [];
+  const rows: Review[] = [];
+  const waiting: Waiting[] = [];
+  let choices: ReturnType<typeof assignmentRows>["choices"] = [];
+  if (state) {
+    const [org, applicants, { positions }] = await Promise.all([organizationQueue(state, me), applicantsFor(state), officers(state)]);
+    const names = new Map(org.people.map(p => [String(p._id), p.name]));
+    const assignment = assignmentRows(state, me, applicants, positions, names);
+    choices = assignment.choices;
+    rows.push(...org.rows, ...assignment.rows);
+    waiting.push(...pendingOrganization(state, me, rows, applicants, positions, names));
+  }
+  const [funds, partners, personnel] = await Promise.all([
+    FinancialRecord.find({ status: "pending" }).select("title type currency amount").lean<Array<{_id: string; title:string; type:string; currency:string; amount:number}>>(),
+    Partner.find({ status: { $in: ["pending", "reviewing"] } }).select("companyName status").lean<Array<{_id:string; companyName:string; status:string}>>(),
+    connection.db!.collection<Personnel>("personnel").find({ "proposal.by": { $exists: true } }).toArray(),
+  ]);
+  for (const f of funds) waiting.push({ category:"Finance", id:String(f._id), title:f.title, context:[f.type, f.currency, f.amount].join(" "),
+    next:"An authorized financial reviewer must approve this record." });
+  for (const item of partners) waiting.push({ category:"Partner", id:String(item._id), title:item.companyName, context:item.status,
+    next:"Review this application in Partners using an authorized position." });
+  if (personnel.length) {
+    const accounts = await User.find({ _id: { $in: personnel.map(r => r.holder) } }).select("name").lean<IUser[]>();
+    for (const record of personnel) {
+      const person = accounts.find(u => String(u._id) === record.holder);
+      if (person && record.holder !== me && record.proposal?.by !== me) rows.push(personnelReview(record, person.name));
+      else waiting.push({category:"Personnel",id:record.holder,title:person?.name || "Personnel update",context:"People directory",
+        next:"An independent HR leader must review the proposal."});
+    }
+  }
   const tasks = await Task.find({ ...completed, pathwayId: { $exists: true } })
     .select("pathwayId title description status assignedTo milestoneId technicalApproval confirmed peerReview")
     .lean<(ProjectTask & { pathwayId: string })[]>();
@@ -44,10 +91,19 @@ export const GET = withAuth(async ({ user }: Request) => {
   }
   const projects = await Project.find({ $or: [{ "decisions.state": "Pending" }, { _id: { $in: [...groups.keys()] } }] })
     .select("name status phase revision decisions milestones budget").lean<StoredProject[]>();
-  for (const p of projects) rows.push(...projectQueue(p, groups.get(String(p._id)) || [], me));
+  for (const p of projects) {
+    const tasks = groups.get(String(p._id)) || [];
+    const actionable = projectQueue(p, tasks, me);
+    rows.push(...actionable);
+    waiting.push(...pendingProject(p, tasks, actionable, me));
+    groups.delete(String(p._id));
+  }
+  for (const tasks of groups.values()) for (const task of tasks) waiting.push({
+    category: "Task", id: String(task._id), title: task.title, context: "Completed task", next: "The linked project is unavailable.",
+  });
   const history = await connection.db!.collection(historyName).find({}, { projection: { _id: 0 } })
     .sort({ at: -1 }).limit(20).toArray();
-  return NextResponse.json({ rows, history }, { headers: { "Cache-Control": "private, no-store" } });
+  return NextResponse.json({ rows, waiting, choices, history }, { headers: { "Cache-Control": "private, no-store" } });
 }, access);
 
 function selected(rows: Review[], input: Override) {
@@ -84,13 +140,38 @@ async function organizationOverride(user: IUser, input: Override, session: Clien
   requireProject(state, stale, 409);
   const me = String(user._id);
   const { rows, people, recipients } = await organizationQueue(state, me, session);
+  const assignment = input.kind === "assign" ? input.assignment : undefined;
+  const staff = assignment ? (await officers(state, session)).positions : [];
+  if (assignment) {
+    requireProject(/^[a-f0-9]{24}$/.test(input.id), stale, 409);
+    const applicants = await applicantsFor(state, session, input.id);
+    const available = assignmentRows(state, me, applicants, staff, new Map());
+    rows.push(...available.rows);
+    if (!people.some(p => String(p._id) === input.id)) people.push(...applicants);
+  }
   const row = selected(rows, input);
   const at = new Date().toISOString();
   const action = input.approve ? row.action : "Rejected " + input.kind;
   const event: Audit = { at, by: me, actor: "Super Admin - " + user.name, actorId: "system", reason: input.reason,
     action: "Super Admin override - " + action, subject: row.title, request: input.id, position: input.id };
   let fields: object;
-  if (input.kind === "position") {
+  if (assignment) {
+    const supervisor = staff.find(p => p.id === assignment.supervisor && p.rank > 0 && canCreate(p, assignment.rank));
+    requireProject(supervisor, "Choose an eligible active supervisor.", 409);
+    const direct = reportingVP(staff, supervisor);
+    const vp = direct || staff.find(p => p.id === assignment.vicePresident && p.rank === 3 && p.holder !== supervisor.holder);
+    requireProject(vp && (!assignment.vicePresident || assignment.vicePresident === vp.id), "Select an independent reviewing VP.", 409);
+    const previous = state.registrations?.find(r => r.holder === input.id);
+    const registrations = (state.registrations || []).filter(r => r.holder !== input.id);
+    registrations.push({ holder: input.id, stage: "supervisor", at, requestedBy: me, supervisor: supervisor.id,
+      supervisorHolder: supervisor.holder, rank: assignment.rank, department: assignment.department,
+      vicePresident: vp.id, vpHolder: vp.holder, designatedVP: !direct,
+      responses: previous?.responses, supervision: previous?.supervision });
+    event.position = supervisor.id;
+    event.message = supervisor.title + " / " + assignment.department;
+    recipients.set(input.id, [input.id, supervisor.holder]);
+    fields = { registrations };
+  } else if (input.kind === "position") {
     const r = state.pending.find(r => r.id === input.id)!;
     const before = r.before!, next = r.after!;
     event.position = r.target;
@@ -137,6 +218,25 @@ async function organizationOverride(user: IUser, input: Override, session: Clien
   return row;
 }
 
+async function personnelOverride(user: IUser, input: Override, session: ClientSession) {
+  const { connection, history } = await organizationStore();
+  const collection = connection.db!.collection<Personnel>("personnel");
+  const filter = { holder: input.id, revision: input.revision };
+  const current = await collection.findOne(filter, { session });
+  const me = String(user._id);
+  requireProject(current?.proposal?.by && current.proposal.by !== me && current.holder !== me, stale, 409);
+  const person = await User.findById(input.id).select("name").session(session);
+  requireProject(person, stale, 409);
+  const row = selected([personnelReview(current, person.name)], input);
+  const { location, extension } = current.proposal;
+  const saved = await collection.updateOne(filter, { $inc: { revision: 1 }, $unset: { proposal: "" },
+    ...(input.approve && { $set: { location, extension } }) }, { session });
+  requireProject(saved.modifiedCount, stale, 409);
+  await history.insertOne({ at:new Date().toISOString(), by:me, actor:user.name, position:"system", subject:person.name,
+    recipient:input.id, reason:input.reason, action:input.approve ? "Personnel override approved" : "Personnel override rejected" }, { session });
+  return row;
+}
+
 export const POST = withAuth(async (request: Request) => {
   const user = request.user;
   if (!overrideAccess(user)) return fail(forbidden);
@@ -146,7 +246,7 @@ export const POST = withAuth(async (request: Request) => {
   const { connection } = await organizationStore();
   try {
     await connection.transaction(async session => {
-      const row = await (input.project ? projectOverride : organizationOverride)(user, input, session);
+      const row = await (input.project ? projectOverride : input.kind === "personnel" ? personnelOverride : organizationOverride)(user, input, session);
       await connection.db!.collection(historyName).insertOne({ ...input, at: new Date(), by: String(user._id),
         actor: user.name, title: row.title, context: row.context, action: input.approve ? row.action : "Rejected " + input.kind }, { session });
     });

@@ -67,6 +67,8 @@ test("server rechecks revision, role and reason and commits an audit entry with 
   class ProjectError extends Error { constructor(message,status){super(message);this.status=status;} }
   const route=load("../app/api/system/overrides/route.ts",{
     "@/lib/api-middleware":{withAuth:fn=>fn},"@/lib/approvalQueue":queue,"@/lib/overridePolicy":policy,
+    "@/lib/pendingReviews":{}, "@/lib/registrationStore":{}, "@/lib/organization":org,
+    "@/models/Partner":{}, "@/models/FinancialRecord":{},
     "@/lib/organizationStore":{organizationStore:async()=>({connection:{transaction:fn=>fn("session"),
       db:{collection:()=>({insertOne:async (entry,opts)=>records.push({entry,opts})})}}})},
     "@/lib/positionWorkflow":{PolicyError:Error},"@/lib/reconcileWork":{},"@/lib/registrationProjects":{},
@@ -107,4 +109,64 @@ test("registration overrides only advance validated VP cases to available HR rev
   for (const changes of [{stage:"hr"},{stage:"supervisor"},{request:{kind:"hold"}},{proposal:null},{vpHolder:"wrong"}])
     assert.equal((await list(changes)).length,0);
   assert.equal((await list({},[supervisor,vp])).length,0);
+});
+
+const registrationRules = load("../lib/registrations.ts", {"./organization":org});
+const pending = load("../lib/pendingReviews.ts", {"./organization":org, "./registrations":registrationRules,
+  "./handovers":{requiredApprovals:()=>1}, "./projects":projects});
+test("a queue with zero overrides still shows every outstanding position, handover and registration",()=>{
+  const supervisor = {id:"s",holder:"supervisor",title:"Lead",rank:4};
+  const company = {positions:[position,supervisor],pending:[{...request,kind:"delete"}],
+    handovers:[{id:"h",target:"pos",from:"member",to:"incoming",approvals:[]}],
+    registrations:[{holder:"review",stage:"supervisor",rank:5,supervisor:"s",supervisorHolder:"supervisor"},
+      {holder:"held",stage:"intake",request:{kind:"hold"}},{holder:"closed",request:{kind:"declined"}}]};
+  const people = ["new","member","review","held","closed","incoming"].map(_id=>({_id,name:_id,profileComplete:true}));
+  const waiting = pending.pendingOrganization(company,me,[],people,[supervisor],new Map());
+  assert.deepEqual(waiting.map(w=>w.id),["new","review","held","r","h"]);
+  assert.match(waiting[1].next,/supervisor/i);
+  assert.match(waiting[2].next,/hold/i);
+  assert.match(waiting[3].next,/Founder/);
+  const actions=pending.assignmentRows(company,me,people,[supervisor,{id:"vp",rank:3,holder:"hr"}],new Map()).rows;
+  assert.deepEqual(actions.map(a=>a.id),["new"]);
+  assert.equal(pending.pendingOrganization(company,me,actions,people,[supervisor],new Map()).length,4);
+});
+test("blocked decisions and locked tasks remain visible once, without override permissions",()=>{
+  const project = {...p,decisions:[d,{...d,id:"contract",kind:"contract"},{...d,id:"self",requester:me},
+    {...d,id:"old",state:"Approved"}]};
+  const actions = queue.projectQueue(project,[task],me);
+  const waiting = pending.pendingProject(project,[task],actions,me);
+  assert.deepEqual(actions.map(a=>a.id),["d"]);
+  assert.equal(waiting.length,3);
+  assert.match(waiting[0].next,/Financial/);
+  assert.match(waiting[1].next,/Another reviewer/);
+  assert.equal(waiting[2].category,"Task");
+  assert.ok(waiting.every(w=>!w.action));
+});
+test("supervisor assignment needs dedicated fields and cannot be sent as another action",()=>{
+  const input={kind:"assign",id:"a".repeat(24),revision:1,approve:true,reason:"Supervisor review needed"};
+  assert.equal(queue.overrideInput.safeParse(input).success,false);
+  const assignment={supervisor:require("node:crypto").randomUUID(),rank:5,department:"Research"};
+  assert.ok(queue.overrideInput.safeParse({...input,assignment}).success);
+  assert.equal(queue.overrideInput.safeParse({...input,assignment,kind:"position"}).success,false);
+});
+
+test("GET includes people without a registration record, pending finance and partners when no override is possible",async()=>{
+  const query=rows=>({find:()=>({select:()=>({lean:async()=>rows,sort:()=>({session:()=>({lean:async()=>rows})})})})});
+  const current={positions:[],pending:[],revision:1};
+  const collection=()=>({find:()=>({toArray:async()=>[],sort:()=>({limit:()=>({toArray:async()=>[]})})})});
+  const route=load("../app/api/system/overrides/route.ts",{
+    "@/lib/api-middleware":{withAuth:fn=>fn},"@/lib/approvalQueue":queue,"@/lib/overridePolicy":policy,
+    "@/lib/pendingReviews":pending,"@/lib/registrationStore":{officers:async()=>({positions:[]})},
+    "@/lib/organization":org,"@/models/Partner":{default:query([{companyName:"Example",status:"reviewing"}])},
+    "@/models/FinancialRecord":{default:query([{title:"Supplies",type:"expenditure",currency:"KES",amount:100}])},
+    "@/lib/organizationStore":{organizationStore:async()=>({company:{findOne:async()=>current},connection:{db:{collection}}})},
+    "@/lib/positionWorkflow":{},"@/lib/reconcileWork":{},"@/lib/registrationProjects":{},
+    "@/lib/registrations":registrationRules,"@/lib/projectGovernance":{},"@/lib/projectMutation":{},
+    "@/models/Notification":{},"@/models/Task":{default:query([])},"@/models/User":{default:query([{_id:"new",name:"New applicant"}])},
+    "@/models/Project":{default:query([])}
+  });
+  const result=await (await route.GET({user:admin})).json();
+  assert.equal(result.rows.length,0);
+  assert.deepEqual(result.waiting.map(w=>w.category),["Registration","Finance","Partner"]);
+  assert.equal((await route.GET({user:{...admin,role:"admin"}})).status,403);
 });
