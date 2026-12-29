@@ -342,7 +342,7 @@ export const POST = withAuth(async (request: Request) => {
       return row;
     });
 
-    if (input.kind === "position" && input.approve && result.action === "Remove position") {
+    if (input.kind === "position" && input.approve && result.deletion) {
       return NextResponse.json({ message: result.title + " was removed from Company structure. The user account remains." });
     }
     if (input.kind === "position" && input.approve) after(() => sendProjectAssignments());

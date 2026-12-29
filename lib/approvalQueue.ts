@@ -18,7 +18,7 @@ export const overrideInput = z.object({
 }).strict().refine(v => (v.kind === "assign") === !!v.assignment);
 export type Override = z.infer<typeof overrideInput>;
 export type Review = Omit<Override, "approve" | "reason"> & {
-  title: string; context: string; details: string; action: string; reject?: boolean; finishOnly?: boolean;
+  title: string; context: string; details: string; action: string; reject?: boolean; finishOnly?: boolean; deletion?: boolean;
 };
 
 export function projectQueue(p: StoredProject, tasks: ProjectTask[], me: string) {
@@ -57,7 +57,7 @@ export async function organizationQueue(state: Organization, me: string, session
     recipients.set(r.id, [before.holder, r.initiatedByHolder || state.positions.find(p => p.id === r.initiatedBy)?.holder || ""]);
     if (r.kind === "delete") {
       rows.push({ kind: "position", id: r.id, revision, title: before.title, context: before.department,
-        action: "Remove position", reject: true, details: [r.reason, names.get(before.holder) || (before.holder ? "Occupied" : "Vacant"),
+        action: "Remove position", deletion: true, reject: true, details: [r.reason, names.get(before.holder) || (before.holder ? "Occupied" : "Vacant"),
           "This removes the position immediately without further founder votes. The user account stays intact."].join("\n") });
       continue;
     }

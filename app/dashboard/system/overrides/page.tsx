@@ -51,7 +51,7 @@ export default function Overrides() {
   }, []);
   async function decide(approve: boolean) {
     if (!review || busy || reason.trim().length < 10) return;
-    const action = approve ? review.action : "Reject request";
+    const action = approve ? review.deletion ? "Complete deletion" : review.action : "Reject request";
     if (!window.confirm(action + " for " + review.title + "? This will override the normal review and record your name and reason.")) return;
     setBusy(true);
     setMessage("");
@@ -118,7 +118,12 @@ export default function Overrides() {
               onClick={() => { setReview(review === row && finishing ? undefined : row); setFinishing(true); setMessage(""); }}>
               {review === row && finishing ? "Close" : "Complete registration"}
             </button>}
-            {!row.finishOnly && <button className="shrink-0 rounded-lg bg-blue-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" aria-expanded={review === row && !finishing} disabled={busy}
+            {row.deletion && <button disabled={busy} aria-expanded={review === row}
+              className="rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              onClick={() => { setReview(review === row ? undefined : row); setFinishing(false); setReason(""); setMessage(""); }}>
+              {review === row ? "Close" : "Complete deletion"}
+            </button>}
+            {!row.finishOnly && !row.deletion && <button className="shrink-0 rounded-lg bg-blue-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" aria-expanded={review === row && !finishing} disabled={busy}
               onClick={() => { setReview(review === row && !finishing ? undefined : row); setFinishing(false); setAssignment({rank:7,department:"",supervisor:"",vicePresident:""}); setReason(""); setMessage(""); }}>{review === row && !finishing ? "Close" : "Override"}</button>}
             </div>
           </div>
@@ -143,14 +148,14 @@ export default function Overrides() {
                 <option value="">Choose reviewing VP</option>
                 {queue.choices.filter(p=>p.rank===3 && p.account!==supervisor?.account).map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></label>
             </fieldset>}
-            <label className="block text-sm font-medium">Reason for override
+            <label className="block text-sm font-medium">{row.deletion ? "Reason for deletion" : "Reason for override"}
               <textarea value={reason} onChange={e => setReason(e.target.value)} rows={3} disabled={busy}
                 placeholder="Explain why the usual review cannot proceed (10–400 characters)" maxLength={400} className="mt-1 w-full rounded-lg border p-3"/>
             </label>
             <p className="text-xs text-slate-600">{reason.trim().length < 10 ? "Enter at least 10 characters to enable the decision buttons." : "Your name and reason will be recorded."}</p>
             <div className="flex flex-wrap gap-3">
-              <button className="rounded-lg bg-blue-800 text-white px-4 py-2 text-sm font-medium disabled:opacity-50"
-                disabled={busy || reason.trim().length < 10 || (row.kind === "assign" && (!supervisor || !assignment.vicePresident || assignment.department.trim().length < 2))} onClick={() => decide(true)}>{row.action}</button>
+              <button className={"rounded-lg text-white px-4 py-2 text-sm font-medium disabled:opacity-50 " + (row.deletion ? "bg-red-700" : "bg-blue-800")}
+                disabled={busy || reason.trim().length < 10 || (row.kind === "assign" && (!supervisor || !assignment.vicePresident || assignment.department.trim().length < 2))} onClick={() => decide(true)}>{row.deletion ? "Confirm deletion" : row.action}</button>
               {row.reject && <button className={button + " text-red-800"} disabled={busy || reason.trim().length < 10}
                 onClick={() => decide(false)}>Reject request</button>}
             </div>
