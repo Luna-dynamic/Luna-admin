@@ -21,9 +21,10 @@ export function assignmentRows(state: Organization, me: string, applicants: Appl
   for (const person of applicants) {
     const id = String(person._id);
     const item = reviewCase(positions, cases.get(id));
-    if (id === me || assigned.has(id) || cases.get(id)?.request || stageOf(item) !== "intake" || !canAssign) continue;
+    const replacing = stageOf(item) === "supervisor" && !item?.proposal;
+    if (id === me || assigned.has(id) || cases.get(id)?.request || (!replacing && stageOf(item) !== "intake") || !canAssign) continue;
     rows.push({ kind: "assign", id, revision: state.revision, title: person.name, context: "Supervisor assignment",
-      action: "Assign supervisor", details: [item?.advice, !person.profileComplete && "Profile incomplete.",
+      action: replacing ? "Reassign supervisor" : "Assign supervisor", details: [replacing && "Current supervisor: " + (names.get(item?.supervisorHolder || "") || "Unassigned"), item?.advice, !person.profileComplete && "Profile incomplete.",
         "The supervisor will submit the appointment for review."].filter(Boolean).join("\n") });
   }
   return { rows, choices };

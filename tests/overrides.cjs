@@ -129,8 +129,9 @@ test("a queue with zero overrides still shows every outstanding position, handov
   assert.match(waiting[2].next,/hold/i);
   assert.match(waiting[3].next,/Founder/);
   const actions=pending.assignmentRows(company,me,people,[supervisor,{id:"vp",rank:3,holder:"hr"}],new Map()).rows;
-  assert.deepEqual(actions.map(a=>a.id),["new"]);
-  assert.equal(pending.pendingOrganization(company,me,actions,people,[supervisor],new Map()).length,4);
+  assert.deepEqual(actions.map(a=>a.id),["new","review"]);
+  assert.equal(actions[1].action,"Reassign supervisor");
+  assert.equal(pending.pendingOrganization(company,me,actions,people,[supervisor],new Map()).length,3);
 });
 test("blocked decisions and locked tasks remain visible once, without override permissions",()=>{
   const project = {...p,decisions:[d,{...d,id:"contract",kind:"contract"},{...d,id:"self",requester:me},
@@ -220,4 +221,56 @@ test("position override approves or rejects after checking revision and the curr
   current.positions[1].title="Changed after submission";
   assert.equal((await post(true)).status,409);
   assert.equal(records.length,2);
+
+  current.positions[1]=before;
+  current.pending=[{...change,kind:"delete",after:undefined}];
+  assert.equal((await post(false)).status,200);
+  assert.equal(updates[2].$set.positions.length,2);
+  assert.equal((await post(true)).status,200);
+  assert.deepEqual(updates[3].$set.positions.map(p=>p.id),["ceo"]);
+  current.positions.push({id:"report",parent:before.id});
+  assert.equal((await post(true)).status,409);
+  assert.equal(records.length,4);
+});
+
+test("finance overrides appear for independent reviewers, check freshness and never issue payments",async()=>{
+  const updates=[],history=[];
+  const fund={_id:"a".repeat(24),submittedBy:{_id:"other",name:"Applicant"},updatedAt:new Date(500),
+    title:"Supplies",currency:"KES",amount:100,type:"expenditure",status:"pending"};
+  const query=rows=>({find:()=>({select:()=>({lean:async()=>rows})})});
+  const collection=()=>({insertOne:async entry=>history.push(entry),find:()=>({toArray:async()=>[],sort:()=>({limit:()=>({toArray:async()=>[]})})})});
+  class ProjectError extends Error { constructor(message,status){super(message);this.status=status;} }
+  const route=load("../app/api/system/overrides/route.ts",{
+    "@/lib/projectAssignmentEmails":{},"@/lib/api-middleware":{withAuth:fn=>fn},"@/lib/approvalQueue":queue,"@/lib/overridePolicy":policy,
+    "@/lib/pendingReviews":pending,"@/lib/registrationStore":{},"@/lib/organization":org,
+    "@/models/Partner":{default:query([])}, "@/models/FinancialRecord":{default:{
+      ...query([fund]),findOne:filter=>({select:()=>({session:()=>({lean:async()=>filter.status===fund.status && +filter.updatedAt===+fund.updatedAt?fund:null})})}),
+      updateOne:async(filter,update,options)=>{updates.push({filter,update,options});return {modifiedCount:1};}
+    }},
+    "@/lib/organizationStore":{organizationStore:async()=>({company:{findOne:async()=>null},connection:{transaction:fn=>fn("session"),db:{collection}}})},
+    "@/lib/positionWorkflow":{PolicyError:Error},"@/lib/reconcileWork":{},"@/lib/registrationProjects":{},
+    "@/lib/registrations":registrationRules,"@/lib/projectGovernance":{},
+    "@/lib/projectMutation":{ProjectError,requireProject:(condition,msg,status)=>{if(!condition)throw new ProjectError(msg,status)}},
+    "@/models/Notification":{},"@/models/Task":{default:query([])},"@/models/User":{},"@/models/Project":{default:query([])}
+  });
+  const list=async()=>await (await route.GET({user:admin})).json();
+  const row=(await list()).rows[0];
+  assert.equal(row.action,"Approve KES 100");
+  const post=(approve,user=admin)=>route.POST({user,json:async()=>({kind:row.kind,id:row.id,revision:row.revision,approve,reason:"Reviewer unavailable"})});
+  assert.equal((await post(true,{...admin,role:"admin"})).status,403);
+  assert.equal((await post(true)).status,200);
+  assert.equal(updates[0].update.$set.status,"approved");
+  assert.equal(updates[0].update.$set.approvedBy,me);
+  assert.equal(updates[0].update.$set.paidBy,undefined);
+  assert.equal(updates[0].options.session,"session");
+  assert.equal((await post(false)).status,200);
+  assert.equal(updates[1].update.$set.status,"rejected");
+  fund.submittedBy._id=me;
+  assert.equal((await list()).rows.length,0);
+  assert.equal((await post(true)).status,409);
+  fund.submittedBy._id="other";
+  fund.updatedAt=new Date(600);
+  assert.equal((await post(true)).status,409);
+  assert.equal(history.length,2);
+  assert.equal(updates.length,2);
 });

@@ -6,7 +6,7 @@ import { withAuth } from "@/lib/api-middleware";
 import { organizationStore } from "@/lib/organizationStore";
 import { organizationQueue, projectQueue, overrideInput, type Override, type Review } from "@/lib/approvalQueue";
 import { overrideAccess } from "@/lib/overridePolicy";
-import { PolicyError, validatePosition } from "@/lib/positionWorkflow";
+import { PolicyError, validatePosition, checkRemoval } from "@/lib/positionWorkflow";
 import { reconcileWork } from "@/lib/reconcileWork";
 import { reviewRegistrationProject } from "@/lib/registrationProjects";
 import { pendingOrganization, pendingProject, assignmentRows, type Waiting } from "@/lib/pendingReviews";
@@ -14,7 +14,7 @@ import { officers } from "@/lib/registrationStore";
 import { canCreate, type Organization } from "@/lib/organization";
 import type { Personnel } from "@/lib/people";
 import Partner from "@/models/Partner";
-import FinancialRecord from "@/models/FinancialRecord";
+import FinancialRecord, { type IFinancialRecord } from "@/models/FinancialRecord";
 import { eligibleRegistration, awaitingAssignments, reportingVP } from "@/lib/registrations";
 import { govern } from "@/lib/projectGovernance";
 import { ProjectError, requireProject, saveProjectMutation } from "@/lib/projectMutation";
@@ -48,6 +48,39 @@ function personnelReview(record: Personnel, name: string): Review {
     ].join("\n") };
 }
 
+const financeFields = "title type currency amount submittedBy creatorName description notes category project documentNumber status updatedAt";
+function financeReview(record: IFinancialRecord, me: string): Review | string {
+  const submitter = record.submittedBy;
+  if (!submitter || !record.updatedAt) return "The submitter or last update is missing. Check the original financial record.";
+  if (String(submitter._id ?? submitter) === me) return "Another Super Admin must review your financial record.";
+  if (record.status !== "pending" || !Number.isFinite(record.amount) || record.amount <= 0) return "Check the record status and amount.";
+  const amount = record.currency + " " + record.amount;
+  return { kind: "finance", id: String(record._id), revision: new Date(record.updatedAt).getTime(),
+    title: record.title, context: record.type + " / " + amount, action: "Approve " + amount, reject: true,
+    details: [record.documentNumber, record.category, record.creatorName || (typeof submitter === "object" && "name" in submitter && submitter.name),
+      record.description, record.notes, "Approval does not record or issue a payment."].filter(Boolean).join("\n") };
+}
+
+async function financeOverride(user: IUser, input: Override, session: ClientSession) {
+  requireProject(/^[a-f0-9]{24}$/.test(input.id), stale, 409);
+  const filter = { _id: input.id, status: "pending", updatedAt: new Date(input.revision) };
+  const record = await FinancialRecord.findOne(filter).select(financeFields).session(session).lean<IFinancialRecord>();
+  requireProject(record, stale, 409);
+  const review = financeReview(record, String(user._id));
+  if (typeof review === "string") throw new ProjectError(review, 409);
+  const row = selected([review], input);
+  if (record.project) {
+    requireProject(/^[a-f0-9]{24}$/i.test(record.project) && await Project.exists({ _id: record.project,
+      status: { $nin: ["On Hold", "Completed", "Archived"] } }).session(session), "The project is closed or unavailable.", 409);
+  }
+  const now = new Date();
+  const saved = await FinancialRecord.updateOne({ ...filter, submittedBy: { $ne: user._id }, amount: record.amount, currency: record.currency },
+    { $set: { status: input.approve ? "approved" : "rejected", reviewerName: user.name + " (Super Admin override)", reviewedAt: now,
+      ...(input.approve && { approvedBy: user._id, dateApproved: now }) } }, { session, runValidators: true });
+  requireProject(saved.modifiedCount, stale, 409);
+  return row;
+}
+
 export const GET = withAuth(async ({ user }: Request) => {
   if (!overrideAccess(user)) return fail(forbidden);
   const { company, connection } = await organizationStore();
@@ -65,12 +98,16 @@ export const GET = withAuth(async ({ user }: Request) => {
     waiting.push(...pendingOrganization(state, me, rows, applicants, positions, names));
   }
   const [funds, partners, personnel] = await Promise.all([
-    FinancialRecord.find({ status: "pending" }).select("title type currency amount").lean<Array<{_id: string; title:string; type:string; currency:string; amount:number}>>(),
+    FinancialRecord.find({ status: "pending" }).select(financeFields).lean<IFinancialRecord[]>(),
     Partner.find({ status: { $in: ["pending", "reviewing"] } }).select("companyName status").lean<Array<{_id:string; companyName:string; status:string}>>(),
     connection.db!.collection<Personnel>("personnel").find({ "proposal.by": { $exists: true } }).toArray(),
   ]);
-  for (const f of funds) waiting.push({ category:"Finance", id:String(f._id), title:f.title, context:[f.type, f.currency, f.amount].join(" "),
-    next:"An authorized financial reviewer must approve this record." });
+  for (const f of funds) {
+    const review = financeReview(f, me);
+    if (typeof review === "string") waiting.push({ category:"Finance", id:String(f._id), title:f.title,
+      context:[f.type, f.currency, f.amount].join(" "), next:review });
+    else rows.push(review);
+  }
   for (const item of partners) waiting.push({ category:"Partner", id:String(item._id), title:item.companyName, context:item.status,
     next:"Review this application in Partners using an authorized position." });
   if (personnel.length) {
@@ -164,11 +201,12 @@ async function organizationOverride(user: IUser, input: Override, session: Clien
     const vp = direct || staff.find(p => p.id === assignment.vicePresident && p.rank === 3 && p.holder !== supervisor.holder);
     requireProject(vp && (!assignment.vicePresident || assignment.vicePresident === vp.id), "Select an independent reviewing VP.", 409);
     const previous = state.registrations?.find(r => r.holder === input.id);
+    requireProject(previous?.stage !== "supervisor" || previous.supervisor !== supervisor.id, "Choose a different supervisor.", 409);
     const registrations = (state.registrations || []).filter(r => r.holder !== input.id);
     registrations.push({ holder: input.id, stage: "supervisor", at, requestedBy: me, supervisor: supervisor.id,
       supervisorHolder: supervisor.holder, rank: assignment.rank, department: assignment.department,
       vicePresident: vp.id, vpHolder: vp.holder, designatedVP: !direct,
-      responses: previous?.responses, supervision: previous?.supervision });
+      title: previous?.title, responses: previous?.responses, supervision: previous?.supervision });
     event.position = supervisor.id;
     event.message = supervisor.title + " / " + assignment.department;
     recipients.set(input.id, [input.id, supervisor.holder]);
@@ -182,11 +220,19 @@ async function organizationOverride(user: IUser, input: Override, session: Clien
     state.pending = state.pending.filter(item => item !== r);
     if (input.approve) {
       requireProject(isDeepStrictEqual(state.positions.find(p => p.id === r.target), before), stale, 409);
-      validatePosition(state.positions, next);
-      const holder = people.find(p => String(p._id) === next.holder);
-      requireProject(!next.holder || holder, "The holder must be active and verified.", 409);
-      state.positions = state.positions.map(p => p.id === r.target ? next : p);
-      await reconcileWork(user, state, { ...event, action: "Changed" }, holder, session);
+      if (r.kind === "delete") {
+        checkRemoval(state, before);
+        requireProject(!state.registrations?.some(reg => reg.supervisor === before.id || reg.vicePresident === before.id),
+          "Reassign registrations linked to this position first.", 409);
+        await reconcileWork(user, state, { ...event, action: "Deleted" }, undefined, session);
+        state.positions = state.positions.filter(p => p.id !== r.target);
+      } else {
+        validatePosition(state.positions, next);
+        const holder = people.find(p => String(p._id) === next.holder);
+        requireProject(!next.holder || holder, "The holder must be active and verified.", 409);
+        state.positions = state.positions.map(p => p.id === r.target ? next : p);
+        await reconcileWork(user, state, { ...event, action: "Changed" }, holder, session);
+      }
     }
     fields = { pending: state.pending, positions: state.positions };
   } else if (input.kind === "handover") {
@@ -258,7 +304,7 @@ export const POST = withAuth(async (request: Request) => {
   const { connection } = await organizationStore();
   try {
     await connection.transaction(async session => {
-      const row = await (input.project ? projectOverride : input.kind === "personnel" ? personnelOverride : organizationOverride)(user, input, session);
+      const row = await (input.kind === "finance" ? financeOverride : input.project ? projectOverride : input.kind === "personnel" ? personnelOverride : organizationOverride)(user, input, session);
       await connection.db!.collection(historyName).insertOne({ ...input, at: new Date(), by: String(user._id),
         actor: user.name, title: row.title, context: row.context, action: input.approve ? row.action : "Rejected " + input.kind }, { session });
     });

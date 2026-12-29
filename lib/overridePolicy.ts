@@ -8,11 +8,16 @@ export function overrideAccess(user: Pick<IUser, "role" | "organization">) {
   return user.role === "super_admin" && user.organization?.mode === "system";
 }
 
-// A fallback route to a founder is not necessarily a majority vote.
-// Use the same vote categories as applyCommand in positionWorkflow.
+// System overrides are separate from the ordinary founder voting workflow.
 export function positionBlock(state: Organization, request: Proposal, me: string) {
   const { before, after } = request;
   const requester = request.initiatedByHolder || state.positions.find(p => p.id === request.initiatedBy)?.holder;
+  if (request.kind === "delete" && before && !after && before.id === request.target &&
+      before.rank >= 2 && before.rank <= 8 && !["Director", "Shareholder"].includes(before.projectRole || "")) {
+    if (!requester || requester === me || before.holder === me) return "An independent Super Admin must review this removal.";
+    if (state.handovers?.some(h => h.target === before.id)) return "Resolve the open handover before removal.";
+    return "";
+  }
   if (request.kind !== "change" || before?.rank === 1 || boardAppointment(request)) return "Founder votes are required for this request.";
   if (!before || !after || !requester || before.id !== request.target || after.id !== before.id ||
       before.rank !== after.rank || before.rank < 2 || before.rank > 8 || before.holder !== after.holder)

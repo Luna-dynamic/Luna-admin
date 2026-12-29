@@ -57,7 +57,7 @@ function approvalsFor(positions: Position[], actor: Position, before: Position, 
   return routes;
 }
 
-function checkRemoval(state: Organization, target: Position) {
+export function checkRemoval(state: Organization, target: Position) {
   requireRule(!state.positions.some(p => p.parent === target.id), "Move or remove direct reports first.");
   requireRule(!state.pending.some(r => r.target !== target.id &&
     (r.after?.parent === target.id || r.initiatedBy === target.id || r.routes.flat().includes(target.id))),

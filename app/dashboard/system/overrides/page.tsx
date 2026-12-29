@@ -9,7 +9,7 @@ import type { Review } from "@/lib/approvalQueue";
 
 const path = "/api/system/overrides";
 const button = "rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium disabled:opacity-50";
-const labels = { assign: "Registration", personnel: "Personnel", position: "Position", registration: "Registration", handover: "Handover",
+const labels = { finance: "Finance", assign: "Registration", personnel: "Personnel", position: "Position", registration: "Registration", handover: "Handover",
   decision: "Project", technical: "Technical review", confirm: "Management review" };
 type Entry = Pick<Review, "title" | "context" | "action"> & { at: string; actor: string; reason: string };
 type Queue = { rows: Review[]; waiting: Waiting[]; choices: ReturnType<typeof assignmentRows>["choices"]; history: Entry[] };
@@ -69,7 +69,7 @@ export default function Overrides() {
         <button disabled={busy} className={button + " inline-flex items-center gap-2"} onClick={() => void load()}><RefreshCw size={15}/>Refresh</button>
       </div>
       <p className="text-sm text-slate-600">This queue includes requests awaiting other reviewers. Each override records your name, time and reason. You cannot approve your own request or task.</p>
-      <p className="text-sm text-slate-600">Founder votes, financial commitments, HR verification and personal acceptance keep their usual approval process.</p>
+      <p className="text-sm text-slate-600">Expense approval does not issue payment. CEO and board votes, final HR verification and personal acceptance remain separate.</p>
     </header>
     {message && <p role="status" className="rounded-lg bg-blue-50 p-3 text-sm">{message}</p>}
     {!queue && busy && <p>Loading requests…</p>}
@@ -99,8 +99,8 @@ export default function Overrides() {
               <h3 className="font-semibold">{row.title}</h3>
               <p className="text-sm text-slate-600">{row.action}</p>
             </div>
-            <button className={button} aria-expanded={review === row} disabled={busy}
-              onClick={() => { setReview(review === row ? undefined : row); setAssignment({rank:7,department:"",supervisor:"",vicePresident:""}); setReason(""); setMessage(""); }}>{review === row ? "Close" : "Review override"}</button>
+            <button className="shrink-0 rounded-lg bg-blue-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" aria-expanded={review === row} disabled={busy}
+              onClick={() => { setReview(review === row ? undefined : row); setAssignment({rank:7,department:"",supervisor:"",vicePresident:""}); setReason(""); setMessage(""); }}>{review === row ? "Close" : "Override"}</button>
           </div>
           {review === row && <>
             <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm whitespace-pre-wrap break-words max-h-72 overflow-auto">{row.details}</div>

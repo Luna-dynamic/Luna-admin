@@ -10,7 +10,7 @@ import { overridableChange, overridableDecision, taskReview } from "./overridePo
 import User, { type IUser } from "@/models/User";
 
 export const overrideInput = z.object({
-  kind: z.enum(["position", "handover", "registration", "decision", "technical", "confirm", "assign", "personnel"]),
+  kind: z.enum(["position", "handover", "registration", "decision", "technical", "confirm", "assign", "personnel", "finance"]),
   id: z.string().min(1).max(100), project: z.string().regex(/^[a-f0-9]{24}$/).optional(),
   assignment: z.object({ supervisor: z.string().uuid(), rank: z.number().int().min(3).max(7),
     department: z.string().trim().min(2).max(100), vicePresident: z.string().uuid().optional() }).strict().optional(),
@@ -53,14 +53,21 @@ export async function organizationQueue(state: Organization, me: string, session
   const recipients = new Map<string, string[]>();
   for (const r of state.pending) {
     if (!overridableChange(state, r, me)) continue;
-    const before = r.before!, after = r.after!;
+    const before = r.before!;
+    recipients.set(r.id, [before.holder, r.initiatedByHolder || state.positions.find(p => p.id === r.initiatedBy)?.holder || ""]);
+    if (r.kind === "delete") {
+      rows.push({ kind: "position", id: r.id, revision, title: before.title, context: before.department,
+        action: "Remove position", reject: true, details: [r.reason, names.get(before.holder) || (before.holder ? "Occupied" : "Vacant"),
+          "This removes the position immediately without further founder votes. The user account stays intact."].join("\n") });
+      continue;
+    }
+    const after = r.after!;
     const display = (key: string, value: unknown) => key === "parent" ?
       state.positions.find(p => p.id === value)?.title || value : value;
     const diff = (Object.keys({ ...before, ...after }) as (keyof typeof after)[]).filter(k => before[k] !== after[k])
       .map(k => k + ": " + display(k, before[k] ?? "-") + " -> " + display(k, after[k] ?? "-"));
     rows.push({ kind: "position", id: r.id, revision, title: before.title, context: names.get(before.holder) || before.department,
       action: "Approve position change", reject: true, details: [r.reason, ...diff].join("\n") });
-    recipients.set(r.id, [before.holder, r.initiatedByHolder || state.positions.find(p => p.id === r.initiatedBy)?.holder || ""]);
   }
   for (const h of state.handovers || []) {
     const target = state.positions.find(p => p.id === h.target);
