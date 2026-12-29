@@ -4,6 +4,8 @@ import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
 import {
   domain,
+  localPattern,
+  reservedLocal,
   folderScope,
   folders,
   mailScope,
@@ -38,12 +40,7 @@ const change = z.discriminatedUnion("action", [
       action: z.literal("account"),
       id: member,
       address: z.string(),
-      local: z
-        .string()
-        .trim()
-        .toLowerCase()
-        .max(64)
-        .regex(/^[a-z0-9]+(?:[._-][a-z0-9]+)*$/),
+      local: z.string().trim().toLowerCase().max(64).regex(localPattern),
       disabled: z.boolean(),
       previous: z.boolean(),
     })
@@ -72,7 +69,7 @@ function route(handler: (req: RequestWithUser, s: Store) => Promise<Response>) {
         return json(
           {
             message:
-              "Check your input. Use only team recipients and valid address characters.",
+              "Check your input. Use only team recipients and addresses without numbers.",
           },
           400,
         );
@@ -299,19 +296,14 @@ export const PATCH = route(
         "You cannot suspend yourself or change an unknown account.",
         400,
       );
-      check(
-        !["noreply", "postmaster", "abuse", "mailerdaemon"].includes(
-          data.local.replace(/[._-]/g, ""),
-        ),
-        "Reserved address.",
-        400,
-      );
+      check(!reservedLocal(data.local), "Reserved address.", 400);
       const address = data.local + domain;
       const result = await accounts.updateOne(
         { _id: data.id, address: data.address, disabled: data.previous },
         {
           $set: {
             address,
+            ...(address !== data.address ? { naming: "manual" as const } : {}),
             disabled: data.disabled,
             changedBy: me.id,
             changedAt: new Date(),

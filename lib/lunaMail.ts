@@ -32,16 +32,46 @@ export type Mailbox = {
   unread: number;
   total: number;
 };
-export function initialAddress(name: string, suffix: string) {
-  const base =
-    name
-      .normalize("NFKD")
-      .toLowerCase()
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^a-z0-9]+/g, ".")
-      .slice(0, 36)
-      .replace(/^\.|\.$/g, "") || "member";
-  return base + "." + suffix.toLowerCase() + domain;
+export const localPattern = /^[a-z]+(?:[._-][a-z]+)*$/;
+export function reservedLocal(local: string) {
+  return ["noreply", "postmaster", "abuse", "mailerdaemon"].includes(
+    local.replace(/[._-]/g, ""),
+  );
+}
+export function initialAddress(
+  name: string,
+  leadership: boolean,
+  taken: (address: string) => boolean,
+) {
+  const parts = name
+    .normalize("NFKD")
+    .toLowerCase()
+    .split(/\s+/)
+    .map((part) => part.replace(/[^a-z]/g, "").slice(0, 30))
+    .filter(Boolean);
+  const first = parts[0] || "member";
+  const last = parts.length > 1 ? parts[parts.length - 1] : "";
+  const full = last ? first + "." + last : first;
+  const candidates = leadership ? [first, full] : [full];
+  if (parts.length > 2) {
+    const middle = parts.slice(1, -1);
+    candidates.push(
+      [first, middle.map((n) => n[0]).join(""), last].join("."),
+      [first, ...middle, last].join("."),
+    );
+  }
+  const free = (local: string) =>
+    local.length <= 64 && !reservedLocal(local) && !taken(local + domain);
+  for (const local of candidates) if (free(local)) return local + domain;
+  // Identical names get a, b, ... z, aa, ab, ... without numeric identifiers.
+  for (let i = 1; ; i++) {
+    let suffix = "";
+    for (let n = i; n > 0; n = Math.floor((n - 1) / 26))
+      suffix = String.fromCharCode(97 + ((n - 1) % 26)) + suffix;
+    const local =
+      full.slice(0, 63 - suffix.length).replace(/\.$/, "") + "." + suffix;
+    if (free(local)) return local + domain;
+  }
 }
 export function mailScope(me: string) {
   return { $or: [{ "from.id": me }, { draft: false, "to.id": me }] };

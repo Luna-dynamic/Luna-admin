@@ -531,9 +531,10 @@ function Accounts({
       </button>
       <h2 className="mt-4 text-xl font-semibold">Mail accounts</h2>
       <p className="my-3 text-sm text-slate-600">
-        Active team members receive a mailbox automatically. Renaming keeps
-        previous addresses reserved. Suspension blocks mail access without
-        deleting messages or changing portal login.
+        Founders and C-suite members use first names. Staff use first.last.
+        Matching names get an extra name or letters. Numbers are not allowed.
+        Renaming keeps previous addresses reserved. Suspension blocks mail
+        access without deleting messages or changing portal login.
       </p>
       <input
         className={input}
@@ -578,6 +579,8 @@ function Accounts({
                   aria-label={"Mailbox for " + c.name}
                   className={input}
                   name="local"
+                  pattern="[A-Za-z]+([._\-][A-Za-z]+)*"
+                  title="Use letters separated by dots, hyphens or underscores. No numbers."
                   defaultValue={c.address.split("@")[0]}
                   required
                   maxLength={64}

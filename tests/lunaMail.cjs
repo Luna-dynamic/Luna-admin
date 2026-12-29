@@ -25,7 +25,7 @@ const people = ["Ada", "Ben", "Cleo", "Dan"].map((name, i) => ({
   id: String(i + 1).repeat(24),
   name,
   title: "Director",
-  address: mail.initialAddress(name, "a" + i),
+  address: mail.initialAddress(name, false, () => false),
   disabled: i === 3,
 }));
 const [a, b, c, d] = people;
@@ -171,7 +171,7 @@ test("Only system Super Admins can manage aliases and they cannot suspend themse
     id: b.id,
     address: b.address,
     previous: false,
-    local: "ben",
+    local: "ben.smith",
     disabled: true,
   };
   assert.equal((await patch(a, "account", change)).status, 403);
@@ -179,8 +179,12 @@ test("Only system Super Admins can manage aliases and they cannot suspend themse
     (await patch(c, "account", { ...change, id: c.id })).status,
     400,
   );
+  assert.equal(
+    (await patch(c, "account", { ...change, local: "ben1" })).status,
+    400,
+  );
   assert.equal((await patch(c, "account", change)).status, 200);
-  assert.equal(changes[0][1].$addToSet.reserved, "ben@lunadynamic.com");
+  assert.equal(changes[0][1].$addToSet.reserved, "ben.smith@lunadynamic.com");
 });
 test("Reply all excludes self and deduplicates participants", () => {
   assert.deepEqual(
@@ -198,13 +202,28 @@ test("Provision once, preserve addresses after name changes and block suspended 
     isEmailVerified: true,
     profileComplete: true,
   }));
-  const rows = [];
+  members[0].name = "Ada Mercy Jones";
+  members[1].name = "Ada Jones";
+  const previous = "ada.mercy.jones.111111@lunadynamic.com";
+  const rows = [
+    { _id: a.id, address: previous, reserved: [previous], disabled: false },
+  ];
+  let rank = 2;
   const db = {
     createIndex: async () => {},
     find: () => ({ toArray: () => rows }),
     bulkWrite: async (ops) => {
-      for (const { updateOne: o } of ops)
-        rows.push({ ...o.filter, ...o.update.$setOnInsert });
+      for (const { updateOne: o } of ops) {
+        if (o.upsert) rows.push({ ...o.filter, ...o.update.$setOnInsert });
+        else {
+          const row = rows.find(sift(o.filter));
+          Object.assign(row, o.update.$set);
+          if (o.update.$addToSet)
+            row.reserved = [
+              ...new Set([...row.reserved, o.update.$addToSet.reserved]),
+            ];
+        }
+      }
     },
   };
   const { mailStore } = load("../lib/mailStore.ts", {
@@ -224,7 +243,7 @@ test("Provision once, preserve addresses after name changes and block suspended 
             positions: members.map((p) => ({
               holder: p._id,
               title: "Officer",
-              rank: 3,
+              rank: p._id === a.id ? rank : 3,
             })),
           }),
         },
@@ -238,6 +257,16 @@ test("Provision once, preserve addresses after name changes and block suspended 
   });
   const box = await mailStore(members[0]);
   assert.equal(box.contacts.length, 2);
+  assert.equal(box.me.address, "ada@lunadynamic.com");
+  assert.equal(box.contacts[1].address, "ada.jones@lunadynamic.com");
+  assert.ok(rows[0].reserved.includes(previous));
+  rank = 4;
+  assert.equal(
+    (await mailStore(members[0])).me.address,
+    "ada.m.jones@lunadynamic.com",
+  );
+  rank = 0;
+  assert.equal((await mailStore(members[0])).me.address, box.me.address);
   members[0].name = "Renamed";
   rows[1].disabled = true;
   const next = await mailStore(members[0]);
@@ -245,4 +274,26 @@ test("Provision once, preserve addresses after name changes and block suspended 
   assert.equal(next.contacts.length, 1);
   assert.equal(rows.length, 2);
   await assert.rejects(mailStore(members[1]), /suspended/);
+});
+
+test("Duplicate names, numbers and reserved aliases never produce shared or numbered addresses", () => {
+  const used = new Set();
+  function allocate(name, leader = false) {
+    const address = mail.initialAddress(name, leader, (a) => used.has(a));
+    assert.ok(!used.has(address));
+    assert.match(address, /^[a-z]+(?:\.[a-z]+)*@lunadynamic\.com$/);
+    used.add(address);
+    return address;
+  }
+  assert.equal(allocate("Enock Kiptoo", true), "enock@lunadynamic.com");
+  assert.equal(allocate("Enock Kiptoo", true), "enock.kiptoo@lunadynamic.com");
+  assert.equal(allocate("Enock John Kiptoo"), "enock.j.kiptoo@lunadynamic.com");
+  assert.equal(
+    allocate("Enock John Kiptoo"),
+    "enock.john.kiptoo@lunadynamic.com",
+  );
+  for (let i = 0; i < 80; i++) allocate("Enock" + i + " Kiptoo");
+  assert.ok(used.has("enock.kiptoo.aa@lunadynamic.com"));
+  assert.notEqual(allocate("No-Reply", true), "noreply@lunadynamic.com");
+  allocate("123");
 });

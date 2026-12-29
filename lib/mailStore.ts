@@ -3,7 +3,13 @@ import User, { type IUser } from "@/models/User";
 import { organizationStore } from "./organizationStore";
 import { inTerm } from "./organization";
 import { fullAdmin } from "./access";
-import { initialAddress, type Contact, type Letter } from "./lunaMail";
+import {
+  initialAddress,
+  localPattern,
+  reservedLocal,
+  type Contact,
+  type Letter,
+} from "./lunaMail";
 import { requireProject as check } from "./projectMutation";
 
 export type Message = Omit<
@@ -22,6 +28,7 @@ type Account = {
   address: string;
   reserved: string[];
   disabled: boolean;
+  naming?: "leadership" | "staff" | "manual";
   changedBy?: string;
   changedAt?: Date;
 };
@@ -72,30 +79,94 @@ export async function mailStore(user: IUser) {
   }));
   // Bind every address permanently to an account, even after renames and departures.
 
+  const leaders = new Set(
+    positions.filter((p) => p.rank <= 2).map((p) => p.holder),
+  );
   let known = new Map<string, Account>();
   for (let attempt = 0; attempt <= 2; attempt++) {
     const rows = await accounts.find({}).toArray();
     known = new Map(rows.map((a) => [a._id, a]));
-    const missing = people.filter((p) => !known.has(String(p._id)));
-    if (!missing.length) break;
-    check(attempt < 2, "Mailbox setup is in progress. Please refresh.", 503);
-    const used = new Set(rows.flatMap((a) => a.reserved));
-    const operations = missing.map((p) => {
-      const key = String(p._id);
-      let address = initialAddress(p.name, key.slice(-6));
-      while (used.has(address))
-        address = initialAddress(p.name, crypto.randomUUID().slice(0, 8));
-      used.add(address);
-      return {
-        updateOne: {
-          filter: { _id: key },
-          update: {
-            $setOnInsert: { address, disabled: false, reserved: [address] },
+
+    const owners = new Map<string, string>();
+    for (const row of rows)
+      for (const address of row.reserved) owners.set(address, row._id);
+    const operations = people.flatMap(
+      (p): mongo.AnyBulkWriteOperation<Account>[] => {
+        const key = String(p._id),
+          old = known.get(key);
+        const leadership = leaders.has(key);
+        const naming = leadership
+          ? ("leadership" as const)
+          : ("staff" as const);
+        if (old) {
+          const local = old.address.split("@")[0];
+          const valid = localPattern.test(local) && !reservedLocal(local);
+          if (valid && (old.naming === "manual" || old.naming === naming))
+            return [];
+          // Legacy suspension also set changedBy. Recognize the original generated suffix.
+          if (
+            valid &&
+            !old.naming &&
+            old.changedBy &&
+            !local.endsWith("." + key.slice(-6)) &&
+            !/\.[a-f]{8}$/.test(local)
+          ) {
+            return [
+              {
+                updateOne: {
+                  filter: {
+                    _id: key,
+                    address: old.address,
+                    naming: { $exists: false },
+                  },
+                  update: { $set: { naming: "manual" } },
+                },
+              },
+            ];
+          }
+        }
+        const address = initialAddress(
+          p.name,
+          leadership,
+          (a) => owners.has(a) && owners.get(a) !== key,
+        );
+        owners.set(address, key);
+        if (old)
+          return [
+            {
+              updateOne: {
+                filter: {
+                  _id: key,
+                  address: old.address,
+                  naming: old.naming ?? { $exists: false },
+                },
+                update: {
+                  $set: { address, naming },
+                  $addToSet: { reserved: address },
+                },
+              },
+            },
+          ];
+        return [
+          {
+            updateOne: {
+              filter: { _id: key },
+              update: {
+                $setOnInsert: {
+                  address,
+                  naming,
+                  disabled: false,
+                  reserved: [address],
+                },
+              },
+              upsert: true,
+            },
           },
-          upsert: true,
-        },
-      };
-    });
+        ];
+      },
+    );
+    if (!operations.length) break;
+    check(attempt < 2, "Mailbox setup is in progress. Please refresh.", 503);
     try {
       await accounts.bulkWrite(operations, { ordered: false });
     } catch (err) {
