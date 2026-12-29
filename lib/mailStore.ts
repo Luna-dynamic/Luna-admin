@@ -16,6 +16,8 @@ export type Message = Omit<
   Letter,
   "id" | "at" | "files" | "read" | "starred" | "trash"
 > & {
+  claim?: string;
+  claimedAt?: Date;
   _id: string;
   at: Date;
   files: (Letter["files"][number] & { bytes: mongo.Binary })[];
@@ -70,7 +72,11 @@ export async function mailStore(user: IUser) {
     "Team membership required.",
   );
   await (indexes ??= Promise.all([
+    db
+      .collection("mail_limits")
+      .createIndex({ expires: 1 }, { expireAfterSeconds: 0 }),
     accounts.createIndex({ reserved: 1 }, { unique: true }),
+    messages.createIndex({ delivery: 1, at: 1 }, { sparse: true }),
     messages.createIndex({ "from.id": 1, at: -1 }),
     messages.createIndex({ "to.id": 1, at: -1 }),
   ]).catch((err) => {

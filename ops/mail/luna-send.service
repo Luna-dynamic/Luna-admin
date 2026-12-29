@@ -1,0 +1,13 @@
+[Unit]
+Description=Submit Luna Mail to local Postfix
+After=network-online.target postfix.service
+
+[Service]
+Type=oneshot
+User=lunamail
+Group=lunamail
+ExecStart=/usr/bin/python3 -IB /opt/luna-mail/luna_mail.py send
+TimeoutStartSec=12min
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full

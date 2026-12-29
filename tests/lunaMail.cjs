@@ -76,7 +76,14 @@ function setup() {
             return { matchedCount: 1 };
           },
         },
-        connection: { transaction: (fn) => fn({}) },
+        connection: {
+          db: {
+            collection: () => ({
+              findOneAndUpdate: async () => ({ count: 1 }),
+            }),
+          },
+          transaction: (fn) => fn({}),
+        },
       }),
     },
     "@/lib/projectMutation": guards,
@@ -296,4 +303,152 @@ test("Duplicate names, numbers and reserved aliases never produce shared or numb
   assert.ok(used.has("enock.kiptoo.aa@lunadynamic.com"));
   assert.notEqual(allocate("No-Reply", true), "noreply@lunadynamic.com");
   allocate("123");
+});
+
+test("External mail requires configuration and only local recipients get portal alerts", async (t) => {
+  const { send, rows, alerts } = setup();
+  const to = [b.id, "client42@example.org"];
+  const previous = { ...process.env };
+  t.after(() => {
+    process.env = previous;
+  });
+  delete process.env.LUNA_MAIL_TOKEN;
+  assert.equal((await send({ to })).status, 400);
+  process.env.LUNA_MAIL_TOKEN = crypto.randomUUID().repeat(2);
+  process.env.LUNA_EXTERNAL_SEND = "true";
+  for (const target of [
+    "unknown@LUNADYNAMIC.com",
+    "-x@example.org",
+    "client@example.org\nBcc: bad@example.org",
+  ])
+    assert.equal((await send({ to: [target] })).status, 400);
+  assert.equal(
+    (await send({ to, subject: "Hello\r\nBcc: bad@example.org" })).status,
+    400,
+  );
+  assert.equal((await send({ to, draft: true })).status, 200);
+  assert.equal(rows[0].delivery, undefined);
+  assert.equal((await send({ to, revision: 1 })).status, 200);
+  assert.equal(rows[0].delivery, "queued");
+  assert.equal(alerts.length, 1);
+  assert.equal(alerts[0].recipient.userId, b.id);
+  assert.deepEqual(
+    mail.replyRecipients(
+      { from: mail.externalContact(to[1]), to: [a] },
+      a.id,
+      false,
+    ),
+    [to[1]],
+  );
+});
+test("Transport authenticates, verifies the envelope, deduplicates retries and never claims internal mail", async (t) => {
+  const previous = { ...process.env };
+  t.after(() => {
+    process.env = previous;
+  });
+  const secret = crypto.randomUUID().repeat(2);
+  process.env.LUNA_MAIL_TOKEN = secret;
+  const rows = [],
+    alerts = [];
+  const messages = {
+    findOne: (q) => rows.find(sift(q)),
+    insertOne: (m) => rows.push(m),
+    updateMany: () => {},
+    findOneAndUpdate: (q, op) => {
+      const m = rows.find(sift(q));
+      if (m) return Object.assign(m, op.$set);
+    },
+    updateOne: (q, op) => {
+      const m = rows.find(sift(q));
+      if (m) Object.assign(m, op.$set);
+      return { matchedCount: m ? 1 : 0 };
+    },
+  };
+  const db = {
+    collection: (name) =>
+      name === "mail_messages"
+        ? messages
+        : {
+            find: () => ({
+              toArray: () => [{ _id: a.id, address: a.address }],
+            }),
+          },
+  };
+  const { POST } = load("../app/api/mail/transport/route.ts", {
+    "@/lib/organizationStore": {
+      organizationStore: async () => ({
+        company: { findOne: () => ({ positions: [] }) },
+        connection: { db, transaction: (fn) => fn({}) },
+      }),
+    },
+    "@/lib/organization": { inTerm: () => true },
+    "@/lib/lunaMail": mail,
+    "@/lib/projectFiles": files,
+    "@/lib/projectMutation": guards,
+    "@/models/User": {
+      default: {
+        find: () => ({
+          select: () => ({ lean: () => [{ _id: a.id, name: a.name }] }),
+        }),
+      },
+    },
+    "@/models/Notification": {
+      default: { create: (ns) => alerts.push(...ns) },
+    },
+  });
+  const call = (data, token = secret) =>
+    POST(
+      new Request("https://example.org", {
+        method: "POST",
+        headers: { authorization: "Bearer " + token },
+        body: data instanceof FormData ? data : JSON.stringify(data),
+      }),
+    );
+  assert.equal((await call({ action: "claim" }, "wrong")).status, 404);
+  process.env.LUNA_EXTERNAL_SEND = "true";
+  process.env.LUNA_EXTERNAL_RECEIVE = "true";
+  const incoming = {
+    id: crypto.randomUUID(),
+    recipient: a.address,
+    sender: "user@example.org",
+    subject: "Hello",
+    body: "Incoming",
+  };
+  function receive(data) {
+    const f = new FormData();
+    f.set("data", JSON.stringify(data));
+    return call(f);
+  }
+  assert.equal((await receive({ ...incoming, sender: b.address })).status, 400);
+  assert.equal(
+    (await receive({ ...incoming, recipient: b.address })).status,
+    422,
+  );
+  for (let i = 0; i < 2; i++)
+    assert.equal((await receive(incoming)).status, 200);
+  assert.equal(rows.length, 1);
+  assert.equal(alerts.length, 1);
+  assert.equal((await (await call({ action: "claim" })).json()).job, null);
+  rows.push({
+    _id: crypto.randomUUID(),
+    delivery: "queued",
+    draft: false,
+    from: a,
+    to: [b, mail.externalContact(incoming.sender)],
+    files: [],
+  });
+  const { job } = await (await call({ action: "claim" })).json();
+  assert.deepEqual(job.recipients, [incoming.sender]);
+  assert.equal((await (await call({ action: "claim" })).json()).job, null);
+  const finish = {
+    action: "finish",
+    id: job.id,
+    status: "submitted",
+    claim: job.claim,
+  };
+  assert.equal(
+    (await call({ ...finish, claim: crypto.randomUUID() })).status,
+    409,
+  );
+  assert.equal((await call(finish)).status, 200);
 });

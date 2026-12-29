@@ -23,11 +23,13 @@ export type Letter = {
   trash: boolean;
   signature?: string;
   revision: number;
+  delivery?: "queued" | "submitting" | "submitted" | "failed" | "uncertain";
 };
 export type Mailbox = {
   me: Contact;
   contacts: Contact[];
   manage: boolean;
+  external: boolean;
   messages: Letter[];
   unread: number;
   total: number;
@@ -112,4 +114,21 @@ export function quoted(message: Letter) {
     message.body +
     (message.signature ? "\n\n" + message.signature : "")
   );
+}
+
+export function outside(address: string) {
+  const [local, host, ...extra] = address.split("@");
+  return (
+    address.length <= 254 &&
+    !extra.length &&
+    !!host &&
+    local.length <= 64 &&
+    /^[a-z0-9_+%-]+(?:\.[a-z0-9_+%-]+)*$/i.test(local) &&
+    !local.startsWith("-") &&
+    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(host) &&
+    !address.toLowerCase().endsWith(domain)
+  );
+}
+export function externalContact(address: string): Contact {
+  return { id: address, name: address, address, title: "External" };
 }

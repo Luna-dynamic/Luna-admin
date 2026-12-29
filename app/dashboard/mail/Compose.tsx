@@ -2,6 +2,8 @@
 import { useState } from "react";
 import { Paperclip, Send, Save, X } from "lucide-react";
 import {
+  outside,
+  externalContact,
   quoted,
   replyRecipients,
   type Letter,
@@ -23,7 +25,7 @@ export const size = (n: number) =>
 
 export function Compose({
   editor: { mode, letter: m },
-  box: { me, contacts },
+  box: { me, contacts, external },
   busy,
   save,
   cancel,
@@ -63,6 +65,17 @@ export function Compose({
   const [keep, setKeep] = useState(m && (editing || forward) ? m.files : []);
   const [files, setFiles] = useState<File[]>([]);
   const available = contacts.filter((c) => c.id !== me.id && !c.disabled);
+  const target = search.trim();
+  const canAdd =
+    external &&
+    outside(target) &&
+    !to.some((t) => t.toLowerCase() === target.toLowerCase());
+  if (external) available.push(...to.filter(outside).map(externalContact));
+  function add(id: string) {
+    setTo([...to, id]);
+    setSearch("");
+    setOpen(false);
+  }
   const matches = available.filter(
     (c) =>
       !to.includes(c.id) &&
@@ -135,7 +148,17 @@ export function Compose({
           className={input}
           aria-label="To"
           autoComplete="off"
-          placeholder="To · Find a teammate by name, address or position"
+          placeholder={
+            external
+              ? "To - Find a teammate or enter an email address"
+              : "To - Find a teammate by name, address or position"
+          }
+          onKeyDown={(e) => {
+            if (canAdd && e.key === "Enter") {
+              e.preventDefault();
+              add(target);
+            }
+          }}
           value={search}
           onFocus={() => setOpen(true)}
           onClick={() => setOpen(true)}
@@ -146,6 +169,14 @@ export function Compose({
         />
         {open && (
           <div className="absolute inset-x-0 z-10 max-h-60 overflow-auto rounded-lg border bg-white shadow-lg">
+            {canAdd && (
+              <button
+                className="block w-full break-all px-4 py-3 text-left text-sm text-orange-800 hover:bg-orange-50"
+                onClick={() => add(target)}
+              >
+                Add external recipient {target}
+              </button>
+            )}
             {matches.map((c) => (
               <button
                 className="block w-full break-words px-4 py-2 text-left text-sm hover:bg-orange-50"
@@ -160,9 +191,11 @@ export function Compose({
                 <span className="block text-slate-500">{c.address}</span>
               </button>
             ))}
-            {!matches.length && (
+            {!matches.length && !canAdd && (
               <p className="p-3 text-sm">
-                No matching team members. External mail is off.
+                {external
+                  ? "Choose a teammate or enter a valid outside address."
+                  : "No matching team members. External mail is off."}
               </p>
             )}
           </div>
@@ -227,6 +260,12 @@ export function Compose({
           </button>
         ))}
       </div>
+      {to.some(outside) && (
+        <p className="text-sm text-orange-800">
+          This message and its attachments will leave Luna. Check the recipients
+          before sending.
+        </p>
+      )}
       {(invalid || over || search) && (
         <p className="text-sm text-red-700">
           {invalid

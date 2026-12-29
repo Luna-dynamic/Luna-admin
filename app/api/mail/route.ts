@@ -4,6 +4,8 @@ import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
 import {
   domain,
+  outside,
+  externalContact,
   localPattern,
   reservedLocal,
   folderScope,
@@ -19,6 +21,9 @@ import Notification from "@/models/Notification";
 
 type RequestWithUser = NextRequest & { user: IUser };
 type Store = Awaited<ReturnType<typeof mailStore>>;
+const externalEnabled = () =>
+  process.env.LUNA_EXTERNAL_SEND === "true" &&
+  (process.env.LUNA_MAIL_TOKEN?.length ?? 0) >= 48;
 const uuid = z.string().uuid();
 const member = z.string().regex(/^[a-f0-9]{24}$/);
 const compose = z
@@ -26,8 +31,12 @@ const compose = z
     id: uuid,
     revision: z.number().int().nonnegative(),
     draft: z.boolean(),
-    to: z.array(member).max(50),
-    subject: z.string().trim().max(200),
+    to: z.array(z.union([member, z.string().refine(outside)])).max(50),
+    subject: z
+      .string()
+      .trim()
+      .max(200)
+      .regex(/^[^\r\n\x00]*$/),
     body: z.string().max(50000),
     signature: z.boolean(),
     keep: z.array(uuid).max(5),
@@ -69,7 +78,7 @@ function route(handler: (req: RequestWithUser, s: Store) => Promise<Response>) {
         return json(
           {
             message:
-              "Check your input. Use only team recipients and addresses without numbers.",
+              "Check the recipients, subject and address format. Luna addresses cannot contain numbers.",
           },
           400,
         );
@@ -93,7 +102,8 @@ function route(handler: (req: RequestWithUser, s: Store) => Promise<Response>) {
   });
 }
 function present(m: Message, id: string) {
-  const { _id, readBy, starred, trashed, files, ...fields } = m;
+  const { _id, readBy, starred, trashed, files, claim, claimedAt, ...fields } =
+    m;
   return {
     ...fields,
     id: _id,
@@ -156,6 +166,7 @@ export const GET = route(async (req, { messages, me, contacts, manage }) => {
           to: 1,
           at: 1,
           subject: 1,
+          delivery: 1,
           revision: 1,
           draft: 1,
           readBy: 1,
@@ -178,6 +189,7 @@ export const GET = route(async (req, { messages, me, contacts, manage }) => {
     me,
     contacts,
     manage,
+    external: externalEnabled(),
     messages: rows.map((m) => present(m, me.id)),
     total,
     unread,
@@ -193,10 +205,16 @@ export const POST = route(
     const form = await req.formData();
     const data = compose.parse(JSON.parse(String(form.get("data"))));
     const to = [...new Set(data.to)].map((id) => {
+      if (outside(id)) {
+        check(externalEnabled(), "External delivery is not enabled.", 400);
+        return externalContact(id);
+      }
       const p = contacts.find((c) => c.id === id && !c.disabled);
       check(p && p.id !== me.id, "Select available team members only.", 400);
       return p;
     });
+    const internal = to.filter((p) => !outside(p.id));
+    const outgoing = internal.length !== to.length && !data.draft;
     if (!data.draft)
       check(
         to.length &&
@@ -232,6 +250,7 @@ export const POST = route(
     );
     const { id, revision, subject, body, draft } = data;
     const fields = {
+      ...(outgoing ? { delivery: "queued" as const } : {}),
       from: me,
       to,
       subject,
@@ -245,6 +264,26 @@ export const POST = route(
         : "",
     };
     await connection.transaction(async (session) => {
+      if (outgoing) {
+        const limits = connection.db!.collection<{
+          _id: string;
+          count: number;
+          expires: Date;
+        }>("mail_limits");
+        const bucket = await limits.findOneAndUpdate(
+          { _id: me.id + ":" + Math.floor(Date.now() / 3600000) },
+          {
+            $inc: { count: to.length - internal.length },
+            $set: { expires: new Date(Date.now() + 86400000) },
+          },
+          { upsert: true, returnDocument: "after", session },
+        );
+        check(
+          bucket && bucket.count <= 100,
+          "Hourly external recipient limit reached.",
+          429,
+        );
+      }
       if (!revision)
         await messages.insertOne(
           { _id: id, ...fields, starred: [], readBy: [me.id], trashed: [] },
@@ -268,9 +307,9 @@ export const POST = route(
           409,
         );
       }
-      if (!draft)
+      if (!draft && internal.length)
         await Notification.insertMany(
-          to.map((p) => ({
+          internal.map((p) => ({
             type: "new_message",
             title: ("Luna Mail from " + me.name).slice(0, 190),
             message: subject,
@@ -282,7 +321,7 @@ export const POST = route(
           { session },
         );
     });
-    return json({ id });
+    return json({ id, outgoing });
   },
 );
 export const PATCH = route(

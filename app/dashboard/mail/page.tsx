@@ -19,6 +19,7 @@ import {
   LockKeyhole,
 } from "lucide-react";
 import {
+  outside,
   domain,
   folders,
   type Folder,
@@ -207,7 +208,7 @@ function MailView() {
         </div>
         <span className="flex items-center gap-1 rounded-full bg-teal-50 px-3 py-1 text-xs font-medium text-teal-800">
           <LockKeyhole size={13} />
-          Internal only
+          {box?.external ? "External sending enabled" : "Internal only"}
         </span>
         {box?.manage && (
           <button
@@ -291,7 +292,7 @@ function MailView() {
                 cancel={clear}
                 save={(form, draft) =>
                   run(async () => {
-                    await api("", form);
+                    const result = await api<{ outgoing: boolean }>("", form);
                     setEditor(undefined);
                     setLetter(undefined);
                     setFolder(draft ? "Drafts" : "Sent");
@@ -300,7 +301,9 @@ function MailView() {
                     setNotice(
                       draft
                         ? "Draft saved."
-                        : "Message sent to the team recipients.",
+                        : result.outgoing
+                          ? "Queued for external delivery."
+                          : "Message sent to the team recipients.",
                     );
                     window.history.replaceState(null, "", "/dashboard/mail");
                   })
@@ -346,6 +349,27 @@ function MailView() {
                   {letter.subject || "(No subject)"}
                 </h2>
                 <div className="border-b pb-4 text-sm text-slate-600">
+                  {outside(letter.from.id) && (
+                    <p className="mb-2 text-orange-800">
+                      External sender. Verify the address before opening
+                      attachments or replying.
+                    </p>
+                  )}
+                  {letter.delivery && (
+                    <p className="mb-2 font-medium">
+                      External delivery -{" "}
+                      {
+                        {
+                          queued: "Queued",
+                          submitting: "Submitting to server",
+                          submitted: "Accepted by mail server",
+                          failed: "Submission failed",
+                          uncertain:
+                            "Submission unconfirmed. Contact an administrator before resending.",
+                        }[letter.delivery]
+                      }
+                    </p>
+                  )}
                   <strong>{letter.from.name}</strong> · {letter.from.address}
                   <p>To {letter.to.map((c) => c.address).join(", ")}</p>
                   <p>{new Date(letter.at).toLocaleString()}</p>
@@ -435,7 +459,7 @@ function MailView() {
                   const who =
                     m.from.id === box.me.id
                       ? "To " + (m.to.map((p) => p.name).join(", ") || "—")
-                      : m.from.name;
+                      : (outside(m.from.id) ? "[External] " : "") + m.from.name;
                   return (
                     <div
                       key={m.id}
