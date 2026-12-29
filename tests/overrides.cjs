@@ -213,7 +213,15 @@ test("position override approves or rejects after checking revision and the curr
     "@/models/Partner":{}, "@/models/FinancialRecord":{},
     "@/lib/organizationStore":{organizationStore:async()=>({
       company:{findOne:async filter=>filter.revision===current.revision?structuredClone(current):null,
-        updateOne:async(_,update)=>{updates.push(update);return {modifiedCount:1};}},
+        updateOne:async(_,update)=>{updates.push(update);return {modifiedCount:1};},
+        findOneAndUpdate:async(filter,update,options)=>{
+          assert.equal(filter["positions.id"],before.id);
+          assert.equal(filter["pending.id"],"r");
+          assert.equal(options.returnDocument,"after");
+          updates.push(update);
+          return {positions:current.positions.filter(p=>p.id!==update.$pull.positions.id),
+            pending:current.pending.filter(r=>r.id!==update.$pull.pending.id)};
+        }},
       history:{insertOne:async()=>{}},connection:{transaction:fn=>fn("session"),
       db:{collection:()=>({insertOne:async entry=>records.push(entry)})}}})},
     "@/lib/positionWorkflow":load("../lib/positionWorkflow.ts",{"./organization":org}),
@@ -237,9 +245,13 @@ test("position override approves or rejects after checking revision and the curr
   current.pending=[{...change,kind:"delete",after:undefined}];
   assert.equal((await post(false)).status,200);
   assert.equal(updates[2].$set.positions.length,2);
-  assert.equal((await post(true)).status,200);
-  assert.deepEqual(updates[3].$set.positions.map(p=>p.id),["ceo"]);
+  const removed=await post(true);
+  assert.equal(removed.status,200);
+  assert.match((await removed.json()).message,/removed from Company structure/);
+  assert.deepEqual(updates[3].$pull,{positions:{id:before.id},pending:{id:"r"}});
+  assert.equal(updates[3].$inc.revision,1);
   current.positions.push({id:"report",parent:before.id});
+  assert.match(policy.positionBlock(current,current.pending[0],me),/direct reports/);
   assert.equal((await post(true)).status,409);
   assert.equal(records.length,4);
 });

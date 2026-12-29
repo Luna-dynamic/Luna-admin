@@ -16,6 +16,10 @@ export function positionBlock(state: Organization, request: Proposal, me: string
       before.rank >= 2 && before.rank <= 8 && !["Director", "Shareholder"].includes(before.projectRole || "")) {
     if (!requester || requester === me || before.holder === me) return "An independent Super Admin must review this removal.";
     if (state.handovers?.some(h => h.target === before.id)) return "Resolve the open handover before removal.";
+    if (state.positions.some(p => p.parent === before.id)) return "Move direct reports to another supervisor before removal.";
+    if (state.registrations?.some(r => r.supervisor === before.id || r.vicePresident === before.id)) {
+      return "Reassign registrations linked to this position first.";
+    }
     return "";
   }
   if (request.kind !== "change" || before?.rank === 1 || boardAppointment(request)) return "Founder votes are required for this request.";

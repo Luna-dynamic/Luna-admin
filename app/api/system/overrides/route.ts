@@ -213,6 +213,7 @@ async function organizationOverride(user: IUser, input: Override, session: Clien
   const event: Audit = { at, by: me, actor: "Super Admin - " + user.name, actorId: "system", reason: input.reason,
     action: "Super Admin override - " + action, subject: row.title, request: input.id, position: input.id };
   let fields: object;
+  let removedPosition: string | undefined;
   if (assignment) {
     const supervisor = staff.find(p => p.id === assignment.supervisor && p.rank > 0 && canCreate(p, assignment.rank));
     requireProject(supervisor, "Choose an eligible active supervisor.", 409);
@@ -244,7 +245,7 @@ async function organizationOverride(user: IUser, input: Override, session: Clien
         requireProject(!state.registrations?.some(reg => reg.supervisor === before.id || reg.vicePresident === before.id),
           "Reassign registrations linked to this position first.", 409);
         await reconcileWork(user, state, { ...event, action: "Deleted" }, undefined, session);
-        state.positions = state.positions.filter(p => p.id !== r.target);
+        removedPosition = r.target;
       } else {
         validatePosition(state.positions, next);
         const holder = people.find(p => String(p._id) === next.holder);
@@ -278,8 +279,19 @@ async function organizationOverride(user: IUser, input: Override, session: Clien
     item.stage = "hr";
     fields = { registrations: state.registrations };
   }
-  const result = await company.updateOne({ _id: "company", revision: input.revision }, { $inc: { revision: 1 }, $set: fields }, { session });
-  requireProject(result.modifiedCount, stale, 409);
+  const filter = { _id: "company", revision: input.revision };
+  if (removedPosition) {
+    const updated = await company.findOneAndUpdate(
+      { ...filter, "positions.id": removedPosition, "pending.id": input.id },
+      { $inc: { revision: 1 }, $pull: { positions: { id: removedPosition }, pending: { id: input.id } } },
+      { session, returnDocument: "after", projection: { "positions.id": 1, "pending.id": 1 } },
+    );
+    requireProject(updated && !updated.positions.some(p => p.id === removedPosition) &&
+      !updated.pending.some(r => r.id === input.id), "Position removal could not be verified. Refresh the queue.", 409);
+  } else {
+    const result = await company.updateOne(filter, { $inc: { revision: 1 }, $set: fields }, { session });
+    requireProject(result.modifiedCount, stale, 409);
+  }
   await history.insertOne(event, { session });
   const notices = people.filter(person => recipients.get(input.id)?.includes(String(person._id))).map(person => ({
     ...(input.kind === "position" && input.approve && event.after && event.after.holder === String(person._id) &&
@@ -323,12 +335,16 @@ export const POST = withAuth(async (request: Request) => {
   const input = parsed.data;
   const { connection } = await organizationStore();
   try {
-    await connection.transaction(async session => {
+    const result = await connection.transaction(async session => {
       const row = await (input.kind === "finance" ? financeOverride : input.project ? projectOverride : input.kind === "personnel" ? personnelOverride : organizationOverride)(user, input, session);
       await connection.db!.collection(historyName).insertOne({ ...input, at: new Date(), by: String(user._id),
         actor: user.name, title: row.title, context: row.context, action: input.approve ? row.action : "Rejected " + input.kind }, { session });
+      return row;
     });
 
+    if (input.kind === "position" && input.approve && result.action === "Remove position") {
+      return NextResponse.json({ message: result.title + " was removed from Company structure. The user account remains." });
+    }
     if (input.kind === "position" && input.approve) after(() => sendProjectAssignments());
     return NextResponse.json({ message: "Override recorded." });
   } catch (error) {

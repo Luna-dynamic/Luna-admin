@@ -17,6 +17,9 @@ export async function reconcileWork(user: IUser, state: Organization, event: Aud
         await FinancialRecord.exists({ positionId, status: { $in: ["draft", "pending", "approved"] } }).session(session)) {
       throw new PolicyError("Resolve open tasks, projects and financial records before removing this position.");
     }
+    if (event.before?.holder) {
+      await User.updateOne({ _id: event.before.holder, activePosition: positionId }, { $set: { activePosition: "" } }, { session });
+    }
     return;
   }
   if (event.action !== "Changed" || !person || !event.after || !event.before) return;
