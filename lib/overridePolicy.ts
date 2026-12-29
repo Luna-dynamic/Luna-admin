@@ -1,5 +1,5 @@
 import type { Organization, Proposal } from "./organization";
-import { requiresFounderReview } from "./organization";
+import { boardAppointment } from "./organization";
 import type { Decision, Project, ProjectTask } from "./projects";
 import { openProject } from "./projects";
 import type { IUser } from "@/models/User";
@@ -8,16 +8,25 @@ export function overrideAccess(user: Pick<IUser, "role" | "organization">) {
   return user.role === "super_admin" && user.organization?.mode === "system";
 }
 
-export function overridableChange(state: Organization, request: Proposal, me: string) {
+// A fallback route to a founder is not necessarily a majority vote.
+// Use the same vote categories as applyCommand in positionWorkflow.
+export function positionBlock(state: Organization, request: Proposal, me: string) {
   const { before, after } = request;
   const requester = request.initiatedByHolder || state.positions.find(p => p.id === request.initiatedBy)?.holder;
-  return !!(before && after && requester && requester !== me && before.holder !== me &&
-    before.id === request.target && before.id === after.id && before.rank === after.rank &&
-    before.rank >= 3 && before.rank <= 7 && before.holder === after.holder &&
-    !requiresFounderReview(request) && !before.projectRole && !after.projectRole &&
-    !state.handovers?.some(h => h.target === before.id) &&
-    before.financialApproval === after.financialApproval && !!before.paymentOfficer === !!after.paymentOfficer &&
-    !!before.externalRelations === !!after.externalRelations && before.payment === after.payment);
+  if (request.kind !== "change" || before?.rank === 1 || boardAppointment(request)) return "Founder votes are required for this request.";
+  if (!before || !after || !requester || before.id !== request.target || after.id !== before.id ||
+      before.rank !== after.rank || before.rank < 2 || before.rank > 8 || before.holder !== after.holder)
+    return "Check the original request, holder and position level before review.";
+  if (requester === me || before.holder === me) return "Another Super Admin must review your own request or position.";
+  if (state.handovers?.some(h => h.target === before.id)) return "Complete or cancel the position handover first.";
+  if (before.financialApproval !== after.financialApproval || !!before.paymentOfficer !== !!after.paymentOfficer ||
+      before.payment !== after.payment) return "Changes to compensation or financial permissions need the assigned reviewers.";
+  if (["Director", "Shareholder"].includes(before.projectRole || "")) return "Board access requires the assigned reviewers.";
+  return "";
+}
+
+export function overridableChange(state: Organization, request: Proposal, me: string) {
+  return !positionBlock(state, request, me);
 }
 
 type ReviewProject = Pick<Project, "status" | "budget" | "milestones"> & { decisions?: Decision[] };

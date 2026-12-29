@@ -56,7 +56,7 @@ export async function organizationQueue(state: Organization, me: string, session
     const before = r.before!, after = r.after!;
     const display = (key: string, value: unknown) => key === "parent" ?
       state.positions.find(p => p.id === value)?.title || value : value;
-    const diff = (Object.keys(after) as (keyof typeof after)[]).filter(k => before[k] !== after[k])
+    const diff = (Object.keys({ ...before, ...after }) as (keyof typeof after)[]).filter(k => before[k] !== after[k])
       .map(k => k + ": " + display(k, before[k] ?? "-") + " -> " + display(k, after[k] ?? "-"));
     rows.push({ kind: "position", id: r.id, revision, title: before.title, context: names.get(before.holder) || before.department,
       action: "Approve position change", reject: true, details: [r.reason, ...diff].join("\n") });
@@ -79,7 +79,7 @@ export async function organizationQueue(state: Organization, me: string, session
     for (const record of state.registrations) {
       const r = reviewCase(positions, record);
       if (!r?.proposal || r.stage !== "vp" || r.request || !hr.length || !reviewers(positions, r).length ||
-          !record.vicePresident || !names.has(r.holder) || [r.holder, r.requestedBy, r.supervisorHolder].includes(me) ||
+          !r.vicePresident || !names.has(r.holder) || [r.holder, r.requestedBy, r.supervisorHolder].includes(me) ||
           r.proposal.details.parent !== r.supervisor || r.proposal.details.holder !== r.holder) continue;
       const role = r.proposal.details;
       rows.push({ kind: "registration", id: r.holder, revision, title: names.get(r.holder)!, context: role.title,

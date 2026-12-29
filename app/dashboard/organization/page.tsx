@@ -129,6 +129,7 @@ function Organization() {
     <header>
       <h1 className="text-3xl font-bold tracking-tight">Company structure</h1>
       <p className="text-slate-600 mt-1">System administration</p>
+      {user?.role === "super_admin" && data.status === "active" && <Link className={mainButton + " mt-3 inline-block"} href="/dashboard/system/overrides">Approval overrides</Link>}
     </header>
     <section className={panel + " space-y-3"}>
       <h2 className="text-xl font-semibold">{data.status === "pending" ? "Waiting for founder registration" : "Company structure active"}</h2>

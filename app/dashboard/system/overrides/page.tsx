@@ -100,7 +100,7 @@ export default function Overrides() {
               <p className="text-sm text-slate-600">{row.action}</p>
             </div>
             <button className={button} aria-expanded={review === row} disabled={busy}
-              onClick={() => { setReview(review === row ? undefined : row); setAssignment({rank:7,department:"",supervisor:"",vicePresident:""}); setReason(""); setMessage(""); }}>{review === row ? "Close" : "Review"}</button>
+              onClick={() => { setReview(review === row ? undefined : row); setAssignment({rank:7,department:"",supervisor:"",vicePresident:""}); setReason(""); setMessage(""); }}>{review === row ? "Close" : "Review override"}</button>
           </div>
           {review === row && <>
             <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm whitespace-pre-wrap break-words max-h-72 overflow-auto">{row.details}</div>
@@ -124,6 +124,7 @@ export default function Overrides() {
               <textarea value={reason} onChange={e => setReason(e.target.value)} rows={3} disabled={busy}
                 placeholder="Explain why the usual review cannot proceed (10–400 characters)" maxLength={400} className="mt-1 w-full rounded-lg border p-3"/>
             </label>
+            <p className="text-xs text-slate-600">{reason.trim().length < 10 ? "Enter at least 10 characters to enable the decision buttons." : "Your name and reason will be recorded."}</p>
             <div className="flex flex-wrap gap-3">
               <button className="rounded-lg bg-blue-800 text-white px-4 py-2 text-sm font-medium disabled:opacity-50"
                 disabled={busy || reason.trim().length < 10 || (row.kind === "assign" && (!supervisor || !assignment.vicePresident || assignment.department.trim().length < 2))} onClick={() => decide(true)}>{row.action}</button>

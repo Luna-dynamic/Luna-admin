@@ -1,5 +1,6 @@
 import type { Review } from "./approvalQueue";
-import { requiresFounderReview, type Organization, type Position } from "./organization";
+import { positionBlock } from "./overridePolicy";
+import type { Organization, Position } from "./organization";
 import { awaitingAssignments, reportingVP, isHrVicePresident, reviewers, reviewCase, requests, stageOf, stages } from "./registrations";
 import { requiredApprovals } from "./handovers";
 import type { StoredProject } from "./projectAccess";
@@ -61,9 +62,7 @@ export function pendingOrganization(state: Organization, me: string, actions: Re
   for (const r of state.pending) {
     if (available.has("position:" + r.id)) continue;
     const role = r.after || r.before;
-    const next = requiresFounderReview(r) ? "Founder review required." :
-      [r.initiatedByHolder, role?.holder].includes(me) ? "An independent reviewer is required." :
-      "The assigned reviewers must resolve this position or permission change.";
+    const next = positionBlock(state, r, me) || "Refresh the queue to review this change.";
     waiting.push({ category: "Position", id: r.id, title: role?.title || "Position request",
       context: [r.kind, role?.department, r.reason].filter(Boolean).join(" / "), next });
   }

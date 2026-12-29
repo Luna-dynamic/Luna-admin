@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { sendProjectAssignments } from "@/lib/projectAssignmentEmails";
 import { NextRequest, NextResponse, after } from "next/server";
 import type { ClientSession } from "mongoose";
@@ -180,7 +181,7 @@ async function organizationOverride(user: IUser, input: Override, session: Clien
     event.after = next;
     state.pending = state.pending.filter(item => item !== r);
     if (input.approve) {
-      requireProject(JSON.stringify(state.positions.find(p => p.id === r.target)) === JSON.stringify(before), stale, 409);
+      requireProject(isDeepStrictEqual(state.positions.find(p => p.id === r.target), before), stale, 409);
       validatePosition(state.positions, next);
       const holder = people.find(p => String(p._id) === next.holder);
       requireProject(!next.holder || holder, "The holder must be active and verified.", 409);
@@ -201,6 +202,12 @@ async function organizationOverride(user: IUser, input: Override, session: Clien
     if (item.project) {
       const { placement } = await reviewRegistrationProject(supervisor, state.positions, item.project, session);
       requireProject(placement.name === item.project.name && placement.departmentName === item.project.departmentName, stale, 409);
+    }
+    if (!item.vicePresident) {
+      const vp = reportingVP((await officers(state, session)).positions, supervisor);
+      requireProject(vp, stale, 409);
+      item.vicePresident = vp.id;
+      item.vpHolder = vp.holder;
     }
     event.position = supervisor.id;
     item.stage = "hr";

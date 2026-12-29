@@ -26,12 +26,12 @@ test("overrides require both Super Admin and System access",()=>{
   for (const role of ["admin","normal","moderator"]) assert.ok(!policy.overrideAccess({...admin,role}));
   for (const mode of ["position","choose","waiting","special"]) assert.ok(!policy.overrideAccess({...admin,organization:{mode}}));
 });
-test("no self review, founder requests, holder swaps or money and delegation changes",()=>{
+test("no self review, majority votes, holder swaps or money changes",()=>{
   assert.ok(policy.overridableChange(state,request,me));
   for(const user of ["member","boss"]) assert.ok(!policy.overridableChange(state,request,user));
-  for(const changes of [{kind:"delete"},{founderReview:true},{kind:"appoint"}])
+  for(const changes of [{kind:"delete"},{kind:"appoint"}])
     assert.ok(!policy.overridableChange(state,{...request,...changes},me));
-  for(const changes of [{payment:"raise"},{financialApproval:true},{paymentOfficer:true},{holder:"x"},{externalRelations:true}])
+  for(const changes of [{payment:"raise"},{financialApproval:true},{paymentOfficer:true},{holder:"x"},{projectRole:"Director"}])
     assert.ok(!policy.overridableChange(state,{...request,after:{...request.after,...changes}},me));
 });
 test("project decisions preserve budget, external acceptance, closed state and independence",()=>{
@@ -107,13 +107,14 @@ test("registration overrides only advance validated VP cases to available HR rev
     revision:1, positions, pending:[], registrations:[{...item,...patch}]},me)).rows;
   const rows = await list({});
   assert.equal(rows[0].action,"Advance to HR verification");
+  assert.equal((await list({vicePresident:undefined,vpHolder:undefined})).length,1);
   for (const changes of [{stage:"hr"},{stage:"supervisor"},{request:{kind:"hold"}},{proposal:null},{vpHolder:"wrong"}])
     assert.equal((await list(changes)).length,0);
   assert.equal((await list({},[supervisor,vp])).length,0);
 });
 
 const registrationRules = load("../lib/registrations.ts", {"./organization":org});
-const pending = load("../lib/pendingReviews.ts", {"./organization":org, "./registrations":registrationRules,
+const pending = load("../lib/pendingReviews.ts", {"./overridePolicy":policy,"./organization":org, "./registrations":registrationRules,
   "./handovers":{requiredApprovals:()=>1}, "./projects":projects});
 test("a queue with zero overrides still shows every outstanding position, handover and registration",()=>{
   const supervisor = {id:"s",holder:"supervisor",title:"Lead",rank:4};
@@ -171,4 +172,52 @@ test("GET includes people without a registration record, pending finance and par
   assert.equal(result.rows.length,0);
   assert.deepEqual(result.waiting.map(w=>w.category),["Registration","Finance","Partner"]);
   assert.equal((await route.GET({user:{...admin,role:"admin"}})).status,403);
+});
+
+test("founder routing permits independent ordinary changes, never CEO or board votes",async()=>{
+  for(const rank of [2,3,5,7,8]) {
+    const change={...request,founderReview:true,before:{...position,rank},after:{...request.after,rank}};
+    const company={...state,positions:[change.before],pending:[change]};
+    const {rows}=await queue.organizationQueue(company,me);
+    assert.equal(rows[0].kind,"position");
+    assert.equal(pending.pendingOrganization(company,me,rows,[],[],new Map()).length,0);
+    assert.equal((await queue.organizationQueue(company,"boss")).rows.length,0);
+  }
+  assert.ok(!policy.overridableChange(state,{...request,before:{...position,rank:1},after:{...position,rank:1}},me));
+  assert.ok(!policy.overridableChange(state,{...request,after:{...position,projectRole:"Shareholder"}},me));
+  assert.match(policy.positionBlock(state,request,"member"),/Another Super Admin/);
+});
+
+test("position override approves or rejects after checking revision and the current position",async()=>{
+  const before={...position,rank:2,parent:"ceo",holder:"other"};
+  const change={...request,founderReview:true,before,after:{...before,title:"Chief Technical Officer"}};
+  const updates=[],records=[];
+  let current={positions:[{id:"ceo",rank:1,holder:"boss"},Object.fromEntries(Object.entries(before).reverse())],revision:4,pending:[change]};
+  class ProjectError extends Error { constructor(message,status){super(message);this.status=status;} }
+  const route=load("../app/api/system/overrides/route.ts",{
+    "next/server":{NextResponse:Response,after:()=>{}},
+    "@/lib/projectAssignmentEmails":{},"@/lib/api-middleware":{withAuth:fn=>fn},"@/lib/approvalQueue":queue,"@/lib/overridePolicy":policy,
+    "@/lib/pendingReviews":pending,"@/lib/registrationStore":{},"@/lib/organization":org,
+    "@/models/Partner":{}, "@/models/FinancialRecord":{},
+    "@/lib/organizationStore":{organizationStore:async()=>({
+      company:{findOne:async filter=>filter.revision===current.revision?structuredClone(current):null,
+        updateOne:async(_,update)=>{updates.push(update);return {modifiedCount:1};}},
+      history:{insertOne:async()=>{}},connection:{transaction:fn=>fn("session"),
+      db:{collection:()=>({insertOne:async entry=>records.push(entry)})}}})},
+    "@/lib/positionWorkflow":load("../lib/positionWorkflow.ts",{"./organization":org}),
+    "@/lib/reconcileWork":{reconcileWork:async()=>{}},"@/lib/registrationProjects":{},
+    "@/lib/registrations":registrationRules,"@/lib/projectGovernance":{},
+    "@/lib/projectMutation":{ProjectError,requireProject:(condition,msg,status)=>{if(!condition)throw new ProjectError(msg,status)}},
+    "@/models/Notification":{default:{insertMany:async()=>{}}},"@/models/Task":{},"@/models/User":{},"@/models/Project":{}
+  });
+  const post=(approve,revision=4)=>route.POST({user:admin,json:async()=>({kind:"position",id:"r",revision,approve,reason:"Supervisor unavailable"})});
+  assert.equal((await post(true,3)).status,409);
+  assert.equal((await post(true)).status,200);
+  assert.equal(updates[0].$set.positions[1].title,change.after.title);
+  assert.deepEqual(updates[0].$set.pending,[]);
+  assert.equal((await post(false)).status,200);
+  assert.equal(updates[1].$set.positions[1].title,before.title);
+  current.positions[1].title="Changed after submission";
+  assert.equal((await post(true)).status,409);
+  assert.equal(records.length,2);
 });
