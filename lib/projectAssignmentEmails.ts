@@ -1,3 +1,5 @@
+import { renderEmail, sender, type Templates } from "./assignmentTemplates";
+import { getAssignmentTemplates } from "./assignmentTemplateStore";
 import { Resend } from "resend";
 import type { ClientSession } from "mongoose";
 import Notification from "@/models/Notification";
@@ -82,30 +84,11 @@ export async function queueProjectAssignments(session: ClientSession, user: IUse
   }
 }
 
-const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-
-export function assignmentEmail(name: string, project: string, assigned: Role[], link: string) {
+function assignmentEmail(name: string, project: string, assigned: Role[], link: string, templates: Templates) {
   const titles = [...new Set(assigned.map(label))];
-  const subject = ("Welcome to " + project + " | " + titles[0]).replace(/[\r\n]+/g, " ").slice(0, 200);
-  const greeting = "Dear " + name + ",";
-  const intro = "We're delighted to have you on " + project + ". " +
-    (titles.length > 1 ? "Here are your new roles on the team." : "Here's your new role on the team.");
-  const note = assigned.some(r => r.title === "Project owner")
-    ? "Thank you for taking the lead. Your team will look to you to set the direction and bring people together. We're excited to see what you'll build together."
-    : assigned.some(r => r.title === "Chief Specialist")
-      ? "Thank you for bringing your expertise to the team. Your guidance will help our specialists turn ideas into work we can all be proud of."
-      : "We're glad to have your perspective on the team. When you have a moment, open the project to meet your colleagues and see where your work fits in.";
-  const closing = "With appreciation,\nThe Luna Dynamics team";
-  const text = [greeting, intro, titles.join("\n"), note, "Open project\n" + link, closing].join("\n\n");
-  const html = `<div style="font-family:Arial,sans-serif;color:#142752;line-height:1.65;max-width:600px;margin:auto;padding:24px">
-    <div style="border-top:4px solid #1755b5;padding-top:18px;font-weight:bold;letter-spacing:2px">LUNA DYNAMICS</div>
-    <h1 style="font-size:24px;color:#163e88">Welcome to ${escape(project)}</h1>
-    <p>${escape(greeting)}</p><p>${escape(intro)}</p>
-    <div style="padding:16px;background:#eef5ff;border-radius:10px;color:#163e88;font-weight:bold">${titles.map(escape).join("<br>")}</div>
-    <p>${escape(note)}</p>
-    <p><a href="${escape(link)}" style="display:inline-block;background:#1755b5;color:white;padding:12px 20px;border-radius:8px;text-decoration:none">Open project</a></p>
-    <p>With appreciation,<br>The Luna Dynamics team</p></div>`;
-  return { subject, text, html };
+  const kind = assigned.some(r => r.title === "Project owner") ? "owner" :
+    assigned.some(r => r.title === "Chief Specialist") ? "chief" : "member";
+  return renderEmail(templates[kind], { name, project, role: titles[0], roles: titles.join("\n") }, link);
 }
 
 export async function sendProjectAssignments(projectId?: string, noticeId?: string) {
@@ -122,6 +105,7 @@ export async function sendProjectAssignments(projectId?: string, noticeId?: stri
   };
   const queue = await Notification.find(query).sort({ "metadata.claimedAt": 1, createdAt: 1 }).limit(50).lean();
   if (!queue.length) return;
+  const templates = await getAssignmentTemplates();
   const apiKey = process.env.RESEND_API_KEY?.trim();
   const mail = apiKey ? new Resend(apiKey) : undefined;
   for (const item of queue) {
@@ -142,11 +126,9 @@ export async function sendProjectAssignments(projectId?: string, noticeId?: stri
         let content: { subject: string; text: string; html?: string } | undefined;
         if (item.type === "role_changed" && item.metadata?.appointmentMail) {
           const position = positions.find(p => p.id === item.metadata?.position && p.title === item.metadata?.appointmentTitle);
-          if (position) content = {
-            subject: "Your position at Luna Dynamics",
-            text: "Dear " + account.name + ",\n\nYour position is " + position.title + " in " + position.department +
-              ".\n\nView your position\nhttps://admin.lunadynamic.com/dashboard/position\n\nThe Luna Dynamics team",
-          };
+          if (position) content = renderEmail(templates.appointment, {
+            name: account.name, role: position.title, department: position.department,
+          }, "https://admin.lunadynamic.com/dashboard/position");
         } else if (item.type === "project_assignment") {
           const project = await Project.findById(item.metadata!.project).lean<StoredProject>();
           if (project?.members.includes(holder)) {
@@ -154,7 +136,7 @@ export async function sendProjectAssignments(projectId?: string, noticeId?: stri
             const current = new Set(roles(project).map(roleKey));
             const valid = (item.metadata!.roles as Role[]).filter(r => keys.has(r.key) && current.has(roleKey(r)));
             if (valid.length) content = assignmentEmail(account.name, project.name, valid,
-              new URL(item.actionUrl, "https://admin.lunadynamic.com").href);
+              new URL(item.actionUrl, "https://admin.lunadynamic.com").href, templates);
           }
         }
         if (content && !mail) {
@@ -162,7 +144,7 @@ export async function sendProjectAssignments(projectId?: string, noticeId?: stri
           problem = "The mail service is missing its API key.";
         } else if (content && mail) {
           const { data, error } = await mail.emails.send({
-            from: "no-reply@lunadynamic.com", to: account.email, ...content,
+            from: sender, to: account.email, ...content,
           }, { idempotencyKey: "project-assignment/" + String(item._id) });
           if (error) {
             status = ["rate_limit_exceeded", "application_error", "internal_server_error", "concurrent_idempotent_requests"].includes(error.name)
@@ -184,7 +166,7 @@ export async function sendProjectAssignments(projectId?: string, noticeId?: stri
       problem = "Could not complete the assignment email request.";
     }
     await Notification.updateOne({ _id: item._id }, {
-      $set: { "metadata.emailStatus": status, "metadata.emailProblem": problem, "metadata.providerId": providerId },
+      $set: { "metadata.emailStatus": status, "metadata.emailProblem": problem, "metadata.providerId": providerId, "metadata.templateVersion": templates.version },
       $inc: { "metadata.emailAttempts": 1 },
     });
   }

@@ -52,6 +52,9 @@ export default function SystemOverview() {
         <Link href="/dashboard/system/policies" className="inline-flex items-center gap-2 border rounded-lg bg-white px-4 py-2">
           <ShieldCheck size={16}/> Signup policies
         </Link>
+        <Link href="/dashboard/system/email-templates" className="inline-flex items-center gap-2 border rounded-lg bg-white px-4 py-2">
+          Email templates
+        </Link>
         <Link href="/dashboard/system/membership-documents" className="inline-flex items-center gap-2 border rounded-lg bg-white px-4 py-2">
           Membership documents and business cards
         </Link>
