@@ -66,6 +66,7 @@ test("server rechecks revision, role and reason and commits an audit entry with 
   const records=[], updates=[];
   class ProjectError extends Error { constructor(message,status){super(message);this.status=status;} }
   const route=load("../app/api/system/overrides/route.ts",{
+    "@/lib/projectAssignmentEmails":{sendProjectAssignments:async()=>{}},
     "@/lib/api-middleware":{withAuth:fn=>fn},"@/lib/approvalQueue":queue,"@/lib/overridePolicy":policy,
     "@/lib/pendingReviews":{}, "@/lib/registrationStore":{}, "@/lib/organization":org,
     "@/models/Partner":{}, "@/models/FinancialRecord":{},
@@ -155,6 +156,7 @@ test("GET includes people without a registration record, pending finance and par
   const current={positions:[],pending:[],revision:1};
   const collection=()=>({find:()=>({toArray:async()=>[],sort:()=>({limit:()=>({toArray:async()=>[]})})})});
   const route=load("../app/api/system/overrides/route.ts",{
+    "@/lib/projectAssignmentEmails":{sendProjectAssignments:async()=>{}},
     "@/lib/api-middleware":{withAuth:fn=>fn},"@/lib/approvalQueue":queue,"@/lib/overridePolicy":policy,
     "@/lib/pendingReviews":pending,"@/lib/registrationStore":{officers:async()=>({positions:[]})},
     "@/lib/organization":org,"@/models/Partner":{default:query([{companyName:"Example",status:"reviewing"}])},

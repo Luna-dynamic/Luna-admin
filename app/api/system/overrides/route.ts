@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from "next/server";
+import { sendProjectAssignments } from "@/lib/projectAssignmentEmails";
+import { NextRequest, NextResponse, after } from "next/server";
 import type { ClientSession } from "mongoose";
 import { withAuth } from "@/lib/api-middleware";
 import { organizationStore } from "@/lib/organizationStore";
@@ -209,6 +210,10 @@ async function organizationOverride(user: IUser, input: Override, session: Clien
   requireProject(result.modifiedCount, stale, 409);
   await history.insertOne(event, { session });
   const notices = people.filter(person => recipients.get(input.id)?.includes(String(person._id))).map(person => ({
+    ...(input.kind === "position" && input.approve && event.after && event.after.holder === String(person._id) &&
+      (event.before?.holder !== event.after.holder || event.before?.title !== event.after.title) && {
+        metadata: { position: event.position, appointmentMail: true, appointmentTitle: event.after.title, emailStatus: "pending" },
+      }),
     type: "role_changed", title: "Super Admin override", message: action + " - " + row.title,
     recipient: { userId: person._id, name: person.name, email: person.email },
     actor: { userId: user._id, name: user.name, email: user.email },
@@ -251,6 +256,7 @@ export const POST = withAuth(async (request: Request) => {
         actor: user.name, title: row.title, context: row.context, action: input.approve ? row.action : "Rejected " + input.kind }, { session });
     });
 
+    if (input.kind === "position" && input.approve) after(() => sendProjectAssignments());
     return NextResponse.json({ message: "Override recorded." });
   } catch (error) {
     if (error instanceof ProjectError) return fail(error.message, error.status);

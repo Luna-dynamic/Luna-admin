@@ -121,11 +121,15 @@ export const POST = withAuth(async (req: Request) => {
         }
       }
       next.delete(me);
+      if (complete) next.add(request.to);
       const notices = people.filter(p => next.has(String(p._id))).map(p => ({
         type: "role_changed", title: labels[action.action], message: target.title + " - " + target.department,
         recipient: { userId: p._id, name: p.name, email: p.email },
         actor: { userId: user._id, name: user.name, email: user.email },
-        priority: "high", actionUrl: "/dashboard/position", metadata: { position: target.id, request: request.id },
+        priority: "high", actionUrl: "/dashboard/position", metadata: { position: target.id, request: request.id,
+          ...(complete && String(p._id) === request.to && {
+            appointmentMail: true, appointmentTitle: target.title, emailStatus: "pending",
+          }) },
       }));
       if (notices.length) await Notification.insertMany(notices, { session });
     });

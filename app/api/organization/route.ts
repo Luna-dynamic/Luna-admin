@@ -148,6 +148,8 @@ async function update(request: Request) {
         await company.insertOne({ _id: "company", ...state }, { session });
       }
       await history.insertMany(audit, { session });
+      const appointments = new Set(audit.filter(e => (e.action === "Created" || e.action === "Changed") &&
+        e.after?.holder && (e.before?.holder !== e.after.holder || e.before?.title !== e.after.title)).map(e => e.position));
       if (recipients.length) {
         await Notification.insertMany(recipients.map(event => {
           const position = state.positions.find(p => p.id === event.recipient)!;
@@ -157,7 +159,10 @@ async function update(request: Request) {
             recipient: { userId: person._id, name: person.name, email: person.email },
             actor: { userId: user._id, name: user.name, email: user.email },
             priority: "high", actionUrl: "/dashboard/organization",
-            metadata: { position: position.id, request: event.request },
+            metadata: { position: position.id, request: event.request,
+              ...(appointments.delete(position.id) && inTerm(position) && {
+                appointmentMail: true, appointmentTitle: position.title, emailStatus: "pending",
+              }) },
           };
         }), { session });
       }

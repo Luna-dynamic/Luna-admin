@@ -17,7 +17,7 @@ function roles(project: Roster) {
   const add = (key: string, title: string, department?: string) => {
     if (!members.has(key) || !title) return;
     assignedKeys.add(key);
-    result.push({ key, title, department });
+    result.push({ key, title, ...(department && { department }) });
   };
   add(project.ownerPosition || project.owner, "Project owner");
   if (project.leadPosition) add(project.leadPosition, "Chief Specialist");
@@ -34,15 +34,20 @@ function roles(project: Roster) {
   return result;
 }
 
+// MongoDB can store absent fields as null and reorder object keys.
+function roleKey(role: Role) {
+  return JSON.stringify([role.key, role.title, role.department || ""]);
+}
+
 function label(role: Role) {
   return role.department ? role.title + " (" + role.department + ")" : role.title;
 }
 
 export async function queueProjectAssignments(session: ClientSession, user: IUser, project: StoredProject,
   previous?: StoredProject, transfer?: { key: string; holder: string }, recipientId?: string) {
-  const old = new Set(previous ? roles(previous).filter(r => r.key !== transfer?.key).map(r => JSON.stringify(r)) : []);
+  const old = new Set(previous ? roles(previous).filter(r => r.key !== transfer?.key).map(roleKey) : []);
   const previousMembers = new Set(previous?.memberPositions || previous?.members);
-  const added = roles(project).filter(r => !old.has(JSON.stringify(r)) &&
+  const added = roles(project).filter(r => !old.has(roleKey(r)) &&
     (r.title !== "Project team member" || r.key === transfer?.key || !previousMembers.has(r.key)));
   if (!added.length) return;
   const { company } = await organizationStore();
@@ -106,44 +111,81 @@ export function assignmentEmail(name: string, project: string, assigned: Role[],
 export async function sendProjectAssignments(projectId?: string, noticeId?: string) {
   const now = Date.now();
   const query = {
-    type: "project_assignment", ...(noticeId && { _id: noticeId }), ...(projectId && { "metadata.project": projectId }),
+    ...(projectId || noticeId ? { type: "project_assignment" } : {
+      $and: [{ $or: [{ type: "project_assignment" }, { type: "role_changed", "metadata.appointmentMail": true }] }],
+    }),
+    ...(noticeId && { _id: noticeId }), ...(projectId && { "metadata.project": projectId }),
     $or: [
       { "metadata.emailStatus": { $in: ["pending", "retry"] } },
       { "metadata.emailStatus": "sending", "metadata.claimedAt": { $lt: new Date(now - 600000) } },
     ],
   };
-  const queue = await Notification.find(query).sort({ createdAt: 1 }).limit(50).lean();
+  const queue = await Notification.find(query).sort({ "metadata.claimedAt": 1, createdAt: 1 }).limit(50).lean();
   if (!queue.length) return;
-  const mail = new Resend(process.env.RESEND_API_KEY);
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  const mail = apiKey ? new Resend(apiKey) : undefined;
   for (const item of queue) {
     const claim = await Notification.updateOne({ _id: item._id, ...query }, {
       $set: { "metadata.emailStatus": "sending", "metadata.claimedAt": new Date() },
     });
     if (!claim.modifiedCount) continue;
     let status = "skipped";
+    let problem = "The account, verified email or assignment has changed.";
+    let providerId = "";
     try {
       const holder = String(item.recipient.userId);
       const account = await User.findOne({ _id: holder, isActive: true, isEmailVerified: true, email: item.recipient.email }).select("name email");
-      const project = await Project.findById(item.metadata!.project).lean<StoredProject>();
-      if (account && project?.members.includes(holder) && item.actionUrl) {
+      if (account && item.actionUrl) {
         const { company } = await organizationStore();
         const state = await company.findOne({ _id: "company" }, { projection: { positions: 1 } });
-        const keys = new Set([holder, ...(state?.positions.filter(p => p.holder === holder && inTerm(p)).map(p => p.id) || [])]);
-        const current = new Set(roles(project).map(r => JSON.stringify(r)));
-        const valid = (item.metadata!.roles as Role[]).filter(r => keys.has(r.key) && current.has(JSON.stringify(r)));
-        if (valid.length) {
-          const link = new URL(item.actionUrl, process.env.APP_ORIGIN?.trim() || "https://admin.lunadynamic.com").href;
-          const { error } = await mail.emails.send({
-            from: process.env.FROM_EMAIL?.trim() || "no-reply@lunadynamic.com", to: account.email,
-            ...assignmentEmail(account.name, project.name, valid, link),
+        const positions = state?.positions.filter(p => p.holder === holder && inTerm(p)) || [];
+        let content: { subject: string; text: string; html?: string } | undefined;
+        if (item.type === "role_changed" && item.metadata?.appointmentMail) {
+          const position = positions.find(p => p.id === item.metadata?.position && p.title === item.metadata?.appointmentTitle);
+          if (position) content = {
+            subject: "Your position at Luna Dynamics",
+            text: "Dear " + account.name + ",\n\nYour position is " + position.title + " in " + position.department +
+              ".\n\nView your position\nhttps://admin.lunadynamic.com/dashboard/position\n\nThe Luna Dynamics team",
+          };
+        } else if (item.type === "project_assignment") {
+          const project = await Project.findById(item.metadata!.project).lean<StoredProject>();
+          if (project?.members.includes(holder)) {
+            const keys = new Set([holder, ...positions.map(p => p.id)]);
+            const current = new Set(roles(project).map(roleKey));
+            const valid = (item.metadata!.roles as Role[]).filter(r => keys.has(r.key) && current.has(roleKey(r)));
+            if (valid.length) content = assignmentEmail(account.name, project.name, valid,
+              new URL(item.actionUrl, "https://admin.lunadynamic.com").href);
+          }
+        }
+        if (content && !mail) {
+          status = "failed";
+          problem = "The mail service is missing its API key.";
+        } else if (content && mail) {
+          const { data, error } = await mail.emails.send({
+            from: "no-reply@lunadynamic.com", to: account.email, ...content,
           }, { idempotencyKey: "project-assignment/" + String(item._id) });
-          if (error) throw error;
-          status = "sent";
+          if (error) {
+            status = ["rate_limit_exceeded", "application_error", "internal_server_error", "concurrent_idempotent_requests"].includes(error.name)
+              ? "retry" : "failed";
+            problem = /domain/i.test(error.message) && /verif/i.test(error.message)
+              ? "Verify the lunadynamic.com sender domain in Resend." : "Resend reported " + error.name + ".";
+          } else if (data?.id) {
+            status = "sent";
+            providerId = data.id;
+            problem = "";
+          } else {
+            status = "retry";
+            problem = "Resend returned no delivery reference.";
+          }
         }
       }
     } catch {
       status = "retry";
+      problem = "Could not complete the assignment email request.";
     }
-    await Notification.updateOne({ _id: item._id }, { $set: { "metadata.emailStatus": status } });
+    await Notification.updateOne({ _id: item._id }, {
+      $set: { "metadata.emailStatus": status, "metadata.emailProblem": problem, "metadata.providerId": providerId },
+      $inc: { "metadata.emailAttempts": 1 },
+    });
   }
 }

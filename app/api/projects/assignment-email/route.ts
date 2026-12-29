@@ -33,10 +33,11 @@ export const POST = withAuth(async (request: NextRequest & { user: IUser }) => {
       return noticeId;
     });
     await sendProjectAssignments(project, notice);
-    const result = await Notification.findById(notice).select("metadata.emailStatus").lean();
+    const result = await Notification.findById(notice).select("metadata.emailStatus metadata.emailProblem").lean();
     const status = result?.metadata?.emailStatus;
     return NextResponse.json({ status, message: status === "sent" ? "Email accepted by Resend. Check the recipient's inbox." :
-      status === "skipped" ? "The assignment or account changed before delivery." : "Email queued for retry. Please wait before resending." });
+      status === "failed" ? result?.metadata?.emailProblem || "Email failed. Contact an administrator." :
+      status === "skipped" ? "The assignment or account changed before delivery." : [result?.metadata?.emailProblem, "Email queued for retry."].filter(Boolean).join(" ") });
   } catch (error) {
     return projectFailure(error);
   }
