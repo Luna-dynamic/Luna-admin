@@ -1,4 +1,4 @@
-import { milestoneWork, weightedProgress, type ProjectDetail, type Milestone, type LedgerRow, type ProjectTask } from "./projects";
+import { openProject, milestoneWork, weightedProgress, type ProjectDetail, type Milestone, type LedgerRow, type ProjectTask } from "./projects";
 import { outstanding } from "./milestoneSections";
 
 export function workSummary(data: ProjectDetail, m: Milestone) {
@@ -27,6 +27,26 @@ export function milestoneStage(data: ProjectDetail, m: Milestone, today: string)
     if (work.progress || work.active.some(t => t.status !== "pending")) return "In progress";
   }
   return m.start && m.start > today ? "Upcoming" : "Open";
+}
+
+export function nextStep(data:ProjectDetail,m:Milestone) {
+  if(data.rights.tier===5 || (data.workstreams && !data.workstreams.includes(m.id)))return;
+  if(m.done)return {label:"View sign-off",panel:"Sign-off"} as const;
+  if(m.inReview)return {label:"Track sign-off",panel:"Sign-off"} as const;
+  if(prerequisitePending(m,data.project.milestones))return {label:"View dependencies",panel:"Overview"} as const;
+  const {issues,work,remaining,space}=workSummary(data,m);
+  if(issues.length)return {label:"View open issues",panel:"Overview"} as const;
+  if(work.checked<work.checks)return {label:"Open checklist",panel:"Checklist"} as const;
+  if(work.confirmed.length<work.active.length)return {
+    label:work.completed.length<work.active.length?"Open tasks":work.technical.length<work.active.length?"Technical review":"Manager review",
+    panel:"Tasks"
+  } as const;
+  if(remaining.length)return {label:"Open requirements",panel:"Custom sections"} as const;
+  if(space?.privatePending)return {label:"View requirements",panel:"Sign-off"} as const;
+  if(!work.checks && !work.active.length && !space?.sections.length && data.rights.manage && data.rights.execute && !m.hiddenSections?.includes("Tasks") && !data.planPending)
+    return {label:"Add a task",panel:"Tasks",task:"new"} as const;
+  const assigned=data.rights.manage || (data.member && data.selected && (m.lead===data.selected || m.responsible?.includes(data.selected)));
+  return {label:assigned && !data.planPending && openProject(data.project)?"Submit evidence":"View sign-off",panel:"Sign-off"} as const;
 }
 
 export function weightedWork(data: ProjectDetail) {

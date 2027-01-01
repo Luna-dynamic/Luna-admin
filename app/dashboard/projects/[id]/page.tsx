@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, Suspense } from "react";
-import { useParams, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState, Suspense } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Pencil } from "lucide-react";
 import { businessDate, openProject, type ProjectDetail } from "@/lib/projects";
@@ -30,16 +30,29 @@ function Details() {
   const [editorTab, setEditorTab] = useState("Details");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const load = () => request("?id=" + id).then(setData).catch(e => {
-    setData(undefined);
-    setMessage(e.message);
-  });
+  const router = useRouter();
+  const latest = useRef(0);
+  const load = () => {
+    const version = ++latest.current;
+    return request("?id=" + id).then(result=>{
+      if(version===latest.current){
+        setData(result);
+        setMessage(previous=>previous.startsWith("Refresh failed.")?"":previous);
+      }
+    }).catch(e => {
+      if(version!==latest.current)return;
+      if(e.status && e.status<500){
+        setData(undefined);
+        setMessage(e.message);
+      } else setMessage("Refresh failed. "+e.message);
+    });
+  };
   useEffect(() => { setData(undefined); setDrawer(""); setMessage(""); void load(); }, [id]);
   const refresh = () => { setDrawer(""); setTarget(""); void load(); };
   useEffect(() => {
     if (drawer || busy || !["Milestones", "Management", "Updates", "Documents", "Conversations", "Governance"].includes(search.get("tab") || "")) return;
     const timer = window.setInterval(() => {
-      if (!document.hidden) void load();
+      if (!document.hidden && !document.activeElement?.matches("input,textarea,select,[contenteditable=true]")) void load();
     }, 15000);
     return () => clearInterval(timer);
   }, [id, drawer, busy, search]);
@@ -47,11 +60,17 @@ function Details() {
     if (busy) return false;
     setBusy(true);
     setMessage("");
-    try { await request(path, payload, method); await load(); return true; }
+    try {
+      const result = await request(path, payload, method);
+      await load();
+      if(path==="/milestones" && result.milestoneId && payload instanceof FormData && ["edit","create"].includes(String(payload.get("action"))))
+        router.replace("?tab=Milestones&milestone="+encodeURIComponent(result.milestoneId),{scroll:false});
+      return true;
+    }
     catch (e) { setMessage((e as Error).message); return false; }
     finally { setBusy(false); }
   }
-  if (!data || data.project.id !== id) return <div className={panel}>{message || "Loading project..."}</div>;
+  if (!data || data.project.id !== id) return <div className={panel}>{message || "Loading project..."}{message && <button className={plainButton} onClick={()=>void load()}>Retry</button>}</div>;
   const { project: p, people, rights, shared } = data;
   const send = (command: object) => save("/governance", { project: p.id, revision: p.revision, command });
   const actions = { data, send, busy };
@@ -64,9 +83,13 @@ function Details() {
   const tab = search.get("tab") === "Tasks" && !external ? "Milestones" : tabs.find(t => t === search.get("tab")) || tabs[0];
   const openEditor = (section: string, milestone = "") => { setEditorTab(section); setTarget(milestone); setDrawer("project"); };
   const compose = (milestone = "") => { setTarget(milestone); setDrawer("update"); };
-  return <main className="max-w-6xl mx-auto space-y-5 text-blue-950">
+  const workspace = tab==="Milestones";
+  return <main className={"mx-auto text-blue-950 "+(workspace?"max-w-[1440px] space-y-3":"max-w-6xl space-y-5")}>
     <Link href="/dashboard/projects" className="flex gap-2 items-center text-sm text-slate-600"><ArrowLeft size={18}/>Pathways / Projects</Link>
-    <header className="rounded-2xl border border-blue-200 bg-gradient-to-r from-sky-50 via-white to-blue-50 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+    {workspace ? <div className="flex gap-3 items-center">
+      <h1 className="min-w-0 break-words text-xl font-bold tracking-tight">{p.name}</h1>
+      {p.cancelled ? <span>Cancelled</span> : <Badge status={p.status}/>}
+    </div> : <header className="rounded-2xl border border-blue-200 bg-gradient-to-r from-sky-50 via-white to-blue-50 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
       <div className="flex gap-3 items-center min-w-0 flex-1 basis-80">
         <ProjectAvatar project={p}/>
         <div className="min-w-0 flex-1">
@@ -80,10 +103,10 @@ function Details() {
         {rights.share && <Link href="?tab=Sharing" className={plainButton + " max-sm:px-2"}>Project visibility</Link>}
         {manage && !data.decisions.some(d => d.state === "Pending") && <button className={plainButton + " max-sm:px-2"} onClick={() => openEditor("Details")}><Pencil size={16}/>Edit project</button>}
       </div>
-    </header>
-    <nav className="flex flex-wrap gap-x-4 gap-y-1 border-b border-blue-200" aria-label="Project sections">
+    </header>}
+    <nav className="flex overflow-x-auto gap-x-3 border-b border-slate-200" aria-label="Project sections">
       {tabs.map(t => <Link key={t} href={"?tab=" + encodeURIComponent(t)} aria-current={t === tab ? "page" : undefined}
-        className={"px-2 py-3 text-sm whitespace-nowrap font-medium border-b-2 " + (tab === t ? "border-red-600 text-blue-900 font-semibold" : "border-transparent text-slate-600 hover:text-blue-700")}>
+        className={"px-2 py-3 text-sm whitespace-nowrap font-medium border-b-2 " + (tab === t ? "border-blue-600 text-blue-800 font-semibold" : "border-transparent text-slate-600 hover:text-blue-700")}>
         {t === "Management" ? "Project Management" + (data.decisions.some(d=>d.kind==="milestone" && d.canDecide) ? " (" + data.decisions.filter(d=>d.kind==="milestone" && d.canDecide).length + ")" : "") : t === "Expenditure" ? "Financial ledger" : t === "Activity History" ? "Audit log" : t === "Governance" && external ? "Acceptance" : t}
       </Link>)}
     </nav>
@@ -138,8 +161,11 @@ function Details() {
     {tab === "Management" && <ManagementPanel {...actions} decisionId={search.get("decision") || ""}/>}
     {tab === "Milestones" && <Milestones {...actions} refresh={refresh} saveWork={form => save("/milestones/work", form)}
       updateTask={payload => save("/tasks", { project: p.id, revision: p.revision, ...payload }, "PUT")} key={search.get("milestone") || ""}
-      selected={search.get("milestone") || undefined} commentId={search.get("comment") || undefined} edit={id => openEditor("Milestones", id)}
-      create={() => { setMessage(""); setDrawer("milestone"); }} post={compose}
+      selected={search.get("milestone") || undefined} commentId={search.get("comment") || undefined} errorMessage={drawer?"":message} edit={id => {
+        if(!id || !rights.edit)return openEditor("Milestones",id);
+        setTarget(id);setMessage("");setDrawer("editMilestone");
+      }}
+      create={copyId => { setTarget(copyId || ""); setMessage(""); setDrawer("milestone"); }} post={compose}
       comment={form => save("/milestones", form)}/>}
     {tab === "Expenditure" && <Ledger {...actions}/>}
     {tab === "Members" && <ProjectTeam data={data} manage={manage} configure={() => openEditor("Team")}
@@ -154,7 +180,7 @@ function Details() {
     {drawer === "project" && <ProjectForm project={p} people={people} admin={manage} initialTab={editorTab} initialMilestone={target} close={() => setDrawer("")} saved={refresh}/>}
     {drawer === "update" && <UpdateComposer data={data} milestone={target} close={() => { setDrawer(""); setMessage(""); }}
       publish={form => save("/updates", form)} errorMessage={message}/> }
-    {drawer === "milestone" && <MilestoneComposer data={data} publish={form => save("/milestones", form)}
+    {(drawer === "milestone" || drawer==="editMilestone") && <MilestoneComposer editing={drawer==="editMilestone"} source={p.milestones.find(m=>m.id===target)} data={data} publish={form => save("/milestones", form)}
       close={() => setDrawer("")} errorMessage={message}/>}
     {drawer === "member" && <MemberEditor data={data} selected={target} save={send} close={() => setDrawer("")} errorMessage={message}/>}
   </main>;

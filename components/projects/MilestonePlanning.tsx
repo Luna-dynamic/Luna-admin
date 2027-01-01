@@ -37,7 +37,7 @@ export function Planning({ data, m, busy, send, locked }: Actions & { m: Milesto
       <p>Based on visible ledger entries linked to this milestone. Project-wide expenses and quotes are excluded.</p>
       <a href="?tab=Expenditure" className="text-blue-700 underline">Open financial ledger</a>
     </details>}
-    {(entries.length>0 || rights.execute && !locked) && <details className="border rounded-lg p-3 space-y-3 text-sm">
+    {(entries.length>0 || rights.execute && !locked) && <details open={entries.some(b=>b.kind==="Issue" && !b.resolved)} className="border rounded-lg p-3 space-y-3 text-sm">
       <summary className="cursor-pointer font-semibold">Risks and issues · {entries.filter(b => !b.resolved).length} open</summary>
       {entries.map(b => <div key={b.id} className="border-t pt-2 space-y-1 break-words">
         <b>{b.kind} · {b.severity} · {b.title}</b>

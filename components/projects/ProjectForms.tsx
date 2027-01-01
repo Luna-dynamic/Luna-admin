@@ -58,19 +58,19 @@ export async function request(path: string, body?: object | FormData, method = "
     body: body instanceof FormData ? body : JSON.stringify(body),
   } : { cache: "no-store" });
   const data = await response.json().catch(() => ({ message: response.status === 413 ? "The upload is too large." : "Unable to complete the request." }));
-  if (!response.ok) throw new Error(data.message || "Unable to complete the request.");
+  if (!response.ok) throw Object.assign(new Error(data.message || "Unable to complete the request."),{status:response.status});
   return data;
 }
-export function Drawer({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+export function Drawer({ title, close, children, wide }: { wide?: boolean; title: string; close: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
     return () => dialog.close();
   }, []);
-  return <dialog ref={ref} aria-label={title} onCancel={close} className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full max-w-xl bg-white backdrop:bg-slate-950/40 text-blue-950">
+  return <dialog ref={ref} aria-label={title} onCancel={e=>{e.preventDefault();close();}} className={"fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full bg-white backdrop:bg-slate-950/40 text-blue-950 "+(wide?"max-w-3xl":"max-w-xl")}>
     <header className="flex justify-between items-center p-5 border-b sticky top-0 bg-white z-10">
-      <h2 className="text-xl font-bold">{title}</h2>
+      <h2 className="text-xl font-bold min-w-0 break-words">{title}</h2>
       <button onClick={close} aria-label="Close"><X size={20}/></button>
     </header>
     <div className="p-5">{children}</div>
@@ -389,14 +389,13 @@ export function TaskForm({ people, close, saved, project, milestones, initialMil
       } catch (error) { setMessage((error as Error).message); }
       finally { setBusy(false); }
     }}>
-      {milestones && <label className="block">Milestone<select name="milestoneId" className={field} required defaultValue={initialMilestone || ""}>
+      {initialMilestone && milestones?.length===1 ? <>
+        <input type="hidden" name="milestoneId" value={initialMilestone}/>
+        <p className="text-sm text-slate-600 break-words">{milestones[0].title}</p>
+      </> : milestones && <label className="block">Milestone<select name="milestoneId" className={field} required defaultValue={initialMilestone || ""}>
         <option value="">Choose an open milestone</option>
         {milestones.filter(m => !m.done).map(m => <option key={m.id} value={m.id}>{m.title}</option>)}
       </select></label>}
-      {project && <div className="grid grid-cols-2 gap-3">
-        <label>Estimated hours<input type="number" min="0" max="10000" step="0.25" name="hours" className={field}/></label>
-        <label>Relative weight<input type="number" min="1" max="10000" defaultValue={1} name="weight" className={field}/></label>
-      </div>}
       <label className="block">Task name<input required className={field} name="title" maxLength={200}/></label>
       <label className="block">Instructions<textarea required className={field} name="description" rows={5} maxLength={2000}/></label>
       <label className="block">Assign to<select className={field} required name="to">
@@ -409,8 +408,14 @@ export function TaskForm({ people, close, saved, project, milestones, initialMil
           {["low", "medium", "high", "urgent"].map(p => <option key={p}>{p}</option>)}
         </select></label>
       </div>
+      {project && <details><summary className="cursor-pointer text-sm text-slate-600">Hours and weight</summary>
+        <div className="grid grid-cols-2 gap-3 mt-2">
+          <label>Estimated hours<input type="number" min="0" max="10000" step="0.25" name="hours" className={field}/></label>
+          <label>Relative weight<input type="number" min="1" max="10000" defaultValue={1} name="weight" className={field}/></label>
+        </div>
+      </details>}
       {message && <p className="text-red-700" role="alert">{message}</p>}
-      <button disabled={busy} className={mainButton}>Create task</button>
+      <button disabled={busy} className={mainButton}>{busy?"Creating…":"Create task"}</button>
     </form>
   </Drawer>;
 }

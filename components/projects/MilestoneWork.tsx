@@ -12,6 +12,15 @@ export type TaskActions = { refresh: () => void; updateTask: (payload: object) =
 export function MilestoneTasks({ focusTask, data, m, save, tasks, locked, busy, refresh, updateTask }: TaskActions & {
   focusTask?: string; data: ProjectDetail; m: Milestone; save: WorkSave; tasks: ProjectTask[]; locked: boolean; busy: boolean;
 }) {
+  const [query,search]=useState("");
+  const [filter,choose]=useState("All");
+  const shown=tasks.filter(t=>{
+    const open=t.status==="pending" || t.status==="in_progress";
+    return (filter==="All" || (filter==="Mine" ? t.assignedTo.userId===data.userId :
+      filter==="Open" ? open : filter==="Review" ? t.status==="completed" && !t.confirmed :
+      filter==="Confirmed" ? t.confirmed : t.status==="cancelled")) &&
+      [t.title,t.assignedTo.name].join(" ").toLowerCase().includes(query.trim().toLowerCase());
+  });
   const [creating, setCreating] = useState(false);
   useEffect(()=>{if(focusTask==="new")setCreating(true);},[focusTask]);
   const { project: p, rights } = data;
@@ -24,7 +33,7 @@ export function MilestoneTasks({ focusTask, data, m, save, tasks, locked, busy, 
   });
   if (!tasks.length && !assign) {
     if (rights.manage && !locked && !m.hiddenSections?.includes("Tasks") && [1, 2].includes(p.phase || 1))
-      return <p className="text-sm text-slate-600">Task assignment opens during execution and QA.</p>;
+      return <p className="text-sm text-slate-600">You can assign tasks once project work starts. {rights.finance && <a className="text-blue-700 underline" href="?tab=Governance">View project stages</a>}</p>;
     return null;
   }
   return <section className="space-y-3">
@@ -33,9 +42,16 @@ export function MilestoneTasks({ focusTask, data, m, save, tasks, locked, busy, 
       {assign && (people.length ? <button className={mainButton} disabled={busy} onClick={() => setCreating(true)}>New task</button>
         : <span className="text-sm">Add an eligible member to assign work.</span>)}
     </header>
-    {creating && assign && <TaskForm project={p.id} milestones={[m]} initialMilestone={m.id} people={people}
-      close={() => setCreating(false)} saved={() => { setCreating(false); refresh(); }}/>}
-    {[...tasks].sort((a,b)=>Number(b._id===focusTask)-Number(a._id===focusTask)).map(t => {
+    {(tasks.length>2 || query || filter!=="All") && <div className="flex gap-2 text-sm">
+      <input type="search" className={field+" min-w-0"} aria-label="Find a task or person" placeholder="Find a task or person" value={query} onChange={e=>search(e.target.value)}/>
+      <select className="rounded-lg border p-2" aria-label="Show tasks" value={filter} onChange={e=>choose(e.target.value)}>
+        {["All","Mine","Open","Review","Confirmed","Cancelled"].map(label=><option key={label}>{label}</option>)}
+      </select>
+    </div>}
+    {!!tasks.length && !shown.length && <button className="text-sm text-blue-700" onClick={()=>{choose("All");search("");}}>No matches · Clear filters</button>}
+    {creating && assign && !!people.length && <TaskForm project={p.id} milestones={[m]} initialMilestone={m.id} people={people}
+      close={() => setCreating(false)} saved={() => { setCreating(false); search(""); choose("All"); refresh(); }}/>}
+    {shown.sort((a,b)=>Number(b._id===focusTask)-Number(a._id===focusTask)).map(t => {
       const open = ["pending", "in_progress"].includes(t.status);
       const review = t.status === "completed" && !t.confirmed;
       const independent = enabled && review && t.assignedTo.userId !== data.userId;
@@ -46,7 +62,7 @@ export function MilestoneTasks({ focusTask, data, m, save, tasks, locked, busy, 
         : t.status === "in_progress" ? "In progress" : t.status === "pending" ? "Pending" : "Cancelled";
       return <details open={focusTask===t._id} key={t._id} className="rounded-lg border p-3 text-sm space-y-3">
         <summary className="cursor-pointer break-words">
-          <b>{t.title}</b> · {status}
+          <b>{t.title}</b> <span className={"inline-block rounded-full px-2 py-1 text-xs font-medium "+(t.confirmed?"bg-emerald-50 text-emerald-800":review?"bg-violet-50 text-violet-800":t.correction && open?"bg-amber-50 text-amber-900":"bg-slate-100 text-slate-700")}>{status}</span>
           <span className="block text-slate-600 mt-1">{t.assignedTo.name} · {t.priority} priority
             {t.dueDate && <span className={open && t.dueDate.slice(0, 10) < businessDate() ? "text-red-700" : ""}> · Due {dates(t.dueDate)}</span>}
           </span>

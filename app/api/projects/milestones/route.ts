@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import type { IUser } from "@/models/User";
 import { withAuth } from "@/lib/api-middleware";
 import { connectDB } from "@/lib/db";
-import { getProject, projectMember, rightsFor } from "@/lib/projectAccess";
+import { getProject, projectMember, rightsFor, visibleWorkstreams } from "@/lib/projectAccess";
 import { memberFields } from "@/lib/projectDirectory";
 import { changeProject, projectFailure, requireProject } from "@/lib/projectMutation";
 import { milestoneInput, validatePlan } from "@/lib/projectMilestones";
@@ -39,7 +39,7 @@ export const POST = withAuth(async (request: Request) => {
   const project = String(form.get("project") || "");
   const revision = Number(form.get("revision"));
   const action = form.get("action");
-  if (action !== "comment" && action !== "create" || !form.has("revision") || !Number.isSafeInteger(revision) || revision < 0) {
+  if (!["comment","create","edit","files"].includes(String(action)) || !form.has("revision") || !Number.isSafeInteger(revision) || revision < 0) {
     return NextResponse.json({ message: "Check the milestone request." }, { status: 400 });
   }
   try {
@@ -55,11 +55,41 @@ export const POST = withAuth(async (request: Request) => {
       }
       requireProject(!p.decisions?.some(d => d.state === "Pending" && ["gate", "plan"].includes(d.kind)),
         "Wait for the current project review to finish.", 409);
+      const target = p.milestones.find(m => m.id === form.get("milestone"));
+      if (action === "files" || action === "edit") {
+        requireProject(target && visibleWorkstreams(user,p)?.includes(target.id) !== false, "Milestone unavailable.");
+        requireProject(!target.done && !p.decisions?.some(d => d.state === "Pending" && d.kind === "milestone" && d.target === target.id),
+          "This milestone has been signed off or is under review.",409);
+        if (action === "files") {
+          const key = user.organization?.selected;
+          requireProject(rights.manage || (key && (target.lead === key || target.responsible?.includes(key))),
+            "Only the assigned team or a manager can add files.");
+          const existing = target.files || [];
+          requireProject(uploads.length && existing.length + uploads.length <= 5, "A milestone can hold up to five files.",400);
+          const files = await storeFiles(project,{milestone:target.id},uploads,session);
+          return {fields:{milestones:p.milestones.map(m=>m===target ? {...m,files:[...existing,...files]} : m)},
+            milestoneId:target.id,description:"Added files to " + target.title,evidence:{files}};
+        }
+        requireProject(rights.edit, "Use Edit plan to request a change to the approved plan.");
+      }
       const parsed = input.safeParse({ ...Object.fromEntries(form), hiddenSections: form.getAll("hiddenSections"), responsible: form.getAll("responsible"),
         dependsOn: form.getAll("dependsOn"), checklist: String(form.get("checklist") || "").split("\n").map(t => t.trim()).filter(Boolean) });
       requireProject(parsed.success, "Check the milestone details, dates and assigned people.", 400);
       const { lead, responsible = [] } = parsed.data;
       const keys = [...new Set([lead, ...responsible].filter((key): key is string => !!key))];
+      if (action === "edit" && target) {
+        requireProject(!uploads.length && !form.get("template"), "Add files from the Files section.",400);
+        const positions = p.memberPositions || [];
+        requireProject(keys.every(k => positions.includes(k)), "Choose current project members.",400);
+        const checklist = parsed.data.checklist || [];
+        const checked = checklist.flatMap((label,i)=>target.checked?.includes(target.checklist?.indexOf(label) ?? -1) ? [i] : []);
+        const updated = {...target,...parsed.data,responsible:[...new Set(responsible)],checked};
+        const milestones = p.milestones.map(m=>m===target ? updated : m);
+        validatePlan({...p,milestones},positions,p);
+        updated.checked = checked;
+        return {fields:{milestones},milestoneId:target.id,description:"Edited " + updated.title,
+          evidence:{before:target,after:updated},result:{milestoneId:target.id}};
+      }
       const membership = await memberFields(p, keys, session);
       const id = randomUUID();
       const milestone = { ...parsed.data, id, responsible: [...new Set(responsible)], done: false,
@@ -76,7 +106,7 @@ export const POST = withAuth(async (request: Request) => {
           sections: freshSections(template.sections,randomUUID),
         }, { session });
       }
-      return { fields: { ...membership, milestones }, description: "Created milestone · " + milestone.title,
+      return { fields: { ...membership, milestones }, milestoneId: id, description: "Created milestone · " + milestone.title,
         evidence: milestone, milestoneEvents: [id], result: { milestoneId: id } };
     }, 201);
   } catch (error) { return projectFailure(error); }

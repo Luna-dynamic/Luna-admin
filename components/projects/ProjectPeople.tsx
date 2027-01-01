@@ -172,29 +172,47 @@ function DepartmentRole({ department, member, fallback }: {
   </div>;
 }
 
-export function MilestoneComposer({ data, close, publish, errorMessage }: {
-  errorMessage: string;
+export function MilestoneComposer({ data, close, publish, errorMessage, source, editing=false }: {
+  errorMessage: string; source?: Milestone; editing?: boolean;
   data: ProjectDetail; close: () => void; publish: (form: FormData) => Promise<boolean>;
 }) {
   const { project: p } = data;
   const { people: directory, error } = useDirectory(p.id);
-  const [lead, setLead] = useState("");
-  const [responsible, setResponsible] = useState<string[]>([]);
+  const [lead, setLead] = useState(editing ? source?.lead || "" : "");
+  const [responsible, setResponsible] = useState<string[]>(editing ? source?.responsible || [] : []);
+  const [start,setStart] = useState(editing ? source?.start || "" : "");
+  const [dirty,setDirty] = useState(false);
+  const [warning,warn] = useState("");
+  const [hidden,setHidden] = useState(source?.hiddenSections || []);
+  const [depends,setDepends] = useState<string[]>(editing ? source?.dependsOn || [] : []);
+  const earliest = p.milestones.filter(m=>depends.includes(m.id)).reduce((date,m)=>m.due>date?m.due:date,p.start || "");
   const [search, setSearch] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const templates = [...starterTemplates(), ...(data.templates || [])];
   const [templateId,setTemplateId] = useState("");
   const template = templates.find(t => t.id === templateId);
-  const people = uniquePeople(directory, [lead, ...responsible, ...(p.memberPositions || []), data.selected]);
-  const shown = people.filter(a => a.name.toLowerCase().includes(search.trim().toLowerCase()));
-  const added = people.filter(a => (a.positionId === lead || responsible.includes(a.positionId)) && !p.members.includes(a.id));
-  return <Drawer title="New milestone" close={close}>
-    <form className="space-y-4 text-sm" onSubmit={async e => {
+  const roster = editing ? data.people.filter(a=>a.positionId && p.memberPositions?.includes(a.positionId)) : directory;
+  const people = uniquePeople(roster, [lead, ...responsible, ...(p.memberPositions || []), data.selected])
+    .sort((a,b)=>Number(p.members.includes(b.id))-Number(p.members.includes(a.id)) || a.name.localeCompare(b.name));
+  const shown = people.filter(a => a.positionId !== lead && a.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const added = people.filter(a => (a.positionId === lead || responsible.includes(a.positionId || "")) && !p.members.includes(a.id));
+  const dismiss = () => {if(!busy && (!dirty || confirm("Discard these changes?")))close();};
+  const title = editing ? "Edit milestone" : source ? "Copy milestone" : "New milestone";
+  return <Drawer title={title} close={dismiss}>
+    <form className="space-y-5 text-sm" onChange={()=>setDirty(true)} onSubmit={async e => {
       e.preventDefault();
+      if(busy)return;
       const form = new FormData(e.currentTarget);
-      for (const section of optionalSections) if (!form.getAll("sections").includes(section)) form.append("hiddenSections", section);
-      form.set("action", "create");
+      const checks = String(form.get("checklist") || "").split("\n").map(x=>x.trim()).filter(Boolean);
+      if(!String(form.get("title") || "").trim())return warn("Enter a milestone name.");
+      if(checks.length>30 || checks.some(c=>c.length>300))return warn("Use up to 30 items, each under 301 characters.");
+      if(new Set(checks).size!==checks.length)return warn("Remove repeated checklist items.");
+      if(editing && source?.checked?.some(i=>!checks.includes(source.checklist?.[i] || "")) && !confirm("Remove or rename completed checklist items? Changed items will need checking again."))return;
+      warn("");
+      for (const section of hidden) form.append("hiddenSections", section);
+      form.set("action", editing ? "edit" : "create");
+      if(editing && source)form.set("milestone",source.id);
       form.set("project", p.id);
       form.set("revision", String(p.revision));
       for (const key of responsible) form.append("responsible", key);
@@ -203,7 +221,8 @@ export function MilestoneComposer({ data, close, publish, errorMessage }: {
       try { if (await publish(form)) close(); }
       finally { setBusy(false); }
     }}>
-      {data.rights.manage && <label className="block">Start from a template<select name="template" className={field} value={templateId} onChange={e => {
+      <label className="block font-medium">Milestone name<input autoFocus placeholder="What needs to happen?" defaultValue={editing ? source?.title : source ? ("Copy of "+source.title).slice(0,200) : ""} name="title" className={field+" mt-1"} required maxLength={200}/></label>
+      {!source && data.rights.manage && <label className="block">Template<select name="template" className={field} value={templateId} onChange={e => {
         const form = e.currentTarget.form!;
         const criteria = form.elements.namedItem("acceptance") as HTMLTextAreaElement;
         const checks = form.elements.namedItem("checklist") as HTMLTextAreaElement;
@@ -215,37 +234,45 @@ export function MilestoneComposer({ data, close, publish, errorMessage }: {
         {templates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
       </select></label>}
       {template && <p>{template.sections.map(s => s.name + " (" + s.fields.length + " fields)").join(" · ")}</p>}
-      <label className="block">Milestone name<input name="title" className={field} required maxLength={200}/></label>
       <div className="grid sm:grid-cols-2 gap-3">
-        <label>Start date<input type="date" name="start" className={field} min={p.start} max={p.end}/></label>
-        <label>Due date<input type="date" name="due" className={field} min={p.start} max={p.end} required/></label>
+        <label>Start date<input type="date" name="start" className={field} value={start} onChange={e=>setStart(e.target.value)} min={earliest} max={p.end}/></label>
+        <label>Due date<input type="date" name="due" className={field} defaultValue={editing ? source?.due : ""} min={start > earliest ? start : earliest} max={p.end} required/></label>
       </div>
-      <label className="block">Lead<select name="lead" className={field} value={lead} onChange={e => setLead(e.target.value)}>
+      <label className="block">Lead<select name="lead" className={field} value={lead} onChange={e => {setLead(e.target.value); setResponsible(responsible.filter(k=>k!==e.target.value));}}>
         <option value="">Project management</option>
+        {lead && !people.some(a=>a.positionId===lead) && <option value={lead}>Current lead</option>}
         {people.map(a => <option value={a.positionId} key={a.positionId}>{a.name}</option>)}
       </select></label>
-      <fieldset className="space-y-2">
-        <legend className="font-semibold">Team ({responsible.length})</legend>
+      <details className="rounded-xl border border-slate-200 p-3 space-y-3">
+        <summary className="cursor-pointer font-medium">Team · {responsible.length} selected</summary>
         <input className={field} type="search" placeholder="Find by name" value={search} onChange={e => setSearch(e.target.value)}/>
         <div className="max-h-44 overflow-y-auto rounded-lg border px-3 divide-y">
           {shown.map(a => <label key={a.positionId} className="flex items-start gap-2 py-2">
-            <input className="mt-1" type="checkbox" checked={responsible.includes(a.positionId)} onChange={e =>
-              setResponsible(e.target.checked ? [...responsible, a.positionId] : responsible.filter(k => k !== a.positionId))}/>
+            <input className="mt-1" type="checkbox" checked={responsible.includes(a.positionId!)} onChange={e =>
+              setResponsible(e.target.checked ? [...responsible, a.positionId!] : responsible.filter(k => k !== a.positionId))}/>
             <span>{a.name}{!p.members.includes(a.id) && <span className="text-blue-700"> · Add to project</span>}</span>
           </label>)}
         </div>
-        {added.length > 0 && <p className="text-blue-800">New project members · {added.map(a => a.name).join(", ")}</p>}
-      </fieldset>
-      <label className="block">What to deliver<textarea key={templateId} defaultValue={template?.acceptance} name="acceptance" className={field} rows={3} maxLength={1500}/></label>
-      <label className="block">Checklist (one item per line)<textarea key={templateId} defaultValue={template?.checklist?.join("\n")} name="checklist" className={field} rows={3}/></label>
-      <SectionOptions/>
-      {p.milestones.length > 0 && <details className="space-y-2">
-        <summary className="cursor-pointer font-medium">Finish first</summary>
-        {p.milestones.map(m => <label className="block" key={m.id}><input name="dependsOn" type="checkbox" value={m.id}/> {m.title}</label>)}
+        {!shown.length && <p className="text-slate-500">No other people found.</p>}
+      </details>
+      {added.length > 0 && <p className="text-blue-800">New project members · {added.map(a => a.name).join(", ")}</p>}
+      <label className="block">What to deliver<textarea key={templateId} defaultValue={source?.acceptance || template?.acceptance} name="acceptance" className={field} rows={3} maxLength={1500}/></label>
+      <label className="block">Checklist (one item per line)<textarea key={templateId} defaultValue={(source?.checklist || template?.checklist)?.join("\n")} name="checklist" className={field} rows={3}/></label>
+      {p.milestones.some(m=>!editing || m.id!==source?.id) && <details className="rounded-xl border p-3 space-y-2">
+        <summary className="cursor-pointer font-medium">Finish first · {depends.length}</summary>
+        {p.milestones.filter(m=>!editing || m.id!==source?.id).map(m => <label className="block" key={m.id}>
+          <input name="dependsOn" type="checkbox" value={m.id} checked={depends.includes(m.id)}
+            onChange={e=>setDepends(e.target.checked ? [...depends,m.id] : depends.filter(k=>k!==m.id))}/> {m.title} · {m.due}</label>)}
       </details>}
-      <FilePicker files={files} change={setFiles}/>
-      {(error || errorMessage) && <p role="alert" className="text-red-700">{error || errorMessage}</p>}
-      <button className={mainButton} disabled={busy}>Create milestone</button>
+      <details className="rounded-xl border p-3 space-y-3"><summary className="cursor-pointer font-medium">Sections{!editing && " and files"}</summary>
+        <SectionOptions hidden={hidden} change={setHidden}/>
+        {!editing && <FilePicker files={files} change={setFiles}/>}
+      </details>
+      <div className="sticky bottom-0 border-t bg-white py-3 space-y-2">
+        {(warning || (!editing && error) || errorMessage) && <p role="alert" className="text-red-700">{warning || errorMessage || error}</p>}
+        <div className="flex justify-end gap-2"><button type="button" className={plainButton} disabled={busy} onClick={dismiss}>Cancel</button>
+          <button className={mainButton} disabled={busy}>{busy?"Saving…":editing?"Save changes":"Create milestone"}</button></div>
+      </div>
     </form>
   </Drawer>;
 }

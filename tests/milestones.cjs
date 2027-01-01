@@ -482,3 +482,89 @@ test("member choices use the selected or assigned position and keep separate acc
   assert.deepEqual(projects.uniquePeople(all,["first","second"]),[a,c]);
   assert.deepEqual(all,[a,b,c]);
 });
+
+test("milestone edits retain completed items by name and respect review and file permissions",async()=>{
+  const lib=load("../lib/projectMilestones.ts",{
+    "./milestoneSections":sections,"./projects":projects,"./projectAccess":access,"./projectMutation":{requireProject},"@/models/Task":{}
+  });
+  const position=randomUUID(), file={id:randomUUID(),name:"report",size:10};
+  const current={...m,lead:position,checklist:["Draw","Test"],checked:[0],files:[file],weight:4};
+  const existing={...p,status:"Active",memberPositions:[position],milestones:[current]};
+  const api=load("../app/api/projects/milestones/route.ts",{
+    "next/server":{},"@/models/Project":{},"@/lib/milestoneSections":sections,"@/lib/projectConversations":{},
+    "@/lib/api-middleware":{withAuth:fn=>fn},"@/lib/db":{},"@/lib/projectAccess":{...access,visibleWorkstreams:u=>u.streams},
+    "@/lib/projectDirectory":{},"@/lib/projectMutation":{requireProject,changeProject:async(user,id,revision,apply)=>apply(existing,{})},
+    "@/lib/projectMilestones":lib,"@/lib/projectFiles":{readFiles:async f=>f.getAll("file"),storeFiles:async()=>[file]},
+    "@/lib/projectUpdates":{},"@/lib/projects":projects
+  });
+  const editor={...manager,edit:true};
+  const post=(user,action="edit",patch={})=>{
+    const form=new FormData();
+    for(const [k,v] of Object.entries({action,project,milestone:m.id,revision:"1",title:"Next",due:m.due,lead:position,checklist:"Test\nDraw",...patch}))form.set(k,v);
+    if(action==="files")form.append("file","report");
+    return api.POST({user,formData:async()=>form});
+  };
+  const result=await post(editor);
+  assert.equal(result.milestoneId,m.id);
+  const row=result.fields.milestones[0];
+  assert.deepEqual(row.checked,[1]);
+  assert.deepEqual(row.files,[file]);
+  assert.equal(row.weight,4);
+  assert.equal(row.title,"Next");
+  await assert.rejects(post(manager),/approved plan/);
+  await assert.rejects(post({...editor,streams:[]}),/unavailable/);
+  await assert.rejects(post(editor,"edit",{lead:randomUUID()}),/project members/);
+  await assert.rejects(post(editor,"edit",{dependsOn:m.id}));
+  await assert.rejects(post({},"files"),/assigned team/);
+  const uploaded=await post({organization:{selected:position}},"files");
+  assert.equal(uploaded.fields.milestones[0].files.length,2);
+  current.files=Array(5).fill(file);
+  await assert.rejects(post(editor,"files"),/five files/);
+  existing.decisions=[{kind:"milestone",state:"Pending",target:m.id}];
+  await assert.rejects(post(editor),/under review/);
+  existing.decisions=[];
+  current.done=true;
+  await assert.rejects(post(editor,"files"),/signed off/);
+  await assert.rejects(post(editor),/signed off/);
+});
+
+test("card shortcuts follow blockers, checklist, task reviews, sign-off and access",()=>{
+  const {nextStep}=load("../lib/milestonePlanning.ts",{"./projects":projects,"./milestoneSections":sections});
+  const data={project:p,rights:manager,blockers:[],tasks:[]};
+  const step=(row={},extra={})=>nextStep({...data,...extra},{...m,...row});
+  assert.equal(step().task,"new");
+  assert.equal(step({blocked:true}).panel,"Overview");
+  assert.equal(step({checklist:["Test"]}).panel,"Checklist");
+  assert.equal(step({},{blockers:[{kind:"Issue",milestone:m.id}]}).label,"View open issues");
+  const review={...t,status:"completed"};
+  assert.equal(step({},{tasks:[review]}).label,"Technical review");
+  review.technicalApproval="Pat";
+  assert.equal(step({},{tasks:[review]}).label,"Manager review");
+  review.confirmed="Alex";
+  assert.equal(step({},{tasks:[review]}).panel,"Sign-off");
+  assert.equal(step({done:true}).panel,"Sign-off");
+  assert.equal(step({},{workstreams:[]}),undefined);
+  assert.equal(step({},{rights:{tier:5}}),undefined);
+});
+
+test("edit and copy forms show unique names and never copy dates, assignments or checks",()=>{
+  const empty=()=>null;
+  const {MilestoneComposer}=load("../components/projects/ProjectPeople.tsx",{
+    "@/lib/projects":projects,"@/lib/milestoneSections":sections,
+    "./ProjectForms":{Drawer:({children})=>children,SectionOptions:empty},"./Attachments":{FilePicker:empty}
+  });
+  const source={...m,lead:"first",checklist:["Inspect"],checked:[0],acceptance:"Green light"};
+  const data={project:{...p,memberPositions:["first","second"],milestones:[source]},rights:manager,
+    people:["first","second"].map(positionId=>({positionId,id:worker,name:"Taylor Doe",title:"Hidden title",pfNumber:"PF-900"}))};
+  const render=editing=>renderToStaticMarkup(React.createElement(MilestoneComposer,{data,source,editing}));
+  const edit=render(true),copy=render(false);
+  assert.equal(edit.match(/Taylor Doe/g).length,1);
+  assert.doesNotMatch(edit,/Hidden title|PF-900/);
+  assert.match(edit,/Save changes/);
+  assert.match(edit,/2027-04-30/);
+  assert.match(copy,/Copy of Build/);
+  assert.match(copy,/Green light/);
+  assert.match(copy,/Inspect/);
+  assert.doesNotMatch(copy,/Taylor Doe|checked=""/);
+  assert.doesNotMatch(copy,/<input[^>]*value="2027-04-30"/);
+});
