@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { teamChoices } from "@/lib/projectTeam";
 import { X, Plus, Trash2, Layers3, Check } from "lucide-react";
-import { type Member, type Project, type Milestone, type ProjectDepartment, type ProjectAssignment, departmentThemes, type DepartmentTheme } from "@/lib/projects";
+import { optionalSections, type Member, type Project, type Milestone, type ProjectDepartment, type ProjectAssignment, departmentThemes, type DepartmentTheme } from "@/lib/projects";
 
 export const field = "w-full rounded-lg border border-blue-300 px-3 py-2.5 bg-white text-sm text-blue-950 focus:outline-2 focus:outline-blue-500";
 export const mainButton = "inline-flex items-center justify-center gap-2 bg-blue-700 text-white hover:bg-blue-800 font-semibold rounded-lg px-4 py-2.5 shadow-sm disabled:opacity-50";
@@ -260,6 +260,7 @@ export function ProjectForm({ people: directory, close, saved, project, admin, i
               <textarea className={field} rows={3} defaultValue={m.checklist?.join("\n")} onChange={e =>
                 editMilestone(m.id, { checklist: e.target.value.split("\n").map(s => s.trim()).filter(Boolean) })}/>
             </label>
+            <SectionOptions hidden={m.hiddenSections} change={hiddenSections => editMilestone(m.id, { hiddenSections })}/>
             {milestones.length > 1 && <fieldset className="space-y-1"><legend className="font-medium">Prerequisites</legend>
               {milestones.filter(other => other.id !== m.id).map(other => <label key={other.id} className="block">
                 <input type="checkbox" checked={m.dependsOn?.includes(other.id) || false} onChange={e => editMilestone(m.id, {
@@ -352,6 +353,19 @@ function Departments({ departments, people, change }: {
   </fieldset>;
 }
 
+export function SectionOptions({ hidden = [], change }: {
+  hidden?: Milestone["hiddenSections"]; change?: (value: NonNullable<Milestone["hiddenSections"]>) => void;
+}) {
+  return <fieldset className="space-y-2 rounded-lg border p-3 text-sm">
+    <legend className="px-1 font-medium">Milestone sections</legend>
+    <div className="flex flex-wrap gap-4">{optionalSections.map(section =>
+      <label key={section}><input type="checkbox" name="sections" value={section}
+        {...(change ? { checked: !hidden.includes(section), onChange: () => change(hidden.includes(section)
+          ? hidden.filter(s => s !== section) : [...hidden, section]) } : { defaultChecked: true })}/> {section}</label>)}</div>
+    <p className="text-slate-600">Turning off Tasks stops new assignments. Existing tasks and required reviews stay visible.</p>
+  </fieldset>;
+}
+
 export function TaskForm({ people, close, saved, project, milestones, initialMilestone }: Props & { project?: string; milestones?: Milestone[]; initialMilestone?: string }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -376,7 +390,7 @@ export function TaskForm({ people, close, saved, project, milestones, initialMil
         {people.map(p => <option key={p.positionId || p.id} value={p.positionId || p.id}>{p.name} {p.title} {p.pfNumber}</option>)}
       </select></label>
       <div className="grid grid-cols-2 gap-3">
-        <label>Due date<input type="date" name="due" className={field}/></label>
+        <label>Due date<input type="date" name="due" className={field} defaultValue={milestones?.find(m => m.id === initialMilestone)?.due}/></label>
         <label>Priority<select className={field} defaultValue="medium" name="priority">
           {["low", "medium", "high", "urgent"].map(p => <option key={p}>{p}</option>)}
         </select></label>

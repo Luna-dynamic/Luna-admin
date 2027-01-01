@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { Building2 } from "lucide-react";
-import { departmentThemes, openProject, type ProjectDepartment, type ProjectDetail, type Member, type Milestone } from "@/lib/projects";
-import { Drawer, field, mainButton, plainButton, request } from "./ProjectForms";
+import { optionalSections, departmentThemes, openProject, type ProjectDepartment, type ProjectDetail, type Member, type Milestone } from "@/lib/projects";
+import { SectionOptions, Drawer, field, mainButton, plainButton, request } from "./ProjectForms";
 import { FilePicker } from "./Attachments";
 
 type Choice = Member & { positionId: string; guestRole?: string };
@@ -191,6 +191,7 @@ export function MilestoneComposer({ data, close, publish, errorMessage }: {
     <form className="space-y-4 text-sm" onSubmit={async e => {
       e.preventDefault();
       const form = new FormData(e.currentTarget);
+      for (const section of optionalSections) if (!form.getAll("sections").includes(section)) form.append("hiddenSections", section);
       form.set("action", "create");
       form.set("project", p.id);
       form.set("revision", String(p.revision));
@@ -223,6 +224,7 @@ export function MilestoneComposer({ data, close, publish, errorMessage }: {
       </fieldset>
       <label className="block">Acceptance criteria<textarea name="acceptance" className={field} rows={3} maxLength={1500}/></label>
       <label className="block">Checklist (one item per line)<textarea name="checklist" className={field} rows={3}/></label>
+      <SectionOptions/>
       {p.milestones.length > 0 && <details className="space-y-2">
         <summary className="cursor-pointer font-medium">Prerequisites</summary>
         {p.milestones.map(m => <label className="block" key={m.id}><input name="dependsOn" type="checkbox" value={m.id}/> {m.title}</label>)}

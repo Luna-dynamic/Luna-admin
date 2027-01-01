@@ -4,7 +4,7 @@ import { postHistory } from "./projectUpdates";
 import type { IUser } from "@/models/User";
 import type { Project, Member, ProjectTask, ProjectDetail, ProjectDoc, Portfolio, ProjectRights, ProjectAudit } from "@/lib/projects";
 import { phaseOf, projectProgress, sharesMilestone } from "@/lib/projects";
-import { projectMember, projectShare, visibleWorkstreams, projectFilter, projectPeople, rightsFor, canDecideProject, type StoredProject } from "@/lib/projectAccess";
+import { isMember, canManageProjects, projectMember, projectShare, visibleWorkstreams, projectFilter, projectPeople, rightsFor, canDecideProject, type StoredProject } from "@/lib/projectAccess";
 import { actuals, financials, projectHealth } from "@/lib/projectMetrics";
 import ProjectModel from "@/models/Project";
 import Task from "@/models/Task";
@@ -80,7 +80,10 @@ async function directory(user: IUser, projects: StoredProject[], detail = false)
       people.push({ id, name: a.name, ...(rights.manage && { pfNumber: a.pfNumber }) });
     }
   }
-  return { people, names, externalPeople };
+  const taskAssignees = detail && canManageProjects(user) ? user.organization
+    ? positions.filter(pos => pos.rank < 8 && isMember(projects[0], pos, user)).map(pos => pos.id)
+    : projects[0].members : [];
+  return { people, names, externalPeople, taskAssignees };
 }
 
 export async function portfolio(user: IUser): Promise<Portfolio> {
@@ -146,7 +149,7 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
       shared: { terms: share.terms, value: share.value, currency: share.currency } };
   }
   const streams = visibleWorkstreams(user, p);
-  const [records, { people, names }, tasks, documents, folders, audit, roster] = await Promise.all([
+  const [records, { people, names, taskAssignees }, tasks, documents, folders, audit, roster, milestoneActivity] = await Promise.all([
     rights.finance ? actuals([p]) : [], directory(user, [p], true),
     Task.find({ pathwayId: id, ...(streams && { milestoneId: { $in: streams } }) }).select("title description status priority positionId assignedTo.name assignedTo.userId dueDate milestoneId peerReview technicalApproval confirmed logs")
       .sort({ createdAt: -1 }).lean<ProjectTask[]>(),
@@ -155,6 +158,11 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
     ProjectModel.db.collection("project_folders").distinct("path", { project: id, ...(rights.tier === 4 ? { technical: true } : {}) }),
     rights.finance ? auditLog(p) : [],
     candidates(undefined, [...(p.memberPositions || []), ...p.members, ...(rights.share ? (p.shares || []).map(s => s.position) : [])]),
+    member || rights.manage || rights.finance ? ProjectModel.db.collection("project_audit").find({
+      project: id, milestoneId: { $in: streams || p.milestones.map(m => m.id) }, revision: { $lte: p.revision ?? 0 },
+    }).project<NonNullable<ProjectDetail["milestoneActivity"]>[number]>({
+      _id: 0, milestoneId: 1, actor: 1, at: 1, description: 1,
+    }).sort({ revision: -1 }).toArray() : [],
   ]);
   for (const account of roster.staff) {
     if (p.memberPositions?.includes(account.positionId) && !people.some(a => a.positionId === account.positionId)) people.push(account);
@@ -175,6 +183,8 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
   project.assignments = p.assignments;
   project.departments = p.departments;
   return { ...common, project, people, externalPeople, documents, folders, audit, decisions, ledger,
+    workstreams: streams, milestoneActivity, taskAssignees,
+    planPending: p.decisions?.some(d => d.state === "Pending" && ["gate", "plan"].includes(d.kind)),
     readiness: rights.manage ? await gateReadiness(p) : undefined,
     autoTeamUpdates: p.shares?.some(s => s.automatic?.updates), autoDocuments: p.shares?.some(s => s.automatic?.documents),
     shareholderPolicy: rights.share ? p.shareholderPolicy || "full" : undefined,

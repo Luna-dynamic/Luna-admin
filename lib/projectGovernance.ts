@@ -117,7 +117,10 @@ async function gate(p: StoredProject, session: ClientSession) {
 }
 
 function signed(p: StoredProject, d: Decision) {
-  if (d.kind === "plan") return { ...d.plan, workstreams: p.workstreams?.filter(w =>
+  if (d.kind === "plan") return { ...d.plan,
+    milestones: d.plan!.milestones.map(m => p.milestones.some(old => old.id === m.id) ? m :
+      { ...m, createdBy: d.requestedBy, createdAt: d.decidedAt }),
+    workstreams: p.workstreams?.filter(w =>
     d.plan!.milestones.some(m => m.id === w.milestone)) };
   if (d.kind === "milestone") return { milestones: p.milestones.map(m => m.id === d.target ?
     { ...m, done: true, signedBy: d.decidedBy, finishedAt: d.decidedAt, evidence: d.reason } : m) };
@@ -292,6 +295,7 @@ export async function govern(user: IUser, p: StoredProject, session: ClientSessi
       }
     }
     return { fields: { decisions: p.decisions!.map(d => d.id === input.id ? updated : d) },
+      milestoneId: action === "revise" && previous.kind === "milestone" ? previous.target : undefined,
       description: (action === "withdraw" ? "Withdrew " : "Revised ") + previous.title, evidence: { previous, updated } };
   }
   if (action === "decide") {

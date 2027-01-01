@@ -123,6 +123,12 @@ async function save(request: Request) {
       }
     }
     validatePlan(fields, membership.memberPositions || [], existing);
+    for (const m of fields.milestones) {
+      if (!existing?.milestones.some(old => old.id === m.id)) {
+        m.createdBy = user.name;
+        m.createdAt = new Date().toISOString();
+      }
+    }
     if (existing) {
       const excluded = existing.milestones.filter(m => !fields.milestones.some(n => n.id === m.id)).map(m => m.id);
       requireProject(!excluded.length || !await Task.db.collection("project_updates").findOne({

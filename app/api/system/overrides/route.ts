@@ -198,7 +198,7 @@ async function projectOverride(user: IUser, input: Override, session: ClientSess
       { $set: { [key]: user.name + " (Super Admin override)" },
         $push: { logs: { actor: user.name, at: new Date(), message: note } } }, { session });
     requireProject(result.modifiedCount, stale, 409);
-    await saveProjectMutation(session, user, p, { description: "Super Admin override - " + row.action + " - " + row.title, evidence: input });
+    await saveProjectMutation(session, user, p, { milestoneId: tasks[0]?.milestoneId, description: "Super Admin override - " + row.action + " - " + row.title, evidence: input });
   }
   return row;
 }

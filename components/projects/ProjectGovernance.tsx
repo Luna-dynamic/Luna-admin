@@ -39,7 +39,7 @@ function DefinitionFields({ definition }: { definition: Partial<Charter> }) {
   </dl>;
 }
 
-function DecisionCard({ decision: d, data, send, busy }: Actions & { decision: Decision }) {
+export function DecisionCard({ decision: d, data, send, busy, inline }: Actions & { decision: Decision; inline?: boolean }) {
   const p = data.project;
   const currency = p.budgetCurrency || "";
   return <article id={"decision-" + d.id} className={item + " scroll-mt-6"}>
@@ -59,13 +59,14 @@ function DecisionCard({ decision: d, data, send, busy }: Actions & { decision: D
       <p>{dates(d.plan.start)} to {dates(d.plan.end)} · {money(d.plan.budget || 0, currency)}</p>
       <p>Schedule impact {d.days} days · Budget impact {money(d.cost || 0, currency)}</p>
       {d.plan.milestones.map(m => <div key={m.id} className="border-t pt-2 text-sm">
-        <b>{m.title}</b> · {dates(m.due)}<p>{m.acceptance}</p>
+        <b>{m.title}</b> · {dates(m.due)}
+        {!!m.hiddenSections?.length && <p>Disabled sections · {m.hiddenSections.join(", ")}</p>}<p>{m.acceptance}</p>
         {m.checklist?.map((item, i) => <p key={i}>{item}</p>)}
       </div>)}
     </details>}
     {d.definition && <details className="space-y-2"><summary className="cursor-pointer font-medium">Proposed definition</summary>
       <DefinitionFields definition={d.definition}/></details>}
-    {d.kind === "milestone" && <a className={requestButton} href={"?tab=Milestones&milestone=" + d.target}>View milestone and evidence</a>}
+    {!inline && d.kind === "milestone" && <a className={requestButton} href={"?tab=Milestones&milestone=" + d.target}>View milestone and evidence</a>}
     {d.kind === "gate" && d.state === "Pending" && <a className={requestButton} href={d.phase <= 2 ? "?tab=Charter" : "?tab=Milestones"}>
       {d.phase <= 2 ? "Review the charter" : "Review milestones"}
     </a>}

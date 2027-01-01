@@ -21,6 +21,31 @@ const input = z.object({
 const deny = (message = "Task unavailable.", status = 403) => NextResponse.json({ message }, { status });
 const ref = (p: IUser) => ({ userId: p._id, name: p.name, email: p.email, role: p.role });
 
+async function resolveAssignee(user: IUser, to: string, p?: StoredProject, session?: ClientSession, milestoneId?: string) {
+  const positions = (await projectPeople(user, session)).filter(pos => pos.rank < 8 && (!p || isMember(p, pos, user)));
+  const matches = positions.filter(pos => pos.id === to || pos.holder === to);
+  const target = matches.length === 1 ? matches[0] : undefined;
+  requireProject(!user.organization || target, "Choose a single assigned position.");
+  if (p && target) {
+    const streams = p.workstreams?.filter(w => w.position === target.id);
+    requireProject(!streams?.length || streams.some(w => w.milestone === milestoneId), "Choose a permitted workstream.");
+  }
+  const recipientId = target?.holder || to;
+  requireProject(id.safeParse(recipientId).success && (!p || p.members.includes(recipientId)), "Choose a project member.");
+  const recipient = await User.findOne({ _id: recipientId, isActive: true, isEmailVerified: true }).session(session || null);
+  requireProject(recipient, "Choose a verified, active member.");
+  return { recipient, target };
+}
+
+async function notifyAssignment(user: IUser, recipient: IUser, position: string | undefined, project: string,
+  milestoneId: string | undefined, title: string, taskId: string, session?: ClientSession) {
+  if (String(recipient._id) !== String(user._id) || position !== user.organization?.selected) {
+    await Notification.create([{ type: "task_assigned", title: "New task", message: user.name + " assigned you a task.",
+      actor: ref(user), recipient: ref(recipient), metadata: { position },
+      task: { title, taskId }, actionUrl: "/dashboard/projects/" + project + "?tab=Milestones" + (milestoneId ? "&milestone=" + milestoneId : "") }], { session });
+  }
+}
+
 async function create(request: Request) {
   const { user } = request;
   const parsed = input.safeParse(await request.json().catch(() => null));
@@ -35,23 +60,13 @@ async function create(request: Request) {
       requireProject(!p.decisions?.some(d => d.kind === "gate" && d.state === "Pending"), "A phase review is pending.", 409);
       requireProject(!p.baseline || milestoneId, "Choose a milestone.", 400);
       const milestone = p.milestones.find(m => m.id === milestoneId);
+      requireProject(!milestone?.hiddenSections?.includes("Tasks"), "Task creation is disabled for this milestone.", 409);
       requireProject(!milestoneId || milestone && !milestone.done && !milestone.dependsOn?.some(id =>
         !p.milestones.some(m => m.id === id && m.done)), "Choose a milestone with completed prerequisites.", 400);
       requireProject(!p.decisions?.some(d => d.state === "Pending" && (d.kind === "plan" ||
         d.kind === "milestone" && d.target === milestoneId)), "This milestone is under review.", 409);
     }
-    const positions = (await projectPeople(user, session)).filter(pos => pos.rank < 8 && (!p || isMember(p, pos, user)));
-    const matches = positions.filter(pos => pos.id === to || pos.holder === to);
-    const target = matches.length === 1 ? matches[0] : undefined;
-    requireProject(!user.organization || target, "Choose a single assigned position.");
-    if (p && target) {
-      const streams = p.workstreams?.filter(w => w.position === target.id);
-      requireProject(!streams?.length || streams.some(w => w.milestone === milestoneId), "Choose a permitted workstream.");
-    }
-    const recipientId = target?.holder || to;
-    requireProject(id.safeParse(recipientId).success && (!p || p.members.includes(recipientId)), "Choose a project member.");
-    const recipient = await User.findOne({ _id: recipientId, isActive: true, isEmailVerified: true }).session(session || null);
-    requireProject(recipient, "Choose a verified, active member.");
+    const { target, recipient } = await resolveAssignee(user, to, p, session, milestoneId);
     if (!project) {
       const task = await assignTask(user, recipient, { title, description, priority, dueDate: deadline(due),
         category: "other", positionId: target?.id, department: target?.department || "", project: "" });
@@ -60,12 +75,8 @@ async function create(request: Request) {
     const [task] = await Task.create([{ title, description, priority, dueDate: deadline(due), category: "other",
       assignedTo: ref(recipient), assignedBy: ref(user), assignedByPositionId: user.organization?.selected,
       positionId: target?.id, pathwayId: project, milestoneId }], { session });
-    if (recipientId !== String(user._id) || target?.id !== user.organization?.selected) {
-      await Notification.create([{ type: "task_assigned", title: "New task", message: user.name + " assigned you a task.",
-        actor: ref(user), recipient: ref(recipient), metadata: { position: target?.id },
-        task: { title, taskId: task._id }, actionUrl: "/dashboard/projects/" + project + "?tab=Milestones" }], { session });
-    }
-    return { description: "Assigned " + title + " to " + recipient.name, result: { taskId: String(task._id) } };
+    await notifyAssignment(user, recipient, target?.id, project, milestoneId, title, String(task._id), session);
+    return { milestoneId, description: "Assigned " + title + " to " + recipient.name, result: { taskId: String(task._id) } };
   }
   if (!project) {
     try { return NextResponse.json({ id: (await assign()).result.taskId }, { status: 201 }); }
@@ -76,7 +87,8 @@ async function create(request: Request) {
 
 const updateInput = z.object({ project: id, task: id, revision: z.number().int().nonnegative().optional(),
   status: z.enum(["pending", "in_progress", "completed", "cancelled"]).optional(),
-  action: z.enum(["log", "peer", "technical", "confirm"]).optional(), message: z.string().trim().min(1).max(1000).optional(),
+  to: input.shape.to.optional(),
+  action: z.enum(["reassign", "log", "peer", "technical", "confirm"]).optional(), message: z.string().trim().min(1).max(1000).optional(),
 }).refine(value => !!value.status !== !!value.action);
 
 async function update(request: Request) {
@@ -92,15 +104,29 @@ async function update(request: Request) {
     requireProject(current, "Task unavailable.");
     requireProject(!p.decisions?.some(d => d.state === "Pending" && (d.kind === "plan" ||
       d.kind === "milestone" && d.target === current.milestoneId)), "This work is under review.", 409);
+    const milestone = p.milestones.find(m => m.id === current.milestoneId);
+    requireProject(!current.milestoneId || milestone && !milestone.done &&
+      !milestone.dependsOn?.some(id => !p.milestones.some(m => m.id === id && m.done)),
+      "This milestone is closed or blocked.", 409);
     const own = String(current.assignedTo.userId) === String(user._id) &&
       (!current.positionId || current.positionId === user.organization?.selected);
     const independent = String(current.assignedTo.userId) !== String(user._id);
     const patch: Record<string, unknown> = {};
     let description = "";
-    if (status) {
+    if (action === "reassign") {
+      const to = parsed.data.to;
+      requireProject(to && rights.manage && canManageProjects(user) && ["pending", "in_progress"].includes(current.status),
+        "Only management can reassign open work.");
+      const { target, recipient } = await resolveAssignee(user, to, p, session, current.milestoneId);
+      requireProject(String(recipient._id) !== String(current.assignedTo.userId) || target?.id !== current.positionId,
+        "Choose a different assignee.", 400);
+      patch.$set = { assignedTo: ref(recipient), assignedBy: ref(user), assignedByPositionId: user.organization?.selected,
+        positionId: target?.id, status: "pending" };
+      await notifyAssignment(user, recipient, target?.id, project, current.milestoneId, current.title, task, session);
+      description = "Reassigned from " + current.assignedTo.name + " to " + recipient.name;
+    } else if (status) {
       requireProject(rights.manage || (own && ["pending", "in_progress"].includes(current.status) &&
         ["completed", "in_progress"].includes(status)), "Only the assigned position can update this task.");
-      requireProject(!p.milestones.some(m => m.id === current.milestoneId && m.done), "Reopen the milestone first.");
       patch.$set = { status, completedAt: status === "completed" ? new Date() : null };
       patch.$unset = { peerReview: "", technicalApproval: "", confirmed: "" };
       description = "Changed status to " + status.replace("_", " ");
@@ -125,7 +151,7 @@ async function update(request: Request) {
       }
     }
     await Task.updateOne({ _id: task, pathwayId: project }, patch, { session });
-    return { description: description + " · " + current.title, evidence: { task, action, status, message } };
+    return { milestoneId: current.milestoneId, description: description + " · " + current.title, evidence: { task, action, status, message } };
   });
 }
 export const POST = withAuth(create);

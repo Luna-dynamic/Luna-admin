@@ -1,7 +1,9 @@
 export const statuses = ["Draft", "Planning", "Active", "On Hold", "Completed", "Archived"] as const;
 export type Status = typeof statuses[number];
 export type Member = { projectRole?: string; responsibilities?: string; rank?: number; id: string; positionId?: string; title?: string; name: string; pfNumber?: string };
+export const optionalSections = ["Tasks", "Timeline", "History"] as const;
 export type Milestone = {
+  hiddenSections?: (typeof optionalSections)[number][];
   id: string; title: string; due: string; done: boolean; inReview?: boolean; blocked?: boolean; start?: string; lead?: string;
   responsible?: string[]; files?: Attachment[]; createdBy?: string; createdAt?: string; acceptance?: string; dependsOn?: string[]; checklist?: string[]; checked?: number[];
   finishedAt?: string; signedBy?: string; evidence?: string;
@@ -89,6 +91,10 @@ export type ProjectRights = {
 export type ProjectAudit = { at: string; actor: string; role: string; description: string; revision: number };
 export type GateCheck = { label: string; ready: boolean; tab: string };
 export type ProjectDetail = {
+  taskAssignees?: string[];
+  workstreams?: string[];
+  planPending?: boolean;
+  milestoneActivity?: (Activity & { milestoneId: string })[];
   readiness?: GateCheck[];
   project: Project; people: Member[]; tasks: ProjectTask[]; documents: ProjectDoc[]; folders?: string[];
   selected?: string; userId: string; admin: boolean; rights: ProjectRights;
@@ -114,12 +120,18 @@ export const isLate = (project: Project) => {
     !!project.overdueTasks
   );
 };
-export function milestoneProgress(m: Milestone, tasks: ProjectTask[]) {
-  if (m.done) return 100;
-  const active = tasks.filter(t => t.milestoneId === m.id && t.status !== "cancelled");
-  const steps = active.length + (m.checklist?.length || 0);
-  const finished = active.filter(t => t.status === "completed").length + (m.checked?.length || 0);
-  return steps ? Math.min(99, Math.round(100 * finished / steps)) : 0;
+export function milestoneWork(m: Milestone, tasks: ProjectTask[]) {
+  const linked = tasks.filter(t => t.milestoneId === m.id);
+  const active = linked.filter(t => t.status !== "cancelled");
+  const completed = active.filter(t => t.status === "completed");
+  const technical = completed.filter(t => t.technicalApproval);
+  const confirmed = technical.filter(t => t.confirmed);
+  const checks = m.checklist?.length || 0;
+  const checked = m.checklist?.filter((_, i) => m.checked?.includes(i)).length || 0;
+  const steps = checks + active.length * 3;
+  const finished = checked + completed.length + technical.length + confirmed.length;
+  return { linked, active, completed, technical, confirmed, checks, checked,
+    ready: finished === steps, progress: steps ? finished === steps ? 100 : Math.min(99, Math.round(100 * finished / steps)) : undefined };
 }
 
 export const isAdministrator = (role: string) => role === "admin" || role === "super_admin";

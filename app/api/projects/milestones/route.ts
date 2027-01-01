@@ -17,7 +17,7 @@ import { openProject } from "@/lib/projects";
 type Request = NextRequest & { user: IUser };
 const unavailable = () => NextResponse.json({ message: "Attachment unavailable." }, { status: 404 });
 const input = milestoneInput.pick({ title: true, start: true, due: true, lead: true, responsible: true,
-  acceptance: true, dependsOn: true, checklist: true });
+  hiddenSections: true, acceptance: true, dependsOn: true, checklist: true });
 
 export const GET = withAuth(async ({ user, nextUrl }: Request) => {
   await connectDB();
@@ -53,7 +53,7 @@ export const POST = withAuth(async (request: Request) => {
       }
       requireProject(!p.decisions?.some(d => d.state === "Pending" && ["gate", "plan"].includes(d.kind)),
         "Wait for the current project review to finish.", 409);
-      const parsed = input.safeParse({ ...Object.fromEntries(form), responsible: form.getAll("responsible"),
+      const parsed = input.safeParse({ ...Object.fromEntries(form), hiddenSections: form.getAll("hiddenSections"), responsible: form.getAll("responsible"),
         dependsOn: form.getAll("dependsOn"), checklist: String(form.get("checklist") || "").split("\n").map(t => t.trim()).filter(Boolean) });
       requireProject(parsed.success, "Check the milestone details, dates and assigned people.", 400);
       const { lead, responsible = [] } = parsed.data;

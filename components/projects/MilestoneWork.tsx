@@ -1,0 +1,114 @@
+"use client";
+
+import { useState } from "react";
+import { businessDate, type Milestone, type ProjectDetail, type ProjectTask, type Activity } from "@/lib/projects";
+import { field, TaskForm, plainButton, mainButton, dates } from "./ProjectForms";
+import { NoteForm } from "./ProjectGovernance";
+
+export type TaskActions = { refresh: () => void; updateTask: (payload: object) => Promise<boolean> };
+
+export function MilestoneTasks({ data, m, tasks, locked, busy, refresh, updateTask }: TaskActions & {
+  data: ProjectDetail; m: Milestone; tasks: ProjectTask[]; locked: boolean; busy: boolean;
+}) {
+  const [creating, setCreating] = useState(false);
+  const { project: p, rights } = data;
+  const enabled = rights.execute && !locked;
+  const assign = enabled && rights.manage && !m.hiddenSections?.includes("Tasks");
+  const people = data.people.filter(person => {
+    if (!p.members.includes(person.id) || !data.taskAssignees?.includes(person.positionId || person.id)) return false;
+    const streams = p.workstreams?.filter(w => w.position === person.positionId);
+    return !streams?.length || streams.some(w => w.milestone === m.id);
+  });
+  if (!tasks.length && !assign) {
+    if (rights.manage && !locked && !m.hiddenSections?.includes("Tasks") && [1, 2].includes(p.phase || 1))
+      return <p className="text-sm text-slate-600">Task assignment opens during execution and QA.</p>;
+    return null;
+  }
+  return <section className="space-y-3">
+    <header className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="font-semibold">Tasks ({tasks.length})</h3>
+      {assign && (people.length ? <button className={mainButton} disabled={busy} onClick={() => setCreating(true)}>New task</button>
+        : <span className="text-sm">Add an eligible member to assign work.</span>)}
+    </header>
+    {creating && assign && <TaskForm project={p.id} milestones={[m]} initialMilestone={m.id} people={people}
+      close={() => setCreating(false)} saved={() => { setCreating(false); refresh(); }}/>}
+    {tasks.map(t => {
+      const open = ["pending", "in_progress"].includes(t.status);
+      const review = t.status === "completed" && !t.confirmed;
+      const independent = enabled && review && t.assignedTo.userId !== data.userId;
+      const alternatives = people.filter(a => (a.positionId || a.id) !== (t.positionId || t.assignedTo.userId));
+      const canWork = enabled && t.canUpdate;
+      const change = (payload: object) => updateTask({ task: t._id, ...payload });
+      const status = t.confirmed ? "Confirmed" : review ? t.technicalApproval ? "Awaiting management" : "Awaiting technical review"
+        : t.status === "in_progress" ? "In progress" : t.status === "pending" ? "Pending" : "Cancelled";
+      return <details key={t._id} className="rounded-lg border p-3 text-sm space-y-3">
+        <summary className="cursor-pointer break-words">
+          <b>{t.title}</b> · {status}
+          <span className="block text-slate-600 mt-1">{t.assignedTo.name} · {t.priority} priority
+            {t.dueDate && <span className={open && t.dueDate.slice(0, 10) < businessDate() ? "text-red-700" : ""}> · Due {dates(t.dueDate)}</span>}
+          </span>
+        </summary>
+        <p className="whitespace-pre-wrap break-words">{t.description}</p>
+        {t.logs?.map((log, i) => <p key={i} className="break-words">{log.actor} · {dates(log.at)} · {log.message}</p>)}
+        {t.peerReview && <p className="break-words">Peer review · {t.peerReview}</p>}
+        {t.technicalApproval && <p>Technical approval · {t.technicalApproval}</p>}
+        {t.confirmed && <p>Management confirmation · {t.confirmed}</p>}
+        {canWork && open && rights.manage && alternatives.length > 0 && <form className="flex flex-wrap gap-2 items-end"
+          onSubmit={e => {
+            e.preventDefault();
+            const to = new FormData(e.currentTarget).get("to");
+            if (confirm("Reassign this task and reset its status to pending?")) void change({ action: "reassign", to });
+          }}>
+          <label className="flex-1 min-w-0">Reassign to<select required className={field} name="to" defaultValue="">
+            <option value="">Choose a member</option>
+            {alternatives.map(a => <option key={a.positionId || a.id} value={a.positionId || a.id}>{a.name} {a.title}</option>)}
+          </select></label>
+          <button disabled={busy} className={plainButton}>Reassign</button>
+        </form>}
+        {canWork && open && <NoteForm title="Log progress" button="Save update" busy={busy}
+          submit={message => change({ action: "log", message })}>Progress update</NoteForm>}
+        {independent && rights.tier === 4 && !t.technicalApproval && <NoteForm title="Peer review" button="Save feedback"
+          busy={busy} submit={message => change({ action: "peer", message })}>Review feedback</NoteForm>}
+        <div className="flex flex-wrap gap-2">
+          {canWork && t.status === "pending" && <button className={plainButton} disabled={busy}
+            onClick={() => change({ status: "in_progress" })}>Start task</button>}
+          {canWork && open && <button className={mainButton} disabled={busy}
+            onClick={() => change({ status: "completed" })}>Submit for technical review</button>}
+          {canWork && rights.manage && !open && <button className={plainButton} disabled={busy}
+            onClick={() => confirm("Reopen this task and clear its reviews?") && change({ status: "pending" })}>Reopen task</button>}
+          {canWork && rights.manage && open && <button className={plainButton} disabled={busy}
+            onClick={() => confirm("Cancel this task and exclude it from progress?") && change({ status: "cancelled" })}>Cancel task</button>}
+          {independent && t.canApprove && rights.technical && !t.technicalApproval && <button className={mainButton} disabled={busy}
+            onClick={() => confirm("Sign the technical approval?") && change({ action: "technical" })}>Approve technical work</button>}
+          {independent && t.canApprove && rights.manage && t.technicalApproval && <button className={mainButton} disabled={busy}
+            onClick={() => confirm("Confirm this deliverable?") && change({ action: "confirm" })}>Confirm deliverable</button>}
+        </div>
+      </details>;
+    })}
+  </section>;
+}
+
+export function MilestoneHistory({ data, m }: { data: ProjectDetail; m: Milestone }) {
+  const events: Activity[] = (data.milestoneActivity || []).filter(e => e.milestoneId === m.id);
+  if (m.createdAt) events.push({ actor: m.createdBy || "", at: m.createdAt, description: "Created milestone" });
+  for (const d of data.decisions.filter(d => d.kind === "milestone" && d.target === m.id)) {
+    events.push({ actor: d.requestedBy, at: d.at, description: "Requested sign-off" });
+    if (d.decidedAt) events.push({ actor: d.decidedBy || "", at: d.decidedAt, description: d.state + (d.note ? " · " + d.note : "") });
+  }
+  if (m.finishedAt && !events.some(e => e.at === m.finishedAt)) {
+    events.push({ at: m.finishedAt, actor: m.signedBy || "", description: "Signed off" });
+  }
+  for (const post of data.posts.filter(post => post.milestone === m.id))
+    events.push({ actor: post.author, at: post.at, description: "Posted " + post.title });
+  for (const comment of data.comments.filter(c => c.milestone === m.id))
+    events.push({ actor: comment.author, at: comment.at, description: "Added a comment" });
+  if (!events.length) return <p className="text-sm text-slate-600">No activity recorded for this milestone yet.</p>;
+  return <details className="text-sm">
+    <summary className="cursor-pointer font-semibold">Activity history ({events.length})</summary>
+    <ol className="mt-3 max-h-80 overflow-auto border-l pl-4 space-y-3">
+      {events.sort((a,b) => Date.parse(b.at) - Date.parse(a.at)).map((e,i) =>
+        <li key={i} className="break-words"><p>{e.description}</p>
+          <p className="text-slate-600">{e.actor} · {new Date(e.at).toLocaleString()}</p></li>)}
+    </ol>
+  </details>;
+}

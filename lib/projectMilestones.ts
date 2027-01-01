@@ -5,11 +5,13 @@ import type { IUser } from "@/models/User";
 import Task from "@/models/Task";
 import { requireProject, type Mutation } from "./projectMutation";
 import { rightsFor, projectMember, type StoredProject } from "./projectAccess";
+import { optionalSections } from "./projects";
 import type { Decision, Milestone, ProjectPlan } from "./projects";
 
 const id = z.string().uuid();
 const date = z.union([z.string().date(), z.literal("")]);
 export const milestoneInput = z.object({
+  hiddenSections: z.array(z.enum(optionalSections)).max(optionalSections.length).optional(),
   id, title: z.string().trim().min(1).max(200), due: date, done: z.boolean(),
   start: date.optional(), lead: z.union([id, z.string().regex(/^[0-9a-f]{24}$/i), z.literal("")]).optional(),
   responsible: z.array(z.union([id, z.string().regex(/^[0-9a-f]{24}$/i)])).max(100).optional(),
@@ -109,7 +111,7 @@ export async function milestoneAction(user: IUser, p: StoredProject, session: Cl
       (n.done || p.decisions?.some(d => d.kind === "milestone" && d.target === n.id && d.state === "Pending"))),
       "Reopen dependent milestones first.", 409);
     return { fields: replace({ done: false, finishedAt: undefined, signedBy: undefined, evidence: undefined }),
-      description: "Reopened " + m.title };
+      milestoneId: m.id, description: "Reopened " + m.title };
   }
   requireProject(!m.done && !m.dependsOn?.some(id => !p.milestones.some(n => n.id === id && n.done)),
     "Finish prerequisite milestones first.", 409);
@@ -119,18 +121,14 @@ export async function milestoneAction(user: IUser, p: StoredProject, session: Cl
     const checked = new Set(m.checked || []);
     if (input.checked) checked.add(input.index);
     else checked.delete(input.index);
-    return { fields: replace({ checked: [...checked] }), description: "Updated checklist · " + m.title, evidence: input };
+    return { fields: replace({ checked: [...checked] }), milestoneId: m.id, description: (input.checked ? "Checked " : "Unchecked ") + m.checklist[input.index], evidence: input };
   }
   requireProject(input.done === true, "Choose a checklist item or submit the milestone for review.", 400);
-  requireProject((m.checked?.length || 0) === (m.checklist?.length || 0), "Finish the milestone checklist first.", 409);
-  const tasks = await Task.find({ pathwayId: String(p._id), milestoneId: m.id }).select("status confirmed").session(session).lean();
+  requireProject(!m.checklist?.some((_, i) => !m.checked?.includes(i)), "Finish the milestone checklist first.", 409);
+  const tasks = await Task.find({ pathwayId: String(p._id), milestoneId: m.id }).select("status technicalApproval confirmed").session(session).lean();
   requireProject(!tasks.some(t => ["pending", "in_progress"].includes(t.status)), "Finish milestone tasks first.", 409);
-  if (!m.acceptance && !m.lead && !m.checklist?.length && rights.manage && !input.evidence) {
-    return { fields: replace({ done: true, finishedAt: new Date().toISOString(), signedBy: user.name }),
-      description: "Completed " + m.title };
-  }
   requireProject(input.evidence, "Describe the evidence for review.", 400);
-  requireProject(!tasks.some(t => t.status === "completed" && !t.confirmed), "Complete technical and management reviews first.", 409);
+  requireProject(!tasks.some(t => t.status === "completed" && (!t.technicalApproval || !t.confirmed)), "Complete technical and management reviews first.", 409);
   const d: Decision = { id: randomUUID(), kind: "milestone", target: m.id, title: "Milestone · " + m.title,
     reason: input.evidence, at: new Date().toISOString(), phase: p.phase || 3, state: "Pending",
     requestedBy: user.name, requester: String(user._id) };

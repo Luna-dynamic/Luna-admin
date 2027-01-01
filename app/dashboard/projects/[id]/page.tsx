@@ -134,7 +134,8 @@ function Details() {
     {tab === "Conversations" && <Conversation data={data} focus={search.get("comment") || undefined}
       publish={form => save("/conversations", form)}/>}
     {tab === "Updates" && <Updates data={data} compose={() => compose()}/>}
-    {tab === "Milestones" && <Milestones {...actions} key={search.get("milestone") || ""}
+    {tab === "Milestones" && <Milestones {...actions} refresh={refresh}
+      updateTask={payload => save("/tasks", { project: p.id, revision: p.revision, ...payload }, "PUT")} key={search.get("milestone") || ""}
       selected={search.get("milestone") || undefined} commentId={search.get("comment") || undefined} edit={id => openEditor("Milestones", id)}
       create={() => { setMessage(""); setDrawer("milestone"); }} post={compose}
       comment={form => save("/milestones", form)}/>}
