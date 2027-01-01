@@ -413,3 +413,34 @@ test("milestones use saved section order, hide disabled tabs and keep member lab
   assert.match(html,/>Board</);
   assert.match(html,/>Timeline</);
 });
+
+test("board task cards follow the review sequence and respect milestone visibility",()=>{
+  const planning = load("../lib/milestonePlanning.ts",{"./projects":projects,"./milestoneSections":sections});
+  const {boardCards,taskMove} = load("../components/projects/MilestoneBoard.tsx",{
+    "@/lib/projects":projects,"@/lib/milestonePlanning":planning,"./ProjectForms":{},
+  });
+  const data = {project:{...p,status:"Active"},userId:manager._id,people:[],rights:manager,blockers:[],tasks:[t]};
+  const cards=(patch={},row=m,extra={})=>boardCards({...data,...extra,tasks:[{...t,...patch}]},[row],()=>"Open",true);
+  assert.equal(cards()[0].stage,"To do");
+  assert.equal(cards({status:"in_progress"})[0].stage,"In progress");
+  assert.equal(cards({status:"completed"})[0].detail,"Technical review");
+  assert.equal(cards({status:"completed",technicalApproval:"Pat"})[0].detail,"Manager review");
+  assert.equal(cards({status:"completed",technicalApproval:"Pat",confirmed:"Sam"})[0].stage,"Complete");
+  assert.equal(cards({status:"cancelled"}).length,0);
+  assert.equal(cards({},{...m,hiddenSections:["Tasks"]}).length,0);
+  assert.equal(cards({},m,{workstreams:[]}).length,0);
+  assert.equal(cards({},{...m,done:true})[0].locked,true);
+  assert.equal(cards({},{...m,inReview:true})[0].locked,true);
+  assert.equal(cards({},m,{planPending:true})[0].locked,true);
+  const own={...t,canUpdate:true};
+  assert.deepEqual(taskMove(own,"In progress",data),{status:"in_progress"});
+  assert.deepEqual(taskMove(own,"In review",data),{status:"completed"});
+  assert.equal(taskMove(t,"In progress",data),undefined);
+  assert.equal(taskMove(own,"Complete",data),undefined);
+  const review={...own,status:"completed",canApprove:true};
+  assert.equal(taskMove(review,"Complete",data),undefined);
+  const approved={...review,technicalApproval:"Pat"};
+  assert.equal(taskMove(approved,"Complete",{...data,userId:worker}),undefined);
+  assert.deepEqual(taskMove(approved,"Complete",data),{action:"confirm"});
+  assert.equal(taskMove(approved,"Complete",{...data,rights:{execute:false}}),undefined);
+});

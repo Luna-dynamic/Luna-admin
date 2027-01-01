@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { businessDate, type Milestone, type ProjectDetail, type ProjectTask, type Activity } from "@/lib/projects";
 import { field, TaskForm, plainButton, mainButton, dates } from "./ProjectForms";
 import { Attachments } from "./Attachments";
@@ -9,10 +9,11 @@ import { NoteForm } from "./ProjectGovernance";
 
 export type TaskActions = { refresh: () => void; updateTask: (payload: object) => Promise<boolean> };
 
-export function MilestoneTasks({ data, m, save, tasks, locked, busy, refresh, updateTask }: TaskActions & {
-  data: ProjectDetail; m: Milestone; save: WorkSave; tasks: ProjectTask[]; locked: boolean; busy: boolean;
+export function MilestoneTasks({ focusTask, data, m, save, tasks, locked, busy, refresh, updateTask }: TaskActions & {
+  focusTask?: string; data: ProjectDetail; m: Milestone; save: WorkSave; tasks: ProjectTask[]; locked: boolean; busy: boolean;
 }) {
   const [creating, setCreating] = useState(false);
+  useEffect(()=>{if(focusTask==="new")setCreating(true);},[focusTask]);
   const { project: p, rights } = data;
   const enabled = rights.execute && !locked;
   const assign = enabled && rights.manage && !m.hiddenSections?.includes("Tasks");
@@ -34,7 +35,7 @@ export function MilestoneTasks({ data, m, save, tasks, locked, busy, refresh, up
     </header>
     {creating && assign && <TaskForm project={p.id} milestones={[m]} initialMilestone={m.id} people={people}
       close={() => setCreating(false)} saved={() => { setCreating(false); refresh(); }}/>}
-    {tasks.map(t => {
+    {[...tasks].sort((a,b)=>Number(b._id===focusTask)-Number(a._id===focusTask)).map(t => {
       const open = ["pending", "in_progress"].includes(t.status);
       const review = t.status === "completed" && !t.confirmed;
       const independent = enabled && review && t.assignedTo.userId !== data.userId;
@@ -43,7 +44,7 @@ export function MilestoneTasks({ data, m, save, tasks, locked, busy, refresh, up
       const change = (payload: object) => updateTask({ task: t._id, ...payload });
       const status = t.correction && open ? "Changes requested" : t.confirmed ? "Confirmed" : review ? t.technicalApproval ? "Awaiting management" : "Awaiting technical review"
         : t.status === "in_progress" ? "In progress" : t.status === "pending" ? "Pending" : "Cancelled";
-      return <details key={t._id} className="rounded-lg border p-3 text-sm space-y-3">
+      return <details open={focusTask===t._id} key={t._id} className="rounded-lg border p-3 text-sm space-y-3">
         <summary className="cursor-pointer break-words">
           <b>{t.title}</b> · {status}
           <span className="block text-slate-600 mt-1">{t.assignedTo.name} · {t.priority} priority
