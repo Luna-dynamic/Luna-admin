@@ -277,9 +277,23 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
               {!m.acceptance && !m.createdBy && !lead && !responsible.length && external && <p>{state}</p>}
             </>,
             "Checklist": <>
-              {m.checklist?.map((text, index) => <label className={"flex gap-3 items-start text-sm rounded-xl border px-4 py-3 "+(m.checked?.includes(index)?"bg-emerald-50 border-emerald-100 text-emerald-900":"border-slate-200")+(editable?" cursor-pointer hover:border-blue-300":"")} key={index}>
-                <input className="mt-0.5 size-4 accent-emerald-600 shrink-0" type="checkbox" checked={m.checked?.includes(index) || false} disabled={!editable || busy}
-                  onChange={e => send({ action: "milestone", id: m.id, index, checked: e.target.checked })}/><span className="break-words min-w-0">{text}</span></label>)}
+              {m.checklist?.map((text, index) => {
+                const complete = !!m.checked?.includes(index);
+                const action = complete ? "Undo" : "Mark complete";
+                return <div key={index} className={"flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-4 py-3 text-sm " +
+                  (complete ? "border-emerald-100 bg-emerald-50 text-emerald-900" : "border-slate-200")}>
+                  <span className="min-w-0 flex-1 basis-44 break-words">{text}</span>
+                  <div className="ml-auto flex items-center gap-3">
+                    <span role="status" className="inline-flex items-center gap-1.5 text-xs font-medium">
+                      {complete ? <><CheckCircle2 size={16} aria-hidden="true"/>Completed</> : !editable ? "Pending" : null}
+                    </span>
+                    {editable && <button type="button" disabled={busy} aria-label={action+" · "+text}
+                      className={"min-h-10 rounded-lg px-3 font-medium focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-50 " +
+                        (complete ? "text-emerald-800 underline underline-offset-4 hover:bg-emerald-100" : "bg-blue-700 text-white hover:bg-blue-800")}
+                      onClick={()=>send({action:"milestone",id:m.id,index,checked:!complete})}>{action}</button>}
+                  </div>
+                </div>;
+              })}
             </>,
             "Files": <>
               {editable && (m.files?.length || 0)<5 && <UploadFiles busy={busy} capacity={5-(m.files?.length || 0)} save={form=>{

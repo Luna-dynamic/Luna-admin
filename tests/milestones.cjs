@@ -404,7 +404,7 @@ test("milestones use saved section order, hide disabled tabs and keep member lab
   const {Milestones} = load("../components/projects/ProjectMilestones.tsx",{
     "@/lib/projects":projects,"@/lib/milestoneSections":sections,"@/lib/milestonePlanning":planning,
     "./MilestoneRoadmap":{Groups:empty,Road:empty,Entry:empty,Feed:empty},"@/lib/milestoneImport":{},
-    "./ProjectForms":{Drawer:({children})=>children,Progress:empty,dates:v=>v},"./ProjectDiscussion":{Conversation:empty},"./Attachments":{},
+    "./ProjectForms":{Drawer:({children})=>children,Progress:empty,dates:v=>v},"./ProjectDiscussion":{Conversation:empty},"./Attachments":{FilePicker:empty},
     "./ProjectGovernance":{},"./ProjectUpdates":{},"./MilestoneWork":{},"./MilestoneSections":{},
     "./MilestonePlanning":{Capacity:empty,Planning:empty},"./MilestoneBoard":{ReportButtons:empty},"./MilestoneTimeline":{}
   });
@@ -418,6 +418,16 @@ test("milestones use saved section order, hide disabled tabs and keep member lab
   assert.ok(html.indexOf(">Checklist<")>=0 && html.indexOf(">Checklist<")<html.indexOf(">Overview<"));
   assert.match(html,/>Board</);
   assert.match(html,/>Timeline</);
+  assert.match(html,/>Pending</);
+  assert.doesNotMatch(html,/Mark complete|>Undo</);
+  const renderChecklist=()=>renderToStaticMarkup(React.createElement(Milestones,{data:{...data,selected:"pos"},selected:m.id}));
+  assert.match(renderChecklist(),/>Mark complete</);
+  assert.doesNotMatch(renderChecklist(),/type="checkbox"/);
+  data.project.milestones[0].checked=[0];
+  assert.match(renderChecklist(),/Completed<\/span>/);
+  assert.match(renderChecklist(),/>Undo</);
+  data.project.milestones[0].done=true;
+  assert.doesNotMatch(renderChecklist(),/>Undo<|>Mark complete</);
 });
 
 test("board task cards follow the review sequence and respect milestone visibility",()=>{
