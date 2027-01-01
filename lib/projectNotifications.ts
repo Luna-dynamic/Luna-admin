@@ -27,20 +27,30 @@ export async function notifyProjectChange(session: ClientSession, user: IUser, p
   if (fields.milestones) {
     for (const m of fields.milestones) {
       const old = p.milestones.find(row => row.id === m.id);
-      if (!old || JSON.stringify(old) !== JSON.stringify(m)) changes.add(m.id);
+      const content=({sequence,originalDue,...rest}:Milestone)=>JSON.stringify(rest);
+      if (!old || content(old)!==content(m)) changes.add(m.id);
     }
   }
   for (const d of fields.decisions || []) {
     if (d.kind !== "milestone" || !d.target || p.decisions?.find(row => row.id === d.id)?.state === d.state) continue;
     changes.add(d.target);
     if (d.state === "Pending") {
-      const managers = eligibleManagers(await projectManagers(p, session),d.requester);
+      const managers = eligibleManagers(await projectManagers(p, session),d.requester).filter(a=>!d.approver || a.id===d.approver);
       const outside = managers.filter(a => !(fields.members || p.members).includes(a.id));
       if (outside.length) await notifyMilestones(session,String(p._id),outside.map(a=>a.id),p.milestones,
         [d.target],"Milestone sign-off requested · Open Project Management to review",user,d.id);
     }
   }
   if (!changes.size) return;
+  if(changes.size>5){
+    const recipients=await User.find({_id:{$in:fields.members || p.members},isActive:true,isEmailVerified:true}).select("name email").session(session).lean<IUser[]>();
+    if(recipients.length)await Notification.insertMany(recipients.map(a=>({
+      type:"project_milestone",title:p.name.slice(0,200),message:user.name+" updated "+changes.size+" milestones",
+      recipient:{userId:a._id,name:a.name,email:a.email},actor:{userId:user._id,name:user.name,email:user.email},
+      metadata:{project:String(p._id)},actionUrl:"/dashboard/projects/"+p._id+"?tab=Milestones"
+    })),{session});
+    return;
+  }
   await notifyMilestones(session, String(p._id), fields.members || p.members, fields.milestones || p.milestones,
     [...changes], user.name + " · " + description, user);
 }

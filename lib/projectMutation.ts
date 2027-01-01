@@ -1,3 +1,4 @@
+import { numberMilestones } from "./projects";
 import { NextResponse, after } from "next/server";
 import { queueProjectAssignments, sendProjectAssignments } from "./projectAssignmentEmails";
 import { sendMentionEmails } from "./projectMentionEmails";
@@ -21,10 +22,10 @@ export const projectFailure = (error: unknown) => error instanceof ProjectError
   : NextResponse.json({ message: "Unable to save the project." }, { status: 500 });
 
 export async function recordProjectAction(session: ClientSession, user: IUser, id: string,
-  revision: number, description: string, evidence?: object, milestoneId?: string) {
+  revision: number, description: string, evidence?: object, milestoneId?: string, schedule?:{milestoneId:string;description:string}[]) {
   const { role, tier } = projectRole(user);
   const entry = { _id: id + ":" + revision, ...event(user, description), project: id, revision, role, tier, position: user.organization?.selected,
-    actorId: String(user._id), milestoneId, evidence };
+    actorId: String(user._id), milestoneId, schedule, evidence };
   await Project.db.collection<typeof entry>("project_audit").insertOne(entry, { session });
 }
 
@@ -33,10 +34,21 @@ export async function saveProjectMutation(session: ClientSession, user: IUser, p
   const id = String(project._id);
   const revision = (project.revision ?? 0) + 1;
   const { fields, description, evidence, milestoneEvents } = mutation;
+  if(fields && "milestones" in fields && Array.isArray(fields.milestones)){
+    Object.assign(fields,numberMilestones(project,fields.milestones));
+  }
   const saved = await Project.updateOne({ _id: id, revision: project.revision ?? { $exists: false } },
     { $set: fields || {}, $inc: { revision: 1 }, $push: { activity: event(user, description) } }, { session });
   requireProject(saved.modifiedCount, "The project changed. Reload and try again.", 409);
-  await recordProjectAction(session, user, id, revision, description, evidence, mutation.milestoneId);
+  const schedule:{milestoneId:string;description:string}[]=[];
+  if(fields && "milestones" in fields && Array.isArray(fields.milestones)){
+    for(const row of fields.milestones){
+      const old=project.milestones.find(m=>m.id===row.id);
+      if(old && old.due!==row.due && row.id!==mutation.milestoneId)
+        schedule.push({milestoneId:row.id,description:"Moved due date from "+(old.due||"unscheduled")+" to "+(row.due||"unscheduled")});
+    }
+  }
+  await recordProjectAction(session, user, id, revision, description, evidence, mutation.milestoneId, schedule.length?schedule:undefined);
   if (fields && ["owner", "ownerPosition", "leadPosition", "members", "memberPositions", "assignments", "departments"].some(k => k in fields)) {
     await queueProjectAssignments(session, user, { ...project, ...fields }, project);
   }

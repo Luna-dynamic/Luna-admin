@@ -2,6 +2,7 @@ import mongoose, { Schema } from "mongoose";
 import { statuses } from "@/lib/projects";
 
 const milestone = new Schema({
+  sequence:Number, originalDue:String, category:String, priority:String, proof:String,
   id: String, title: String, due: String, done: Boolean, start: String, lead: String, acceptance: String,
   responsible: { type: [String], default: undefined }, files: { type: [Schema.Types.Mixed], default: undefined },
   weight: Number, allocation: Number,
@@ -14,6 +15,7 @@ const event = new Schema({
   at: Date, actor: String, description: String,
 }, { _id: false });
 const schema = new Schema({
+  lastSequence:Number,
   sectionTemplates: { type: [Schema.Types.Mixed], default: undefined },
   workstreams: { type: [{ position: String, milestone: String, _id: false }], default: undefined },
   departments: { type: [{ id: String, name: String, theme: String, members: [String], roles: { type: [Schema.Types.Mixed], default: undefined }, _id: false }], default: undefined },

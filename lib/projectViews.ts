@@ -5,7 +5,7 @@ import { gateReadiness, milestoneOverrideRole } from "./projectGovernance";
 import { postHistory } from "./projectUpdates";
 import type { IUser } from "@/models/User";
 import type { Project, Member, ProjectTask, ProjectDetail, ProjectDoc, Portfolio, ProjectRights, ProjectAudit } from "@/lib/projects";
-import { phaseOf, projectProgress, sharesMilestone } from "@/lib/projects";
+import { numberMilestones, phaseOf, projectProgress, sharesMilestone } from "@/lib/projects";
 import { isMember, canManageProjects, projectMember, projectShare, visibleWorkstreams, projectFilter, projectPeople, rightsFor, canDecideProject, type StoredProject } from "@/lib/projectAccess";
 import { actuals, financials, projectHealth } from "@/lib/projectMetrics";
 import ProjectModel from "@/models/Project";
@@ -26,12 +26,13 @@ function serialize(p: StoredProject, user: IUser, records: Awaited<ReturnType<ty
   const rights = rightsFor(user, p);
   if (rights.tier === 5) return publicProject(p, user);
   const finance = financials(p, rights, records);
+  const visible=visibleWorkstreams(user,p);
   const project: Project = {
     id: String(p._id), name: p.name, category: p.category, description: p.description, avatar: p.avatar,
     status: p.status, phase: phaseOf(p), ownerName, start: p.start, end: p.end,
     updatedAt: p.updatedAt, revision: p.revision ?? 0, managed: rights.manage, progress: projectProgress(p),
-    milestones: p.milestones.map(m => ({
-      ...m, ...(!rights.finance && { allocation: undefined }), ...(projectMember(user, p) || rights.manage ? {} : { files: undefined }), inReview: p.decisions?.some(d => d.kind === "milestone" && d.target === m.id && d.state === "Pending"),
+    milestones: numberMilestones(p,p.milestones).milestones.map(m => ({
+      ...m, proof:detail && (rights.manage || projectMember(user,p)) && (!visible || visible.includes(m.id)) ? m.proof : undefined, ...(!rights.finance && { allocation: undefined }), ...(projectMember(user, p) || rights.manage ? {} : { files: undefined }), inReview: p.decisions?.some(d => d.kind === "milestone" && d.target === m.id && d.state === "Pending"),
     })), objectives: p.objectives, locked: !!p.baseline, cancelled: p.cancelled,
     owner: p.owner, members: p.members, ownerPosition: p.ownerPosition, memberPositions: p.memberPositions,
     department: p.department, leadPosition: p.leadPosition, update: rights.finance && detail ? p.update : undefined,
@@ -168,10 +169,12 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
     rights.finance ? auditLog(p) : [],
     candidates(undefined, [...(p.memberPositions || []), ...p.members, ...(rights.share ? (p.shares || []).map(s => s.position) : [])]),
     member || rights.manage || rights.finance ? ProjectModel.db.collection("project_audit").find({
-      project: id, milestoneId: { $in: streams || p.milestones.map(m => m.id) }, revision: { $lte: p.revision ?? 0 },
-    }).project<NonNullable<ProjectDetail["milestoneActivity"]>[number]>({
-      _id: 0, milestoneId: 1, actor: 1, at: 1, description: 1,
-    }).sort({ revision: -1 }).toArray() : [],
+      project: id, $or:[{milestoneId: { $in: streams || p.milestones.map(m => m.id) }},{"schedule.milestoneId":{$in:streams || p.milestones.map(m=>m.id)}}], revision: { $lte: p.revision ?? 0 },
+    }).project<NonNullable<ProjectDetail["milestoneActivity"]>[number] & {schedule?:{milestoneId:string;description:string}[]}>({
+      _id: 0, milestoneId: 1, actor: 1, at: 1, description: 1, schedule:1,
+    }).sort({ revision: -1 }).toArray().then(entries=>entries.flatMap(({schedule,...event})=>[
+      ...(event.milestoneId?[event]:[]),...(schedule||[]).map(s=>({...event,...s}))
+    ]).filter(e=>!streams || streams.includes(e.milestoneId))) : [],
     member || rights.manage ? ProjectModel.db.collection("milestone_spaces")
       .find({ project: id, milestone: { $in: streams || p.milestones.map(m => m.id) } })
       .project<MilestoneSpace>({ _id: 0 }).toArray() : [],
@@ -190,7 +193,7 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
       canOverrideMilestone: !!milestoneOverrideRole(user, p, d),
       canEdit: d.state === "Pending" && d.requester === userId && (rights.canRequest || d.kind === "milestone" && member) && !p.cancelled && !["Completed", "Archived", "On Hold"].includes(p.status),
       reviewer: d.kind === "acceptance" ? "Invited recipient" : ["contract", "capital"].includes(d.kind) ? "Board" :
-        d.kind === "milestone" ? eligibleManagers(managers,d.requester).map(a => a.name).join(", ") : d.kind === "plan" || d.kind === "change" && (d.days || d.cost) ||
+        d.kind === "milestone" ? eligibleManagers(managers,d.requester).filter(a=>!d.approver || a.id===d.approver).map(a => a.name).join(", ") : d.kind === "plan" || d.kind === "change" && (d.days || d.cost) ||
         d.kind === "gate" && d.phase !== 1 && (d.phase !== 3 || !p.baseline) ? "Executive leadership" : "Project management or executive leadership",
     }));
   const ledger = rights.finance ? (p.ledger || []).filter(row => rights.tier <= 2 || row.kind !== "Labor") : [];

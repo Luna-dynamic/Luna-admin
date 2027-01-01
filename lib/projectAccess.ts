@@ -132,7 +132,7 @@ export function canDecideProject(user: IUser, project: StoredProject, decision: 
   if (decision.kind === "capital" || decision.kind === "contract") return rights.board;
   if (!rights.manage) return false;
   if (decision.kind === "plan") return rights.executive;
-  if (decision.kind === "milestone") return rights.manage && openProject(project);
+  if (decision.kind === "milestone") return !decision.approver || decision.approver === String(user._id);
   if (decision.kind === "change") return rights.executive || (!decision.days && !decision.cost);
   return rights.executive || (decision.phase === 1 || (decision.phase === 3 && !!project.baseline));
 }

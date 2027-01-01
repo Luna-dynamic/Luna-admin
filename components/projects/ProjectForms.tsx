@@ -253,6 +253,11 @@ export function ProjectForm({ people: directory, close, saved, project, admin, i
               <label>Start<input className={field} type="date" min={value.start} max={m.due || value.end} value={m.start || ""} onChange={e => editMilestone(m.id, { start: e.target.value })}/></label>
               <label>Due date<input className={field} type="date" min={m.start || value.start} max={value.end} value={m.due} onChange={e => editMilestone(m.id, { due: e.target.value })}/></label>
             </div>
+            <div className="grid grid-cols-2 gap-2">
+              <label>Phase<input className={field} maxLength={64} value={m.category||""} onChange={e=>editMilestone(m.id,{category:e.target.value})}/></label>
+              <label>Priority<select className={field} value={m.priority||"Standard"} onChange={e=>editMilestone(m.id,{priority:e.target.value as Milestone["priority"]})}>
+                <option>Standard</option><option>Major</option><option>Critical Gate</option></select></label>
+            </div>
             <label className="block">Responsible lead<select className={field} value={m.lead || ""} onChange={e => editMilestone(m.id, { lead: e.target.value })}>
               <option value="">Project management</option>
               {uniquePeople(assigned.filter(p => p.positionId),[m.lead,...members]).map(p => <option key={key(p)} value={p.positionId}>{label(p)}</option>)}

@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { businessDate, type ProjectTask, type Milestone, type Project } from "@/lib/projects";
+import { milestoneCode, businessDate, type ProjectTask, type Milestone, type Project } from "@/lib/projects";
 import { dates } from "./ProjectForms";
 
 const day = 86400000;
@@ -12,6 +12,7 @@ export function MilestoneTimeline({ project, rows, select, tasks = [] }: { tasks
   const visible = rows.filter(m => !m.hiddenSections?.includes("Timeline") && (m.start || m.due));
   if (!visible.length) return null;
   const baseline = new Map(project.baseline?.milestones.map(m => [m.id, m.due]));
+  for(const m of visible)if(m.originalDue)baseline.set(m.id,m.originalDue);
   const work = tasks.filter(t => t.status !== "cancelled" && t.dueDate && visible.some(m => m.id === t.milestoneId));
   const times = [project.start, project.end, ...(expanded ? work.map(t => t.dueDate?.slice(0,10)) : []), ...visible.flatMap(m => [m.start, m.due, baseline.get(m.id)])]
     .filter((s): s is string => !!s).map(Date.parse);
@@ -46,7 +47,7 @@ export function MilestoneTimeline({ project, rows, select, tasks = [] }: { tasks
           const predecessors = (m.dependsOn || []).map(id => project.milestones.find(n => n.id === id)).filter(Boolean);
           return <div className="contents" key={m.id}><button className="col-span-2 grid grid-cols-[11rem_1fr] items-center gap-3 text-left hover:bg-blue-50"
             title={label} aria-label={label} onClick={() => select(m.id)}>
-            <span className="truncate sticky left-0 bg-slate-50 z-10">{m.title}<small className="block">{dates(due)}</small></span>
+            <span className="truncate sticky left-0 bg-slate-50 z-10">{milestoneCode(m)} {m.title}<small className="block">{dates(due)}</small></span>
             <span className="relative h-6 bg-slate-200/60 rounded overflow-hidden">
               <span className={"absolute top-1 h-4 rounded min-w-[2px] " + (m.done ? "bg-emerald-600" :
                 m.due && m.due < today ? "bg-red-600" : "bg-blue-600")} style={{ left: left + "%", width: width + "%" }}/>

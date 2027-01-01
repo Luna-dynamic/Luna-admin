@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, Suspense } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Pencil } from "lucide-react";
-import { businessDate, openProject, type ProjectDetail } from "@/lib/projects";
+import { milestoneCode, businessDate, openProject, type ProjectDetail } from "@/lib/projects";
 import { Badge, Progress, ProjectAvatar, ProjectForm, request, field, panel, dates, mainButton, plainButton } from "@/components/projects/ProjectForms";
 import { HealthBar, money } from "@/components/projects/PortfolioMetrics";
 import { CharterPanel, GovernancePanel, NoteForm, Sharing, type Actions } from "@/components/projects/ProjectGovernance";
@@ -63,7 +63,7 @@ function Details() {
     try {
       const result = await request(path, payload, method);
       await load();
-      if(path==="/milestones" && result.milestoneId && payload instanceof FormData && ["edit","create"].includes(String(payload.get("action"))))
+      if(path==="/milestones" && result.milestoneId && payload instanceof FormData && !payload.has("stay") && ["edit","create"].includes(String(payload.get("action"))))
         router.replace("?tab=Milestones&milestone="+encodeURIComponent(result.milestoneId),{scroll:false});
       return true;
     }
@@ -83,6 +83,7 @@ function Details() {
   const tab = search.get("tab") === "Tasks" && !external ? "Milestones" : tabs.find(t => t === search.get("tab")) || tabs[0];
   const openEditor = (section: string, milestone = "") => { setEditorTab(section); setTarget(milestone); setDrawer("project"); };
   const compose = (milestone = "") => { setTarget(milestone); setDrawer("update"); };
+  const attention=p.milestones.filter(m=>!m.done && data.blockers.some(b=>b.milestone===m.id && b.kind==="Issue" && !b.resolved));
   const workspace = tab==="Milestones";
   return <main className={"mx-auto text-blue-950 "+(workspace?"max-w-[1440px] space-y-3":"max-w-6xl space-y-5")}>
     <Link href="/dashboard/projects" className="flex gap-2 items-center text-sm text-slate-600"><ArrowLeft size={18}/>Pathways / Projects</Link>
@@ -111,6 +112,11 @@ function Details() {
       </Link>)}
     </nav>
     {message && !drawer && <div className="p-4 bg-red-50 text-red-900 rounded-lg border border-red-200" role="alert">{message}</div>}
+    {tab==="Overview" && !!attention.length && <aside className="flex flex-wrap gap-3 rounded-xl bg-rose-50 p-4 text-sm text-rose-900">
+      <strong>Needs attention · {attention.length}</strong>
+      {attention.slice(0,4).map(m=><Link key={m.id} className="underline max-w-56 truncate" href={"?tab=Milestones&milestone="+m.id}>{milestoneCode(m)} {m.title}</Link>)}
+      {attention.length>4 && <Link href="?tab=Milestones" className="underline">View all</Link>}
+    </aside>}
     {tab === "Overview" && <div className="grid lg:grid-cols-3 gap-4">
       <section className={panel + " lg:col-span-2 space-y-4"}>
         {!external && <>

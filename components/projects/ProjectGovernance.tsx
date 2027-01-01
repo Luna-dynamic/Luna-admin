@@ -52,6 +52,7 @@ export function DecisionCard({ decision: d, data, send, busy, inline }: Actions 
       d.kind === "milestone" && !d.reviewer ? "No independent project manager is available. An independent Super Admin can use System → Approval overrides while the project is open." :
       d.canEdit ? "Your request · awaiting " + d.reviewer : "Awaiting " + (d.reviewer || "your organization’s approval")}</p>}
     <p className="whitespace-pre-wrap break-words">{d.reason}</p>
+    {d.proof && <a className="text-blue-700 underline" href={d.proof} target="_blank" rel="noopener noreferrer">Open evidence</a>}
     {d.kind === "change" && <p>Schedule impact {d.days} days · Budget impact {money(d.cost!, currency)}</p>}
     {d.kind !== "change" && d.cost !== undefined && <p>{money(d.cost, currency)}</p>}
     {d.plan && <details className="space-y-2" open={d.state === "Pending"}>

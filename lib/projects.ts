@@ -15,7 +15,27 @@ export function uniquePeople<T extends { id: string; positionId?: string }>(peop
 
 export type Member = { projectRole?: string; responsibilities?: string; rank?: number; id: string; positionId?: string; title?: string; name: string };
 export const optionalSections = ["Tasks", "Timeline", "History"] as const;
+export function milestoneCode(m:Milestone) {
+  return m.sequence ? "MS-"+String(m.sequence).padStart(2,"0") : "";
+}
+
+// Allocate from a project-wide high-water mark, including rows predating codes.
+export function numberMilestones(project:Pick<Project,"milestones"|"lastSequence"|"baseline">, rows:Milestone[]) {
+  let lastSequence=Math.max(project.lastSequence||0,...project.milestones.map(m=>m.sequence||0));
+  const existing=new Map(project.milestones.map(m=>[m.id,{
+    sequence:m.sequence || ++lastSequence,
+    originalDue:m.originalDue || project.baseline?.milestones.find(a=>a.id===m.id)?.due || m.due
+  }]));
+  const milestones=rows.map(m=>{
+    const prior=existing.get(m.id);
+    return {...m,sequence:prior?.sequence || ++lastSequence,originalDue:prior?.originalDue || m.due};
+  });
+  return {lastSequence,milestones};
+}
+
 export type Milestone = {
+  sequence?:number; originalDue?:string; category?:string; priority?:"Standard"|"Major"|"Critical Gate";
+  proof?:string;
   weight?: number; allocation?: number;
   hiddenSections?: (typeof optionalSections)[number][];
   id: string; title: string; due: string; done: boolean; inReview?: boolean; blocked?: boolean; start?: string; lead?: string;
@@ -43,6 +63,7 @@ export type UpdatePost = {
 export type ProjectPlan = Pick<Project, "name" | "description" | "category" | "start" | "end" | "budget" | "milestones">;
 export type ShareholderPolicy = "full" | "selected" | "hidden";
 export type Project = {
+  lastSequence?:number;
   phase?: number; department?: string; leadPosition?: string; workstreams?: { position: string; milestone: string }[]; definition?: Partial<Charter>; baseline?: Baseline;
   sharedView?: boolean; locked?: boolean; financials?: Financials; health?: { schedule: Health; budget?: Health; scope?: Health };
   update?: string; cancelled?: boolean; pending?: number;
@@ -86,7 +107,7 @@ export type LedgerRow = { milestone?: string; id: string; kind: "CapEx" | "OpEx"
   title: string; amount: number; date: string; department: string; vendor?: string };
 export type Forecast = { revenue: number; direct: number; operating: number; depreciation: number;
   interest: number; tax: number };
-export type Decision = { id: string; kind: "gate" | "change" | "capital" | "contract" | "acceptance" | "milestone" | "plan";
+export type Decision = { approver?:string; proof?:string; id: string; kind: "gate" | "change" | "capital" | "contract" | "acceptance" | "milestone" | "plan";
   plan?: ProjectPlan; title: string; reason: string; phase: number; target?: string; days?: number; cost?: number;
   definition?: Charter; requestedBy: string; requester: string; at: string;
   state: "Pending" | "Approved" | "Rejected" | "Withdrawn"; decidedBy?: string; decidedAt?: string; note?: string;

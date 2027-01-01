@@ -7,6 +7,7 @@ import { departmentThemes, openProject, projectProgress, statuses } from "@/lib/
 import { sameRoster } from "@/lib/projectTeam";
 import { canManageProjects, projectPeople, event, getProject, rightsFor, type StoredProject } from "@/lib/projectAccess";
 import { candidates } from "@/lib/projectDirectory";
+import { numberMilestones } from "@/lib/projects";
 import { milestoneInput, validatePlan } from "@/lib/projectMilestones";
 import { portfolio, projectDetail } from "@/lib/projectViews";
 import { changeProject, requireProject, projectFailure, recordProjectAction } from "@/lib/projectMutation";
@@ -157,7 +158,7 @@ async function save(request: Request) {
   try {
     const projectId = await connection.transaction(async session => {
       const data = await prepare(session);
-      const [project] = await Project.create([{ ...data, phase: 1, activity: [event(user, "Created project draft")] }], { session });
+      const [project] = await Project.create([{ ...data, ...numberMilestones({milestones:[]},data.milestones), phase: 1, activity: [event(user, "Created project draft")] }], { session });
       await recordProjectAction(session, user, String(project._id), 0, "Created project draft", data);
       await queueProjectAssignments(session, user, project.toObject() as StoredProject);
       return String(project._id);

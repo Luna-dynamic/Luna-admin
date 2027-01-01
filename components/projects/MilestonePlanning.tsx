@@ -31,6 +31,20 @@ export function Planning({ data, m, busy, send, locked }: Actions & { m: Milesto
   const people = data.people.filter(a => a.positionId && p.memberPositions?.includes(a.positionId) &&
     (!p.workstreams?.some(w => w.position === a.positionId) || p.workstreams.some(w => w.position === a.positionId && w.milestone === m.id)));
   return <>
+    {rights.execute && !locked && !entries.some(b=>b.kind==="Issue" && !b.resolved) && <details className="text-sm">
+      <summary className="cursor-pointer text-rose-700 font-medium">Flag as blocked</summary>
+      <form className="space-y-2 mt-2" onSubmit={async e=>{
+        e.preventDefault();
+        const el=e.currentTarget;
+        if(await send({action:"blocker",milestone:m.id,kind:"Issue",severity:"High",escalated:false,mitigation:"Review and resolve the reported blocker.",...Object.fromEntries(new FormData(el))}))el.reset();
+      }}>
+        <label className="block">What is blocking work?<input required name="title" minLength={3} maxLength={500} className={field}/></label>
+        <label className="block">Who can help?<select className={field} name="owner"><option value="">Project management</option>
+          {uniquePeople(people,p.memberPositions).map(a=><option key={a.id} value={a.positionId}>{a.name}</option>)}</select></label>
+        <label className="block">Respond by<input name="due" type="date" required defaultValue={m.due} className={field}/></label>
+        <button disabled={busy} className={mainButton}>Flag issue</button>
+      </form>
+    </details>}
     {rights.finance && p.budgetCurrency && <details className="border rounded-lg p-3 text-sm space-y-2">
       <summary className="cursor-pointer font-semibold">Budget · {amount(costs.spent)} spent of {amount(m.allocation || 0)}</summary>
       <p className={costs.balance<0 ? "text-red-700" : ""}>Remaining · {amount(costs.balance)} · Purchase orders · {amount(costs.committed)}</p>

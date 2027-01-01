@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Building2 } from "lucide-react";
 import { starterTemplates } from "@/lib/milestoneSections";
-import { uniquePeople, optionalSections, departmentThemes, openProject, type ProjectDepartment, type ProjectDetail, type Member, type Milestone } from "@/lib/projects";
+import { milestoneCode, uniquePeople, optionalSections, departmentThemes, openProject, type ProjectDepartment, type ProjectDetail, type Member, type Milestone } from "@/lib/projects";
 import { SectionOptions, Drawer, field, mainButton, plainButton, request } from "./ProjectForms";
 import { FilePicker } from "./Attachments";
 
@@ -178,6 +178,9 @@ export function MilestoneComposer({ data, close, publish, errorMessage, source, 
 }) {
   const { project: p } = data;
   const { people: directory, error } = useDirectory(p.id);
+  const [phase,setPhase]=useState(source?.category||"");
+  const [due,setDue]=useState(editing?source?.due||"":"");
+  const [batch,advance]=useState(0);
   const [lead, setLead] = useState(editing ? source?.lead || "" : "");
   const [responsible, setResponsible] = useState<string[]>(editing ? source?.responsible || [] : []);
   const [start,setStart] = useState(editing ? source?.start || "" : "");
@@ -200,7 +203,7 @@ export function MilestoneComposer({ data, close, publish, errorMessage, source, 
   const dismiss = () => {if(!busy && (!dirty || confirm("Discard these changes?")))close();};
   const title = editing ? "Edit milestone" : source ? "Copy milestone" : "New milestone";
   return <Drawer title={title} close={dismiss}>
-    <form className="space-y-5 text-sm" onChange={()=>setDirty(true)} onSubmit={async e => {
+    <form key={batch} className="space-y-5 text-sm" onChange={()=>setDirty(true)} onSubmit={async e => {
       e.preventDefault();
       if(busy)return;
       const form = new FormData(e.currentTarget);
@@ -218,10 +221,26 @@ export function MilestoneComposer({ data, close, publish, errorMessage, source, 
       for (const key of responsible) form.append("responsible", key);
       for (const file of files) form.append("file", file);
       setBusy(true);
-      try { if (await publish(form)) close(); }
-      finally { setBusy(false); }
+      const again=(e.nativeEvent as SubmitEvent).submitter?.getAttribute("value")==="again";
+      if(again)form.set("stay","1");
+      try {
+        if(await publish(form)){
+          if(!again)return close();
+          setDirty(false);setLead("");setResponsible([]);setDepends([]);setStart("");setDue("");setSearch("");
+          setTemplateId("");setFiles([]);setHidden([]);advance(n=>n+1);
+        }
+      }finally {setBusy(false);}
     }}>
+      {batch>0 && <p className="text-emerald-700" role="status">Saved. Ready for the next milestone.</p>}
       <label className="block font-medium">Milestone name<input autoFocus placeholder="What needs to happen?" defaultValue={editing ? source?.title : source ? ("Copy of "+source.title).slice(0,200) : ""} name="title" className={field+" mt-1"} required maxLength={200}/></label>
+      <div className="grid sm:grid-cols-[2fr_1.5fr_1fr] gap-2">
+        <label>Phase<input className={field} name="category" value={phase} onChange={e=>setPhase(e.target.value)} list="phases" placeholder="General" maxLength={64}/></label>
+        <datalist id="phases">{[...new Set(p.milestones.map(m=>m.category).filter(Boolean))].map(s=><option key={s} value={s}/>)}</datalist>
+        <label>Priority<select className={field} name="priority" defaultValue={source?.priority||"Standard"}>
+          <option>Standard</option><option>Major</option>{(data.rights.manage || source?.priority==="Critical Gate") && <option>Critical Gate</option>}
+        </select></label>
+        <label>Weight<input type="number" name="weight" required min={1} max={10000} defaultValue={source?.weight||1} className={field}/></label>
+      </div>
       {!source && data.rights.manage && <label className="block">Template<select name="template" className={field} value={templateId} onChange={e => {
         const form = e.currentTarget.form!;
         const criteria = form.elements.namedItem("acceptance") as HTMLTextAreaElement;
@@ -236,9 +255,10 @@ export function MilestoneComposer({ data, close, publish, errorMessage, source, 
       {template && <p>{template.sections.map(s => s.name + " (" + s.fields.length + " fields)").join(" · ")}</p>}
       <div className="grid sm:grid-cols-2 gap-3">
         <label>Start date<input type="date" name="start" className={field} value={start} onChange={e=>setStart(e.target.value)} min={earliest} max={p.end}/></label>
-        <label>Due date<input type="date" name="due" className={field} defaultValue={editing ? source?.due : ""} min={start > earliest ? start : earliest} max={p.end} required/></label>
+        <label>Due date<input type="date" name="due" className={field} value={due} onChange={e=>setDue(e.target.value)} min={start > earliest ? start : earliest} max={p.end} required/></label>
       </div>
-      <label className="block">Lead<select name="lead" className={field} value={lead} onChange={e => {setLead(e.target.value); setResponsible(responsible.filter(k=>k!==e.target.value));}}>
+      {editing && due!==source?.due && <label className="block">Reason for changing the date<input className={field} name="reason" required minLength={3} maxLength={500}/></label>}
+      <label className="block">Owner<select name="lead" className={field} value={lead} onChange={e => {setLead(e.target.value); setResponsible(responsible.filter(k=>k!==e.target.value));}}>
         <option value="">Project management</option>
         {lead && !people.some(a=>a.positionId===lead) && <option value={lead}>Current lead</option>}
         {people.map(a => <option value={a.positionId} key={a.positionId}>{a.name}</option>)}
@@ -262,7 +282,7 @@ export function MilestoneComposer({ data, close, publish, errorMessage, source, 
         <summary className="cursor-pointer font-medium">Finish first · {depends.length}</summary>
         {p.milestones.filter(m=>!editing || m.id!==source?.id).map(m => <label className="block" key={m.id}>
           <input name="dependsOn" type="checkbox" value={m.id} checked={depends.includes(m.id)}
-            onChange={e=>setDepends(e.target.checked ? [...depends,m.id] : depends.filter(k=>k!==m.id))}/> {m.title} · {m.due}</label>)}
+            onChange={e=>setDepends(e.target.checked ? [...depends,m.id] : depends.filter(k=>k!==m.id))}/> {milestoneCode(m)} {m.title} · {m.due}</label>)}
       </details>}
       <details className="rounded-xl border p-3 space-y-3"><summary className="cursor-pointer font-medium">Sections{!editing && " and files"}</summary>
         <SectionOptions hidden={hidden} change={setHidden}/>
@@ -270,8 +290,9 @@ export function MilestoneComposer({ data, close, publish, errorMessage, source, 
       </details>
       <div className="sticky bottom-0 border-t bg-white py-3 space-y-2">
         {(warning || (!editing && error) || errorMessage) && <p role="alert" className="text-red-700">{warning || errorMessage || error}</p>}
-        <div className="flex justify-end gap-2"><button type="button" className={plainButton} disabled={busy} onClick={dismiss}>Cancel</button>
-          <button className={mainButton} disabled={busy}>{busy?"Saving…":editing?"Save changes":"Create milestone"}</button></div>
+        <div className="flex flex-wrap justify-end gap-2"><button type="button" className={plainButton} disabled={busy} onClick={dismiss}>Cancel</button>
+          <button className={mainButton} disabled={busy}>{busy?"Saving…":editing?"Save changes":"Create milestone"}</button>
+          {!source && <button className={plainButton} disabled={busy} value="again">Save & add another</button>}</div>
       </div>
     </form>
   </Drawer>;

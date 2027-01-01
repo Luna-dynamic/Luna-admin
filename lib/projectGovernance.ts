@@ -59,6 +59,8 @@ export const projectAction = z.object({
     z.object({ action: z.literal("lead"), position: uuid }),
     z.object({ action: z.literal("workstreams"), position: uuid, milestones: z.array(uuid).max(250) }),
     z.object({ action: z.literal("milestone"), id: uuid, done: z.boolean().optional(), evidence: reason.optional(),
+      approver:z.union([z.literal(""),z.string().regex(/^[a-f0-9]{24}$/i)]).optional(),
+      proof:z.union([z.literal(""),z.string().trim().max(1500).url().regex(/^https?:\/\//i)]).optional(),
       index: z.number().int().min(0).max(29).optional(), checked: z.boolean().optional() }),
   ]),
 });
@@ -78,6 +80,8 @@ function completeDefinition(p: StoredProject) {
 export async function gateReadiness(p: StoredProject, session?: ClientSession): Promise<GateCheck[]> {
   const phase = phaseOf(p);
   const checks = [{ label: "Resolve open blockers", ready: !p.blockers?.some(b => !b.resolved), tab: "Overview" }];
+  if (p.baseline && phase>=4 && p.milestones.some(m=>m.priority==="Critical Gate"))
+    checks.push({label:"Sign off all critical milestones",ready:p.milestones.every(m=>m.priority!=="Critical Gate" || m.done),tab:"Milestones"});
   if (!p.baseline) {
     const missing = Object.entries(charterFields).filter(([key]) => !p.definition?.[key as keyof Charter]?.trim()).map(([, name]) => name);
     checks.push(
@@ -126,7 +130,7 @@ function signed(p: StoredProject, d: Decision) {
     workstreams: p.workstreams?.filter(w =>
     d.plan!.milestones.some(m => m.id === w.milestone)) };
   if (d.kind === "milestone") return { milestones: p.milestones.map(m => m.id === d.target ?
-    { ...m, done: true, signedBy: d.decidedBy, finishedAt: d.decidedAt, evidence: d.reason } : m) };
+    { ...m, done: true, signedBy: d.decidedBy, finishedAt: d.decidedAt, evidence: d.reason, proof:d.proof } : m) };
   if (d.kind === "capital") return { capital: d.cost };
   if (d.kind === "contract") return { contract: d.cost };
   if (d.kind === "change") {
@@ -311,7 +315,7 @@ export async function govern(user: IUser, p: StoredProject, session: ClientSessi
       }
     }
     return { fields: { decisions: p.decisions!.map(d => d.id === input.id ? updated : d) },
-      milestoneId: action === "revise" && previous.kind === "milestone" ? previous.target : undefined,
+      milestoneId: previous.kind === "milestone" ? previous.target : undefined,
       description: (action === "withdraw" ? "Withdrew " : "Revised ") + previous.title, evidence: { previous, updated } };
   }
   if (action === "overrideMilestone") {
@@ -332,7 +336,7 @@ export async function govern(user: IUser, p: StoredProject, session: ClientSessi
     const signedDecision: Decision = { ...d, state: input.approve ? "Approved" : "Rejected",
       decidedBy: user.name, decidedAt: new Date().toISOString(), note: input.note };
     const changes = input.approve ? signed(p, signedDecision) : {};
-    return { fields: { ...changes, decisions: p.decisions!.map(a => a.id === d.id ? signedDecision : a) },
+    return { milestoneId:d.kind==="milestone"?d.target:undefined,fields: { ...changes, decisions: p.decisions!.map(a => a.id === d.id ? signedDecision : a) },
       description: signedDecision.state + " · " + d.title, evidence: { decision: signedDecision, changes } };
   }
   if (action === "gate" || action === "change" || action === "funding" || action === "acceptance") {

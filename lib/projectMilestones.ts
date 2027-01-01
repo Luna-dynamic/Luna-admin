@@ -12,6 +12,7 @@ import type { Decision, Milestone, ProjectPlan } from "./projects";
 const id = z.string().uuid();
 const date = z.union([z.string().date(), z.literal("")]);
 export const milestoneInput = z.object({
+  category:z.string().trim().max(64).optional(), priority:z.enum(["Standard","Major","Critical Gate"]).optional(),
   weight: z.number().int().min(1).max(10000).optional(),
   allocation: z.number().min(0).max(1e12).multipleOf(0.01).optional(),
   hiddenSections: z.array(z.enum(optionalSections)).max(optionalSections.length).optional(),
@@ -79,6 +80,7 @@ export function validatePlan(plan: ProjectPlan, positions: string[], existing?: 
       requireProject(JSON.stringify(milestoneInput.parse(old)) === JSON.stringify(milestoneInput.parse(m)),
         "Reopen “" + old.title + "” before editing it.", 409);
     }
+    m.proof = old?.proof;
     m.finishedAt = old?.finishedAt;
     m.signedBy = old?.signedBy;
     m.evidence = old?.evidence;
@@ -105,7 +107,7 @@ export async function checkPlan(p: StoredProject, plan: ProjectPlan, session: Cl
 }
 
 export async function milestoneAction(user: IUser, p: StoredProject, session: ClientSession, input: {
-  id: string; done?: boolean; index?: number; checked?: boolean; evidence?: string;
+  id: string; done?: boolean; index?: number; checked?: boolean; evidence?: string; proof?:string; approver?:string;
 }): Promise<Mutation> {
   const rights = rightsFor(user, p);
   const m = p.milestones.find(m => m.id === input.id);
@@ -121,7 +123,7 @@ export async function milestoneAction(user: IUser, p: StoredProject, session: Cl
     requireProject(rights.manage && m.done && !p.milestones.some(n => n.dependsOn?.includes(m.id) &&
       (n.done || p.decisions?.some(d => d.kind === "milestone" && d.target === n.id && d.state === "Pending"))),
       "Reopen dependent milestones first.", 409);
-    return { fields: replace({ done: false, finishedAt: undefined, signedBy: undefined, evidence: undefined }),
+    return { fields: replace({ done: false, proof:undefined, finishedAt: undefined, signedBy: undefined, evidence: undefined }),
       milestoneId: m.id, description: "Reopened " + m.title };
   }
   requireProject(!m.done && !m.dependsOn?.some(id => !p.milestones.some(n => n.id === id && n.done)),
@@ -144,8 +146,13 @@ export async function milestoneAction(user: IUser, p: StoredProject, session: Cl
   requireProject(!tasks.some(t => t.status === "completed" && (!t.technicalApproval || !t.confirmed)), "Complete technical and management reviews first.", 409);
   const space = await Task.db.collection("milestone_spaces").findOne<MilestoneSpace>({ project: String(p._id), milestone: m.id }, { session });
   requireProject(!space || !outstanding(space.sections).length, "Finish the required fields and deliverable reviews first.", 409);
-  const d: Decision = { id: randomUUID(), kind: "milestone", target: m.id, title: "Milestone · " + m.title,
+  if(input.approver) {
+    const {projectManagers}=await import("./projectReviewers");
+    requireProject(input.approver!==String(user._id) && (await projectManagers(p,session)).some(a=>a.id===input.approver),
+      "Choose another eligible manager.",400);
+  }
+  const d: Decision = { approver:input.approver || undefined,proof:input.proof || undefined,id: randomUUID(), kind: "milestone", target: m.id, title: "Milestone · " + m.title,
     reason: input.evidence, at: new Date().toISOString(), phase: p.phase || 3, state: "Pending",
     requestedBy: user.name, requester: String(user._id) };
-  return { fields: { decisions: [...(p.decisions || []), d] }, description: "Submitted " + m.title + " for review", evidence: d };
+  return { milestoneId:m.id, fields: { decisions: [...(p.decisions || []), d] }, description: "Submitted " + m.title + " for review", evidence: d };
 }

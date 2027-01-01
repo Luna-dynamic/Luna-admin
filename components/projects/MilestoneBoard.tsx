@@ -2,7 +2,7 @@
 
 import type { Panel } from "@/lib/milestoneSections";
 import { useEffect, useState } from "react";
-import { openProject, businessDate, type Milestone, type ProjectTask, type ProjectDetail } from "@/lib/projects";
+import { milestoneCode, openProject, businessDate, type Milestone, type ProjectTask, type ProjectDetail } from "@/lib/projects";
 import { nextStep, stages, prerequisitePending, workSummary } from "@/lib/milestonePlanning";
 import { dates, plainButton } from "./ProjectForms";
 
@@ -110,7 +110,7 @@ export function MilestoneBoard({data,rows,status,select,updateTask,busy,query=""
   const all = boardCards(data,rows,status,tasks);
   const cards = all.filter(c=>(!mine || c.ownerId===data.userId ||
     !tasks && data.people.some(person=>person.id===data.userId && c.m.responsible?.includes(person.positionId || person.id))) &&
-    [c.title,c.owner,c.m.title,...data.people.filter(a=>!tasks && c.m.responsible?.includes(a.positionId||a.id)).map(a=>a.name)].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+    [c.title,c.owner,c.m.title,milestoneCode(c.m),c.m.category,...data.people.filter(a=>!tasks && c.m.responsible?.includes(a.positionId||a.id)).map(a=>a.name)].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   const index = (c:Card) => order.includes(c.id) ? order.indexOf(c.id) : Infinity;
   const priority = (c:Card)=>priorities.indexOf(c.task?.priority || "medium");
   cards.sort((a,b)=>(sort==="Manual" ? index(a)-index(b) : sort==="Name" ? a.title.localeCompare(b.title) :
@@ -191,6 +191,7 @@ export function MilestoneBoard({data,rows,status,select,updateTask,busy,query=""
       <button type="button" onClick={()=>select(c.m.id,c.task?"Tasks":undefined,c.task?._id)}
         className={"w-full min-w-0 p-4 text-left text-sm "+(compact?"flex flex-1 flex-wrap items-center gap-3 min-w-48":"space-y-3")}>
         <span className="block min-w-0 flex-1">
+          {!c.task && <span className="block mb-1 text-xs text-slate-500 break-words">{[milestoneCode(c.m),c.m.category,c.m.priority!=="Standard" && c.m.priority].filter(Boolean).join(" · ")}</span>}
           <strong className="block break-words text-slate-900">{c.title}</strong>
           {c.task && group!=="Milestone" && <span className="block truncate text-xs text-slate-500">{c.m.title}</span>}
         </span>

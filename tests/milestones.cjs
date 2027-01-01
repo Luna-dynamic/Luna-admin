@@ -331,6 +331,8 @@ test("the management roster uses active positions, excludes the requester across
   const as = (id,pos)=>({_id:id,role:"normal",organization:organization.accessFor(positions,id,"normal",pos)});
   assert.equal(projectAccess.canDecideProject(as("alex","senior"),plan,pending),false);
   assert.equal(projectAccess.canDecideProject(as("jane","manager"),plan,pending),true);
+  assert.equal(projectAccess.canDecideProject(as("jane","manager"),plan,{...pending,approver:"jane"}),true);
+  assert.equal(projectAccess.canDecideProject(as("jane","manager"),plan,{...pending,approver:"else"}),false);
   assert.equal(projectAccess.canDecideProject(as("jane","manager"),{...plan,status:"On Hold"},pending),false);
   assert.equal(projectAccess.canDecideProject(as("jane","manager"),plan,{...pending,state:"Approved"}),false);
 });
@@ -363,6 +365,9 @@ test("only admins can explicitly override their own open milestone and the decis
   for (const user of [{manage:false},{readOnly:true},{organization:{mode:"special"}}]) await assert.rejects(run("admin",{},{},user));
   const valid = command => projectAction.safeParse({project,revision:0,command}).success;
   assert.ok(valid(input));
+  const request={action:"milestone",id:m.id,done:true,evidence:"Verified",proof:"https://example.org/proof",approver:worker};
+  assert.ok(valid(request));
+  assert.ok(!valid({...request,proof:"javascript:bad()"}));
   assert.ok(!valid({...input,note:"          "}));
   assert.ok(!valid({...input,role:"admin"}));
   await assert.rejects(govern({...manager,role:"admin"},{...p,decisions:[d]},{},{...input,action:"decide",approve:true}));
@@ -398,7 +403,8 @@ test("milestones use saved section order, hide disabled tabs and keep member lab
   const planning = load("../lib/milestonePlanning.ts",{"./projects":projects,"./milestoneSections":sections});
   const {Milestones} = load("../components/projects/ProjectMilestones.tsx",{
     "@/lib/projects":projects,"@/lib/milestoneSections":sections,"@/lib/milestonePlanning":planning,
-    "./ProjectForms":{Progress:empty,dates:v=>v},"./ProjectDiscussion":{Conversation:empty},"./Attachments":{},
+    "./MilestoneRoadmap":{Groups:empty,Road:empty,Entry:empty,Feed:empty},"@/lib/milestoneImport":{},
+    "./ProjectForms":{Drawer:({children})=>children,Progress:empty,dates:v=>v},"./ProjectDiscussion":{Conversation:empty},"./Attachments":{},
     "./ProjectGovernance":{},"./ProjectUpdates":{},"./MilestoneWork":{},"./MilestoneSections":{},
     "./MilestonePlanning":{Capacity:empty,Planning:empty},"./MilestoneBoard":{ReportButtons:empty},"./MilestoneTimeline":{}
   });
@@ -504,6 +510,17 @@ test("milestone edits retain completed items by name and respect review and file
     if(action==="files")form.append("file","report");
     return api.POST({user,formData:async()=>form});
   };
+  const rows=JSON.stringify([{title:"First",due:m.due,category:"QA",weight:4},{title:"Second",due:m.due,dependencies:[0]}]);
+  await assert.rejects(post({},"import",{rows}),/managers/);
+  const batch=await post(manager,"import",{rows});
+  assert.equal(batch.fields.milestones.length,3);
+  assert.deepEqual(batch.fields.milestones[2].dependsOn,[batch.fields.milestones[1].id]);
+  await assert.rejects(post(manager,"import",{rows:JSON.stringify([{title:"Bad",due:m.due,dependencies:[0]}])}),/Circular/);
+  await assert.rejects(post(editor,"reschedule",{due:"2027-05-07"}),/reason/);
+  await assert.rejects(post(manager,"reschedule",{due:"2027-05-07",reason:"Vendor delay"}),/approved plan/);
+  const moved=await post(editor,"reschedule",{due:"2027-05-07",reason:"Vendor delay"});
+  assert.equal(moved.fields.milestones[0].due,"2027-05-07");
+  assert.match(moved.description,/2027-04-30 to 2027-05-07 .*Vendor delay/);
   const result=await post(editor);
   assert.equal(result.milestoneId,m.id);
   const row=result.fields.milestones[0];
@@ -567,4 +584,103 @@ test("edit and copy forms show unique names and never copy dates, assignments or
   assert.match(copy,/Inspect/);
   assert.doesNotMatch(copy,/Taylor Doe|checked=""/);
   assert.doesNotMatch(copy,/<input[^>]*value="2027-04-30"/);
+});
+
+test("codes survive reordering, deletion and forged metadata, with original dates retained",()=>{
+  const a={...m,id:randomUUID()},b={...m,id:randomUUID()};
+  const original=projects.numberMilestones({milestones:[]},[a,b]);
+  assert.deepEqual(original.milestones.map(projects.milestoneCode),["MS-01","MS-02"]);
+  const changed=projects.numberMilestones(original,[{...b,due:"2027-05-05",originalDue:"2020-01-01",sequence:88},a]);
+  assert.deepEqual(changed.milestones.map(projects.milestoneCode),["MS-02","MS-01"]);
+  assert.equal(changed.milestones[0].originalDue,b.due);
+  const removed=projects.numberMilestones(changed,[a]);
+  const next=projects.numberMilestones(removed,[a,m]);
+  assert.equal(projects.milestoneCode(next.milestones[1]),"MS-03");
+  const legacy=projects.numberMilestones({...p,baseline:{milestones:[{...m,due:"2026-12-01"}]}},[m]);
+  assert.equal(legacy.milestones[0].originalDue,"2026-12-01");
+});
+
+test("CSV and Excel paste resolve owners, columns, dates and quoted names",()=>{
+  const {parseSheet,shift,blueprint}=load("../lib/milestoneImport.ts");
+  const people=[{id:worker,positionId:"first",name:"Taylor"}];
+  const csv='Title,Phase,Due Date,Owner,Weight\r\n"Review, sign",QA,2027-01-01,Taylor,25%';
+  const row=parseSheet(csv,people)[0];
+  assert.equal(row.lead,"first");
+  assert.equal(row.weight,25);
+  assert.equal(row.title,"Review, sign");
+  assert.equal(parseSheet("Phase\tTitle\tDue Date\nQA\tReview\t46388",people)[0].due,"2027-01-01");
+  assert.equal(shift("2027-01-29",7),"2027-02-05");
+  assert.throws(()=>parseSheet(csv,[]),/member/);
+  assert.throws(()=>parseSheet(csv,[...people,...people]),/unique/);
+  assert.throws(()=>parseSheet(csv.replace("2027-01-01","2027-02-29"),people),/YYYY/);
+  assert.throws(()=>parseSheet(csv.replace("25%","0"),people),/weight/);
+  const copy=blueprint([{...m,done:true,lead:"one",proof:"secret",checked:[0],checklist:["Verify"]},{...m,id:"two",dependsOn:[m.id]}]);
+  assert.deepEqual(copy[1].dependencies,[0]);
+  assert.deepEqual(copy[0].checklist,["Verify"]);
+  assert.doesNotMatch(JSON.stringify(copy),/secret|lead|checked|done/);
+});
+
+test("grouped list and activity show phase, public notes, schedule drift and approved records only",()=>{
+  const planning=load("../lib/milestonePlanning.ts",{"./projects":projects,"./milestoneSections":sections});
+  const {Groups,Feed,Road}=load("../components/projects/MilestoneRoadmap.tsx",{
+    "@/lib/projects":projects,"@/lib/milestonePlanning":planning,"@/lib/milestoneImport":{},"./ProjectForms":{dates:d=>d}
+  });
+  const rows=[{...m,originalDue:"2027-01-01",sequence:1,category:"Launch",priority:"Major"},{...m,id:"hidden",sequence:2,hiddenSections:["History"]}];
+  const data={project:{...p,milestones:rows},rights:manager,tasks:[],people:[],blockers:[],posts:[],decisions:[],
+    comments:[{author:"Kai",message:"Ready",at:"2027-02-02",milestone:m.id},{author:"Guest",guest:"guest",message:"Private",at:"2027-02-03",milestone:m.id}],
+    milestoneActivity:[{milestoneId:"hidden",description:"Hidden change",at:"2027-01-01"}]};
+  const render=C=>renderToStaticMarkup(React.createElement(C,{data,rows}));
+  const html=render(Groups);
+  for(const word of ["MS-01","Launch","Major","Ready","<del"])assert.ok(html.includes(word));
+  assert.doesNotMatch(html,/Private/);
+  assert.match(render(Road),/MS-02/);
+  assert.doesNotMatch(render(Feed),/Hidden change|Private/);
+});
+
+test("a zipped Excel worksheet reads shared strings and numeric dates",async()=>{
+  const {zipSync,strToU8}=require("fflate");
+  const {parse}=require("next/dist/compiled/node-html-parser");
+  const {spreadsheet,parseSheet}=load("../lib/milestoneImport.ts");
+  const file=new File([zipSync({
+    "xl/sharedStrings.xml":strToU8("<sst><si><t>Build approved</t></si></sst>"),
+    "xl/worksheets/sheet1.xml":strToU8('<worksheet><row><c r="A1" t="s"><v>0</v></c><c r="C1"><v>46388</v></c></row></worksheet>')
+  })],"plan.xlsx");
+  const prior=global.DOMParser;
+  global.DOMParser=class {parseFromString(s){return parse(s);}};
+  try{
+    const [row]=parseSheet(await spreadsheet(file),[]);
+    assert.equal(row.title,"Build approved");
+    assert.equal(row.due,"2027-01-01");
+  }finally{global.DOMParser=prior;}
+});
+
+test("saved roadmaps belong to the manager and selected position, and exclude proof and people",async()=>{
+  const docs=new Map();
+  const records={
+    findOne:async({_id})=>docs.get(_id),
+    insertOne:async d=>docs.set(d._id,d),
+    countDocuments:async()=>docs.size,
+    deleteOne:async({_id})=>({deletedCount:Number(docs.delete(_id))})
+  };
+  const api=load("../app/api/projects/milestones/route.ts",{
+    "next/server":{},"@/models/Project":{default:{db:{collection:()=>records}}},"@/lib/milestoneSections":sections,
+    "@/lib/milestoneImport":load("../lib/milestoneImport.ts"),"@/lib/projectConversations":{},
+    "@/lib/api-middleware":{withAuth:fn=>fn},"@/lib/db":{},"@/lib/projectAccess":access,
+    "@/lib/projectDirectory":{},"@/lib/projectMutation":{requireProject,changeProject:async(user,id,revision,apply)=>apply({...p,milestones:[{...m,lead:"private",proof:"private"}]}, {})},
+    "@/lib/projectMilestones":{milestoneInput:require("zod").z.object({})},"@/lib/projectFiles":{readFiles:async()=>[]},
+    "@/lib/projectUpdates":{},"@/lib/projects":projects
+  });
+  const post=(action,selected="one",user=manager)=>{
+    const f=new FormData();
+    for(const [key,value] of Object.entries({action,project,revision:"3",name:"Standard"}))f.set(key,value);
+    return api.POST({user:{...user,organization:{selected}},formData:async()=>f});
+  };
+  await assert.rejects(post("saveTemplate","one",{}),/management/);
+  await post("saveTemplate");
+  assert.equal(docs.size,1);
+  assert.doesNotMatch(JSON.stringify([...docs.values()]),/private/);
+  await assert.rejects(post("saveTemplate"),/already used/);
+  await assert.rejects(post("removeTemplate","two"),/unavailable/);
+  await post("removeTemplate");
+  assert.equal(docs.size,0);
 });

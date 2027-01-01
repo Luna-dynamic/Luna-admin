@@ -1,11 +1,13 @@
 "use client";
 
 import { type ReactNode, useEffect, useState } from "react";
-import { CalendarDays, CheckCircle2, ChevronDown, Columns3, List, Search, ListChecks } from "lucide-react";
+import { Entry, Road, Groups, Feed } from "./MilestoneRoadmap";
+import { shift } from "@/lib/milestoneImport";
+import { CalendarDays, History, CheckCircle2, ChevronDown, Columns3, List, Search, ListChecks } from "lucide-react";
 import Link from "next/link";
 import { Conversation } from "./ProjectDiscussion";
 import { Attachments, FilePicker } from "./Attachments";
-import { uniquePeople, businessDate, openProject, type Milestone } from "@/lib/projects";
+import { milestoneCode, uniquePeople, businessDate, openProject, type Milestone } from "@/lib/projects";
 import { type Actions, DecisionCard } from "./ProjectGovernance";
 import { Drawer, panel, dates, mainButton, plainButton, Progress } from "./ProjectForms";
 import { PostCard } from "./ProjectUpdates";
@@ -68,7 +70,7 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
   const [focus, setFocus] = useState(selected || "");
   const [filter, setFilter] = useState("");
   const [search, setSearch] = useState("");
-  const [view,setView] = useState(selected || rights.tier === 5 ? "List" : "Board");
+  const [view,setView] = useState("List");
   const viewKey = ["milestone-view",p.id,data.userId].join(".");
   const taskView = rights.tier!==5 && p.milestones.some(m=>!m.hiddenSections?.includes("Tasks") && (!data.workstreams || data.workstreams.includes(m.id)));
   useEffect(()=>{
@@ -78,7 +80,9 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
       if(saved && ["Board","List","Timeline",...(taskView?["Tasks"]:[])].includes(saved))setView(saved);
     } catch {}
   },[viewKey,selected,rights.tier,taskView]);
-  const [detail,openDetail] = useState<{id:string;section?:Panel;task?:string}>();
+  const [detail,openDetail] = useState<{id:string;section?:Panel;task?:string} | undefined>(selected?{id:selected}:undefined);
+  const open=(id:string,section?:Panel,task?:string)=>openDetail({id,section,task});
+  const [moving,move]=useState<Milestone>();
   const closeDetail = () => openDetail(undefined);
   useEffect(() => {
     if (!selected) return;
@@ -86,6 +90,7 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
     setSearch("");
     setView("List");
     setFocus(selected);
+    if(rights.tier!==5){openDetail({id:selected});return;}
     if (!commentId) requestAnimationFrame(() => document.getElementById("milestone-" + selected)?.scrollIntoView({ block: "start" }));
   }, [selected,commentId]);
   const today = businessDate();
@@ -107,8 +112,9 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
   const canCreate = (data.member || rights.manage) && openProject(p) && !gate;
   const matches = (m: Milestone, key: string) => key==="Open work" ? !m.done : key==="Due in 7 days" ? !m.done && m.due>=today && m.due<=horizon : key === "Overdue" ? !m.done && !!m.due && m.due < today : status(m) === key;
   const mode = external ? "List" : view==="Tasks" && !taskView ? "Board" : view;
-  const board = mode==="Board" || mode==="Tasks";
-  const rows = list.filter(m => (!filter || matches(m, filter)) && (board || m.title.toLowerCase().includes(search.trim().toLowerCase())));
+  const cards = mode==="Board" || mode==="Tasks";
+  const board = !external;
+  const rows = list.filter(m => (!filter || matches(m, filter)) && (cards || [m.title,m.category,milestoneCode(m),m.lead && data.people.find(a=>a.positionId===m.lead)?.name].join(" ").toLowerCase().includes(search.trim().toLowerCase())));
   const signed = list.filter(m => m.done).length;
   const timeline = rows.some(m => !m.hiddenSections?.includes("Timeline") && (m.start || m.due));
   const late = list.filter(m => matches(m,"Overdue")).length;
@@ -130,8 +136,8 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
       </header>
       {!!list.length && <>
         <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
-          {!external && <div className="flex gap-1 rounded-xl bg-slate-100 p-1" role="group" aria-label="View">
-            {([{label:"Board",Icon:Columns3},{label:"List",Icon:List},...(taskView?[{label:"Tasks",Icon:ListChecks}]:[]),{label:"Timeline",Icon:CalendarDays}]).map(({label,Icon}) =>
+          {!external && <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1" role="group" aria-label="View">
+            {([{label:"List",Icon:List},{label:"Board",Icon:Columns3},...(taskView?[{label:"Tasks",Icon:ListChecks}]:[]),{label:"Timeline",Icon:CalendarDays},...(list.some(m=>!m.hiddenSections?.includes("History"))?[{label:"Activity",Icon:History}]:[])]).map(({label,Icon}) =>
               <button key={label} aria-pressed={mode===label} onClick={()=>{setView(label);try{localStorage.setItem(viewKey,label);}catch{}}}
                 className={"flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-sm font-medium " + (mode===label ? "bg-white text-blue-800 shadow-sm" : "text-slate-600 hover:text-blue-700")}>
                 <Icon className="hidden sm:block" size={16} aria-hidden="true"/>{label}
@@ -148,13 +154,39 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
           {(filter || search) && <button className="text-sm text-blue-700" onClick={()=>{setFilter("");setSearch("");}}>Clear</button>}
         </div>
       </>}
+      {canCreate && <Entry data={data} busy={busy} save={comment} error={errorMessage}/>}
       {gate && <p className="text-amber-900">Plan under review. {decisions.some(d => d.state === "Pending" && ["gate","plan"].includes(d.kind)) && <Link className="underline" href="?tab=Governance">View request</Link>}</p>}
     </div>
     {!rows.length && <div className={panel + " text-center text-slate-600"}>{list.length ? <>No matches. <button className="text-blue-700 underline" onClick={()=>{setFilter("");setSearch("");}}>Clear filters</button></> : <div className="py-10 space-y-2"><CalendarDays className="mx-auto text-blue-600" size={32}/><h3 className="font-semibold text-slate-900">No milestones yet</h3>{canCreate && <p className="text-sm">Start with a name and a due date. Add the team and tasks as you go.</p>}</div>}</div>}
-    {board && !!rows.length && <MilestoneBoard key={mode} tasks={mode==="Tasks"} data={data} rows={rows} status={status} busy={busy} updateTask={updateTask} query={search}
+    {!external && !cards && !!rows.length && <Road data={data} rows={rows} open={open}/>}
+    {!external && mode==="List" && <Groups data={data} rows={rows} open={open} bump={move}/>}
+    {mode==="Activity" && <Feed data={data} rows={rows} open={open}/>}
+    {moving && <Drawer title="Move due date" close={()=>move(undefined)}>
+      <form className="space-y-4" onSubmit={async e=>{
+        e.preventDefault();
+        const form=new FormData(e.currentTarget);
+        const reason=String(form.get("reason")).trim(),due=String(form.get("due"));
+        if(!rights.edit){
+          const {name,description,category,start,end,budget}=p;
+          if(await send({action:"plan",reason,plan:{name,description,category,start,end,budget,
+            milestones:p.milestones.map(m=>m.id===moving.id?{...m,due}:m)}}))move(undefined);
+        }else{
+          form.set("action","reschedule");
+          form.set("project",p.id);form.set("milestone",moving.id);form.set("revision",String(p.revision));
+          if(await comment(form))move(undefined);
+        }
+      }}>
+        <p>{moving.title} · Due {dates(moving.due)}</p>
+        <label className="block">New date<input className="block border rounded-lg p-2" type="date" name="due" min={moving.start||p.start} max={p.end} defaultValue={shift(moving.due,7)} required/></label>
+        <label className="block">Reason<textarea className="block w-full rounded-lg border p-3" name="reason" minLength={3} maxLength={500} required/></label>
+        {errorMessage && <p role="alert" className="text-red-700">{errorMessage}</p>}
+        <button className={mainButton} disabled={busy}>{rights.edit?"Save date":"Request approval"}</button>
+      </form>
+    </Drawer>}
+    {cards && !!rows.length && <MilestoneBoard key={mode} tasks={mode==="Tasks"} data={data} rows={rows} status={status} busy={busy} updateTask={updateTask} query={search}
       select={(id,section,task)=>openDetail({id,section,task})}/>}
     {mode === "Timeline" && !!rows.length && (timeline ? <MilestoneTimeline tasks={tasks} rows={rows} project={p} select={select}/> : <p>No scheduled milestones to show.</p>)}
-    {(mode === "List" ? rows : board ? list.filter(m=>m.id===detail?.id) : []).map(m => {
+    {(external ? rows : list.filter(m=>m.id===detail?.id)).map(m => {
       const state = status(m);
       const scoped = !external && (!data.workstreams || data.workstreams.includes(m.id));
       const { space, remaining, work, issues, ready } = workSummary(data,m);
@@ -219,6 +251,15 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
               Discussion:!!(data.member || rights.manage)
             }} items={{
             "Overview": <>
+              {scoped && (data.member||rights.manage) && openProject(p) && <form className="flex gap-2" onSubmit={async e=>{
+                e.preventDefault();
+                const el=e.currentTarget,form=new FormData(el);
+                form.set("action","comment");form.set("milestone",m.id);form.set("project",p.id);form.set("revision",String(p.revision));
+                if(await comment(form))el.reset();
+              }}>
+                <input className="min-w-0 flex-1 border rounded-lg p-2 text-sm" name="message" aria-label="Progress note" placeholder="Add a progress note to Discussion" required maxLength={500}/>
+                <button disabled={busy} className={plainButton}>Post</button>
+              </form>}
               {scoped && <Planning data={data} m={m} send={send} busy={busy} locked={locked}/>}
               {m.acceptance && <div><h3 className="font-semibold">What to deliver</h3><p className="text-sm whitespace-pre-wrap break-words">{m.acceptance}</p></div>}
               {!!m.dependsOn?.length && <div><h3 className="font-semibold">Finish first</h3>
@@ -276,15 +317,20 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
                 {editable && ready && <form className="space-y-2 pt-3" onSubmit={async e=>{
                   e.preventDefault();
                   const form=e.currentTarget;
-                  const evidence=String(new FormData(form).get("evidence")||"").trim();
-                  if(await send({action:"milestone",id:m.id,done:true,evidence}))form.reset();
+                  if(await send({action:"milestone",id:m.id,done:true,...Object.fromEntries(new FormData(form))}))form.reset();
                 }}>
                   <label className="block font-medium">Completion evidence
                     <textarea name="evidence" className="mt-1 w-full rounded-lg border bg-white p-3 font-normal" rows={3} required minLength={3} maxLength={500} placeholder="What was delivered? Include any file references."/>
                   </label>
+                  <label className="block">Evidence link (optional)<input className="block w-full rounded-lg border p-2 bg-white" type="url" pattern="https?://.+" name="proof" maxLength={1500} placeholder="https://"/></label>
+                  <label className="block">Approver<select name="approver" className="block w-full rounded-lg border p-2 bg-white">
+                    <option value="">Any eligible manager</option>
+                    {uniquePeople(data.managers||[]).filter(a=>a.id!==data.userId).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}
+                  </select></label>
                   <button className={mainButton} disabled={busy}>Request sign-off</button>
                 </form>}
               </section>}
+              {m.proof && <a className="text-blue-700 underline" href={m.proof} target="_blank" rel="noopener noreferrer">Open evidence</a>}
               {m.finishedAt && <p>Signed by {m.signedBy} · {dates(m.finishedAt)}</p>}
               {m.evidence && <p className="text-sm whitespace-pre-wrap">{m.evidence}</p>}
             </>,
@@ -313,11 +359,11 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
           </div>
         </div>}
       </article>;
-      return board ? <Drawer wide key={m.id} title={m.title} close={closeDetail}>{content}</Drawer> : content;
+      return board ? <Drawer wide key={m.id} title={[milestoneCode(m),m.title].filter(Boolean).join(" · ")} close={closeDetail}>{content}</Drawer> : content;
     })}
     {!external && !!list.length && <footer className="space-y-3">
       <Capacity data={data} select={select}/>
-      {(!board || !search) && <div className="flex justify-end"><ReportButtons data={data} rows={rows} status={status}/></div>}
+      {(!cards || !search) && <div className="flex justify-end"><ReportButtons data={data} rows={rows} status={status}/></div>}
     </footer>}
   </section>;
 }
