@@ -88,7 +88,7 @@ async function create(request: Request) {
 const updateInput = z.object({ project: id, task: id, revision: z.number().int().nonnegative().optional(),
   status: z.enum(["pending", "in_progress", "completed", "cancelled"]).optional(),
   to: input.shape.to.optional(),
-  action: z.enum(["reassign", "log", "peer", "technical", "confirm"]).optional(), message: z.string().trim().min(1).max(1000).optional(),
+  action: z.enum(["return", "reassign", "log", "peer", "technical", "confirm"]).optional(), message: z.string().trim().min(1).max(1000).optional(),
 }).refine(value => !!value.status !== !!value.action);
 
 async function update(request: Request) {
@@ -127,8 +127,10 @@ async function update(request: Request) {
     } else if (status) {
       requireProject(rights.manage || (own && ["pending", "in_progress"].includes(current.status) &&
         ["completed", "in_progress"].includes(status)), "Only the assigned position can update this task.");
-      patch.$set = { status, completedAt: status === "completed" ? new Date() : null };
-      patch.$unset = { peerReview: "", technicalApproval: "", confirmed: "" };
+      const completed = status === "completed" ? new Date() : null;
+      patch.$set = { status, completedAt: completed, reviewSince: completed };
+      patch.$unset = { peerReview: "", technicalApproval: "", confirmed: "", ...(completed && { correction: "" }) };
+      if (completed && current.correction) patch.$push = { logs: { actor: user.name, at: completed, message: "Resubmitted for technical review" } };
       description = "Changed status to " + status.replace("_", " ");
     } else if (action === "log") {
       requireProject(message && (own || rights.manage), "Enter a progress update for your work.");
@@ -136,13 +138,25 @@ async function update(request: Request) {
       description = "Logged progress";
     } else {
       requireProject(independent && current.status === "completed" && !current.confirmed, "A separate reviewer is required.");
-      if (action === "peer") {
+      if (action === "return") {
+        requireProject(message && message.length >= 3 && (current.technicalApproval ? rights.manage : rights.technical),
+          "Only the current reviewer can return work with a reason.");
+        const stage = current.technicalApproval ? "Management" : "Technical";
+        patch.$set = { status: "in_progress", correction: message };
+        patch.$unset = { completedAt: "", technicalApproval: "", confirmed: "", peerReview: "", reviewSince: "" };
+        patch.$push = { logs: { actor: user.name, at: new Date(), message: stage + " review returned · " + message } };
+        description = stage + " review requested corrections";
+        await Notification.create([{ type: "task_status_changed", priority: "high", title: "Changes requested",
+          message, actor: ref(user), recipient: current.assignedTo, metadata: { position: current.positionId },
+          task: { title: current.title, taskId: current._id },
+          actionUrl: "/dashboard/projects/" + project + "?tab=Milestones&milestone=" + current.milestoneId }], { session });
+      } else if (action === "peer") {
         requireProject(message && rights.tier === 4 && !current.technicalApproval, "Add a peer review before technical approval.");
         patch.$set = { peerReview: user.name + " · " + message };
         description = "Submitted peer review";
       } else if (action === "technical") {
         requireProject(rights.technical && !current.technicalApproval, "A senior specialist must sign.");
-        patch.$set = { technicalApproval: user.name };
+        patch.$set = { technicalApproval: user.name, reviewSince: new Date() };
         description = "Approved technical work";
       } else {
         requireProject(rights.manage && current.technicalApproval, "Obtain technical approval before management review.");

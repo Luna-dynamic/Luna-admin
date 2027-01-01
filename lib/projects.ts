@@ -42,6 +42,7 @@ export type Project = {
 };
 export type Activity = { at: string; actor: string; description: string };
 export type ProjectTask = {
+  correction?: string; reviewSince?: string;
   milestoneId?: string; peerReview?: string; technicalApproval?: string; confirmed?: string;
   logs?: { actor: string; at: string; message: string }[]; canUpdate?: boolean; canApprove?: boolean;
   _id: string; positionId?: string; title: string; description: string; dueDate?: string; priority: string;
@@ -91,6 +92,7 @@ export type ProjectRights = {
 export type ProjectAudit = { at: string; actor: string; role: string; description: string; revision: number };
 export type GateCheck = { label: string; ready: boolean; tab: string };
 export type ProjectDetail = {
+  spaces?: import("./milestoneSections").MilestoneSpace[];
   taskAssignees?: string[];
   workstreams?: string[];
   planPending?: boolean;
@@ -120,7 +122,7 @@ export const isLate = (project: Project) => {
     !!project.overdueTasks
   );
 };
-export function milestoneWork(m: Milestone, tasks: ProjectTask[]) {
+export function milestoneWork(m: Milestone, tasks: ProjectTask[], requirements = 0, pending = 0) {
   const linked = tasks.filter(t => t.milestoneId === m.id);
   const active = linked.filter(t => t.status !== "cancelled");
   const completed = active.filter(t => t.status === "completed");
@@ -128,8 +130,8 @@ export function milestoneWork(m: Milestone, tasks: ProjectTask[]) {
   const confirmed = technical.filter(t => t.confirmed);
   const checks = m.checklist?.length || 0;
   const checked = m.checklist?.filter((_, i) => m.checked?.includes(i)).length || 0;
-  const steps = checks + active.length * 3;
-  const finished = checked + completed.length + technical.length + confirmed.length;
+  const steps = checks + active.length * 3 + requirements;
+  const finished = checked + completed.length + technical.length + confirmed.length + requirements - pending;
   return { linked, active, completed, technical, confirmed, checks, checked,
     ready: finished === steps, progress: steps ? finished === steps ? 100 : Math.min(99, Math.round(100 * finished / steps)) : undefined };
 }

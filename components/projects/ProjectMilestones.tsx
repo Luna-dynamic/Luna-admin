@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { type ReactNode, Fragment, useEffect, useState } from "react";
 import Link from "next/link";
 import { Conversation } from "./ProjectDiscussion";
 import { Attachments } from "./Attachments";
@@ -9,11 +9,17 @@ import { type Actions, DecisionCard, NoteForm } from "./ProjectGovernance";
 import { field, panel, dates, mainButton, plainButton, Progress } from "./ProjectForms";
 import { PostCard } from "./ProjectUpdates";
 import { MilestoneTasks, MilestoneHistory, type TaskActions } from "./MilestoneWork";
+import { outstanding, panels, type Panel } from "@/lib/milestoneSections";
+import { PanelOrder, MilestoneSections, type WorkSave } from "./MilestoneSections";
 import { MilestoneTimeline } from "./MilestoneTimeline";
 
-type Props = Actions & TaskActions & { selected?: string; commentId?: string; edit: (id?: string) => void; create: () => void; comment: (form: FormData) => Promise<boolean>; post: (id: string) => void };
+type Props = Actions & TaskActions & { saveWork: WorkSave; selected?: string; commentId?: string; edit: (id?: string) => void; create: () => void; comment: (form: FormData) => Promise<boolean>; post: (id: string) => void };
 
-export function Milestones({ data, busy, send, refresh, updateTask, edit, create, comment, post, selected, commentId }: Props) {
+function OrderedPanels({ order = panels, items }: { order?: readonly Panel[]; items: Record<Panel, ReactNode> }) {
+  return order.map(name => <Fragment key={name}>{items[name]}</Fragment>);
+}
+
+export function Milestones({ data, busy, send, refresh, updateTask, saveWork, edit, create, comment, post, selected, commentId }: Props) {
   const { project: p, rights, tasks, decisions } = data;
   const [focus, setFocus] = useState(selected || "");
   useEffect(() => {
@@ -65,7 +71,18 @@ export function Milestones({ data, busy, send, refresh, updateTask, edit, create
     {rows.map(m => {
       const state = status(m);
       const scoped = !external && (!data.workstreams || data.workstreams.includes(m.id));
-      const work = milestoneWork(m, tasks);
+      const space = data.spaces?.find(s => s.milestone === m.id);
+      const remaining = outstanding(space?.sections || []);
+      const required = space?.sections.flatMap(s => s.fields.filter(f => f.required || f.versions?.length)).length || 0;
+      const privateCheck = space?.privatePending ? 1 : 0;
+      const work = milestoneWork(m, tasks, required + privateCheck, remaining.length + privateCheck);
+      const ready = work.ready;
+      const save = (form: FormData) => {
+        form.set("project", p.id);
+        form.set("revision", String(p.revision));
+        form.set("milestone", m.id);
+        return saveWork(form);
+      };
       const review = decisions.filter(d => d.kind === "milestone" && d.target === m.id).at(-1);
       const locked = !!gate || m.done || !!m.inReview || state === "Blocked";
       const lead = m.lead && data.people.find(person => person.positionId === m.lead);
@@ -85,7 +102,7 @@ export function Milestones({ data, busy, send, refresh, updateTask, edit, create
             "bg-sky-50 text-blue-800" : ["Blocked", "Overdue"].includes(state) ? "bg-red-50 text-red-800" : "bg-blue-50 text-slate-700")}>{state}{state !== "Overdue" && matches(m, "Overdue") && " · Overdue"}</span>
         </button>
         {scoped && work.progress !== undefined && <div className="space-y-1">
-          <p className="text-xs text-slate-600">Work progress · checklist, task completion and both reviews</p>
+          <p className="text-xs text-slate-600">Work progress · requirements, tasks and reviews</p>
           <Progress value={m.done ? 100 : work.progress}/>
         </div>}
         {!external && <div className="flex flex-wrap gap-3 items-center text-xs text-slate-600">
@@ -96,43 +113,70 @@ export function Milestones({ data, busy, send, refresh, updateTask, edit, create
           {!!delta && <span className="font-medium">{delta > 0 ? "+" : ""}{delta} days vs baseline</span>}
         </div>}
         {focus === m.id && <div className="space-y-4 pt-3 border-t">
-          {m.acceptance && <div><h3 className="font-semibold">Acceptance criteria</h3><p className="text-sm whitespace-pre-wrap break-words">{m.acceptance}</p></div>}
-          {!!m.dependsOn?.length && <div><h3 className="font-semibold">Prerequisites</h3>
-            {m.dependsOn.map(id => {
-              const dependency = list.find(n => n.id === id);
-              return dependency && <button className="block text-blue-700 text-sm" key={id} onClick={() => select(id)}>
-                {dependency.title} · {status(dependency)}
-              </button>;
-            })}
-          </div>}
-          {m.checklist?.map((text, index) => <label className="flex gap-2 items-start text-sm" key={index}>
-            <input className="mt-1" type="checkbox" checked={m.checked?.includes(index) || false} disabled={!editable || busy}
-              onChange={e => send({ action: "milestone", id: m.id, index, checked: e.target.checked })}/>{text}</label>)}
-          {m.createdBy && <p className="text-sm text-slate-600">Created by {m.createdBy} · {dates(m.createdAt || "")}</p>}
-          {lead && <p className="text-sm">Lead · {lead.name} · {lead.title}</p>}
-          {responsible.map(a => <p key={a.positionId || a.id} className="text-sm">Responsible · {a.name} · {a.title}</p>)}
-          {m.files?.length ? <Attachments project={p.id} files={m.files} milestone/> : null}
-          {scoped && <MilestoneTasks m={m} tasks={work.linked} data={data} locked={locked} busy={busy} refresh={refresh} updateTask={updateTask}/>}
-          {scoped && !m.done && <section className="space-y-2 rounded-lg bg-blue-50 p-4 text-sm">
-            <h3 className="font-semibold">Completion requirements</h3>
-            {state === "Blocked" && <p>Finish the prerequisites above first.</p>}
-            {!!work.checks && <p>Checklist · {work.checked}/{work.checks}</p>}
-            {!!work.active.length && <>
-              <p>Tasks completed · {work.completed.length}/{work.active.length}</p>
-              <p>Technical approvals · {work.technical.length}/{work.active.length}</p>
-              <p>Management confirmations · {work.confirmed.length}/{work.active.length}</p>
-            </>}
-            {m.inReview ? <p>Awaiting independent sign-off.</p> : !work.ready ? <p>Finish the outstanding items before submitting evidence.</p>
-              : !locked && <p>{editable ? "Ready for evidence and independent sign-off." : "The lead, responsible members or management can submit evidence when the project is open."}</p>}
-            {review && (review.state === "Pending" || !m.inReview && review.state === "Rejected") && <DecisionCard inline decision={review} data={data} busy={busy} send={send}/>}
-            {editable && work.ready && <NoteForm title="Submit completion evidence" button="Request sign-off" busy={busy}
-              submit={evidence => send({ action: "milestone", id: m.id, done: true, evidence })}>
-              Describe how the work meets the acceptance criteria and reference supporting files.
-            </NoteForm>}
-          </section>}
-          {m.finishedAt && <p>Signed by {m.signedBy} · {dates(m.finishedAt)}</p>}
-          {m.evidence && <p className="text-sm whitespace-pre-wrap">{m.evidence}</p>}
-          {posts.map(entry => <PostCard key={entry.id} post={entry} data={data}/>)}
+          {rights.manage && openProject(p) && !m.done && !m.inReview && !gate &&
+            <PanelOrder data={data} m={m} busy={busy} save={save}/>}
+          <OrderedPanels order={space?.layout} items={{
+            "Overview": <>
+              {m.acceptance && <div><h3 className="font-semibold">Acceptance criteria</h3><p className="text-sm whitespace-pre-wrap break-words">{m.acceptance}</p></div>}
+              {!!m.dependsOn?.length && <div><h3 className="font-semibold">Prerequisites</h3>
+                {m.dependsOn.map(id => {
+                  const dependency = list.find(n => n.id === id);
+                  return dependency && <button className="block text-blue-700 text-sm" key={id} onClick={() => select(id)}>
+                    {dependency.title} · {status(dependency)}
+                  </button>;
+                })}
+              </div>}
+              {m.createdBy && <p className="text-sm text-slate-600">Created by {m.createdBy} · {dates(m.createdAt || "")}</p>}
+              {lead && <p className="text-sm">Lead · {lead.name} · {lead.title}</p>}
+              {responsible.map(a => <p key={a.positionId || a.id} className="text-sm">Responsible · {a.name} · {a.title}</p>)}
+            </>,
+            "Checklist": <>
+              {m.checklist?.map((text, index) => <label className="flex gap-2 items-start text-sm" key={index}>
+                <input className="mt-1" type="checkbox" checked={m.checked?.includes(index) || false} disabled={!editable || busy}
+                  onChange={e => send({ action: "milestone", id: m.id, index, checked: e.target.checked })}/>{text}</label>)}
+            </>,
+            "Files": <>
+              {m.files?.length ? <Attachments project={p.id} files={m.files} milestone/> : null}
+            </>,
+            "Custom sections": <>
+              {scoped && (data.member || rights.manage) && <MilestoneSections data={data} m={m} save={save} busy={busy} locked={locked || !openProject(p)}/>}
+            </>,
+            "Tasks": <>
+              {scoped && <MilestoneTasks save={save} m={m} tasks={work.linked} data={data} locked={locked} busy={busy} refresh={refresh} updateTask={updateTask}/>}
+            </>,
+            "Sign-off": <>
+              {scoped && !m.done && <section className="space-y-2 rounded-lg bg-blue-50 p-4 text-sm">
+                <h3 className="font-semibold">Completion requirements</h3>
+                {state === "Blocked" && <p>Finish the prerequisites above first.</p>}
+                {!!work.checks && <p>Checklist · {work.checked}/{work.checks}</p>}
+                {!!work.active.length && <>
+                  <p>Tasks completed · {work.completed.length}/{work.active.length}</p>
+                  <p>Technical approvals · {work.technical.length}/{work.active.length}</p>
+                  <p>Management confirmations · {work.confirmed.length}/{work.active.length}</p>
+                </>}
+                {remaining.map(f => <p key={f.id} className="break-words text-amber-900">{f.label} · {f.kind === "Deliverable" ? "Approval required" : "Value required"}</p>)}
+                {space?.privatePending && <p>Management has outstanding requirements.</p>}
+                {m.inReview ? <p>Awaiting independent sign-off.</p> : !ready ? <p>Finish the outstanding items before submitting evidence.</p>
+                  : !locked && <p>{editable ? "Ready for evidence and independent sign-off." : "The lead, responsible members or management can submit evidence when the project is open."}</p>}
+                {review && (review.state === "Pending" || !m.inReview && review.state === "Rejected") && <DecisionCard inline decision={review} data={data} busy={busy} send={send}/>}
+                {editable && ready && <NoteForm title="Submit completion evidence" button="Request sign-off" busy={busy}
+                  submit={evidence => send({ action: "milestone", id: m.id, done: true, evidence })}>
+                  Describe how the work meets the acceptance criteria and reference supporting files.
+                </NoteForm>}
+              </section>}
+              {m.finishedAt && <p>Signed by {m.signedBy} · {dates(m.finishedAt)}</p>}
+              {m.evidence && <p className="text-sm whitespace-pre-wrap">{m.evidence}</p>}
+            </>,
+            "Updates": <>
+              {posts.map(entry => <PostCard key={entry.id} post={entry} data={data}/>)}
+            </>,
+            "History": <>
+              {scoped && !m.hiddenSections?.includes("History") && <MilestoneHistory data={data} m={m}/>}
+            </>,
+            "Discussion": <>
+              {(data.member || rights.manage) && <Conversation key={m.id} data={data} milestone={m.id} publish={comment} focus={commentId}/>}
+            </>,
+          }}/>
           <div className="flex flex-wrap gap-2">
             {canEdit && !m.done && !gate && !m.inReview && <button className={plainButton} onClick={() => edit(m.id)}>Edit milestone</button>}
             {(rights.canRequest || data.member && openProject(p)) && <button className={plainButton} onClick={() => post(m.id)}>Post an update</button>}
@@ -142,8 +186,6 @@ export function Milestones({ data, busy, send, refresh, updateTask, edit, create
             {rights.manage && openProject(p) && m.done && !gate && <button className={plainButton} disabled={busy}
               onClick={() => confirm("Reopen this milestone?") && send({ action: "milestone", id: m.id, done: false })}>Reopen</button>}
           </div>
-          {scoped && !m.hiddenSections?.includes("History") && <MilestoneHistory data={data} m={m}/>}
-          {(data.member || rights.manage) && <Conversation key={m.id} data={data} milestone={m.id} publish={comment} focus={commentId}/>}
         </div>}
       </article>;
     })}

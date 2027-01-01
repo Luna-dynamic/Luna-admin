@@ -134,6 +134,9 @@ async function save(request: Request) {
       requireProject(!excluded.length || !await Task.db.collection("project_updates").findOne({
         project: String(existing._id), milestone: { $in: excluded },
       }, { session }), "This milestone has linked updates.", 409);
+      requireProject(!excluded.length || !await Task.db.collection("milestone_spaces").findOne({
+        project: String(existing._id), milestone: { $in: excluded },
+      }, { session }), "This milestone has custom sections or attachments.", 409);
       const active = await Task.exists({ pathwayId: String(existing._id), $or: [
         { milestoneId: { $in: excluded } },
         { status: { $in: ["pending", "in_progress"] }, $or: [

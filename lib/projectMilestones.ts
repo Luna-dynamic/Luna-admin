@@ -1,3 +1,4 @@
+import { outstanding, type MilestoneSpace } from "./milestoneSections";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import type { ClientSession } from "mongoose";
@@ -89,6 +90,7 @@ export async function checkPlan(p: StoredProject, plan: ProjectPlan, session: Cl
   const removed = p.milestones.filter(m => !plan.milestones.some(n => n.id === m.id)).map(m => m.id);
   requireProject(!removed.length || (!p.shares?.some(s => s.milestones.some(id => removed.includes(id))) &&
     !await Task.exists({ pathwayId: String(p._id), milestoneId: { $in: removed } }).session(session) &&
+    !await Task.db.collection("milestone_spaces").findOne({ project: String(p._id), milestone: { $in: removed } }, { session }) &&
     !await Task.db.collection("project_updates").findOne({ project: String(p._id), milestone: { $in: removed } }, { session })),
     "Remove linked tasks, shares or updates before removing the milestone.", 409);
 }
@@ -129,6 +131,8 @@ export async function milestoneAction(user: IUser, p: StoredProject, session: Cl
   requireProject(!tasks.some(t => ["pending", "in_progress"].includes(t.status)), "Finish milestone tasks first.", 409);
   requireProject(input.evidence, "Describe the evidence for review.", 400);
   requireProject(!tasks.some(t => t.status === "completed" && (!t.technicalApproval || !t.confirmed)), "Complete technical and management reviews first.", 409);
+  const space = await Task.db.collection("milestone_spaces").findOne<MilestoneSpace>({ project: String(p._id), milestone: m.id }, { session });
+  requireProject(!space || !outstanding(space.sections).length, "Finish the required fields and deliverable reviews first.", 409);
   const d: Decision = { id: randomUUID(), kind: "milestone", target: m.id, title: "Milestone · " + m.title,
     reason: input.evidence, at: new Date().toISOString(), phase: p.phase || 3, state: "Pending",
     requestedBy: user.name, requester: String(user._id) };

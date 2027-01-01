@@ -179,7 +179,7 @@ export function AttachmentPreview({ file, href, full }: { file: Pick<Attachment,
   </div>;
 }
 
-export function Attachments({ project, files, milestone, conversation }: { project: string; files: Attachment[]; milestone?: boolean; conversation?: boolean }) {
+export function Attachments({ project, files, work, milestone, conversation }: { work?: boolean; project: string; files: Attachment[]; milestone?: boolean; conversation?: boolean }) {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [open, setOpen] = useState(false);
@@ -187,7 +187,7 @@ export function Attachments({ project, files, milestone, conversation }: { proje
   const frame = useRef<HTMLButtonElement>(null);
   const [visible, setVisible] = useState(false);
   const file = files[index] || files[0];
-  const path = "/api/projects/" + (milestone ? "milestones" : conversation ? "conversations" : "updates") + "?project=" + project + "&file=";
+  const path = "/api/projects/" + (work ? "milestones/work" : milestone ? "milestones" : conversation ? "conversations" : "updates") + "?project=" + project + "&file=";
   const href = path + file?.id;
   useEffect(() => {
     if (!frame.current) return;

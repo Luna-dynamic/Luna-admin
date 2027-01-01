@@ -3,12 +3,14 @@
 import { useState } from "react";
 import { businessDate, type Milestone, type ProjectDetail, type ProjectTask, type Activity } from "@/lib/projects";
 import { field, TaskForm, plainButton, mainButton, dates } from "./ProjectForms";
+import { Attachments } from "./Attachments";
+import { TaskUpload, type WorkSave } from "./MilestoneSections";
 import { NoteForm } from "./ProjectGovernance";
 
 export type TaskActions = { refresh: () => void; updateTask: (payload: object) => Promise<boolean> };
 
-export function MilestoneTasks({ data, m, tasks, locked, busy, refresh, updateTask }: TaskActions & {
-  data: ProjectDetail; m: Milestone; tasks: ProjectTask[]; locked: boolean; busy: boolean;
+export function MilestoneTasks({ data, m, save, tasks, locked, busy, refresh, updateTask }: TaskActions & {
+  data: ProjectDetail; m: Milestone; save: WorkSave; tasks: ProjectTask[]; locked: boolean; busy: boolean;
 }) {
   const [creating, setCreating] = useState(false);
   const { project: p, rights } = data;
@@ -39,7 +41,7 @@ export function MilestoneTasks({ data, m, tasks, locked, busy, refresh, updateTa
       const alternatives = people.filter(a => (a.positionId || a.id) !== (t.positionId || t.assignedTo.userId));
       const canWork = enabled && t.canUpdate;
       const change = (payload: object) => updateTask({ task: t._id, ...payload });
-      const status = t.confirmed ? "Confirmed" : review ? t.technicalApproval ? "Awaiting management" : "Awaiting technical review"
+      const status = t.correction && open ? "Changes requested" : t.confirmed ? "Confirmed" : review ? t.technicalApproval ? "Awaiting management" : "Awaiting technical review"
         : t.status === "in_progress" ? "In progress" : t.status === "pending" ? "Pending" : "Cancelled";
       return <details key={t._id} className="rounded-lg border p-3 text-sm space-y-3">
         <summary className="cursor-pointer break-words">
@@ -49,6 +51,10 @@ export function MilestoneTasks({ data, m, tasks, locked, busy, refresh, updateTa
           </span>
         </summary>
         <p className="whitespace-pre-wrap break-words">{t.description}</p>
+        {t.correction && open && <p className="rounded bg-amber-50 p-3 break-words text-amber-900">Corrections requested · {t.correction}</p>}
+        {data.spaces?.find(s => s.milestone === m.id)?.attachments.filter(a => a.task === t._id).map(a =>
+          <div key={a.at}><p>{a.author} · {new Date(a.at).toLocaleString()}</p><Attachments project={p.id} files={a.files} work/></div>)}
+        {canWork && open && (data.member || rights.manage) && <TaskUpload task={t._id} save={save} busy={busy}/>}
         {t.logs?.map((log, i) => <p key={i} className="break-words">{log.actor} · {dates(log.at)} · {log.message}</p>)}
         {t.peerReview && <p className="break-words">Peer review · {t.peerReview}</p>}
         {t.technicalApproval && <p>Technical approval · {t.technicalApproval}</p>}
@@ -69,11 +75,14 @@ export function MilestoneTasks({ data, m, tasks, locked, busy, refresh, updateTa
           submit={message => change({ action: "log", message })}>Progress update</NoteForm>}
         {independent && rights.tier === 4 && !t.technicalApproval && <NoteForm title="Peer review" button="Save feedback"
           busy={busy} submit={message => change({ action: "peer", message })}>Review feedback</NoteForm>}
+        {independent && t.canApprove && (t.technicalApproval ? rights.manage : rights.technical) &&
+          <NoteForm title="Request corrections" button="Return to assignee" busy={busy}
+            submit={message => change({ action: "return", message })}>Explain what needs to change</NoteForm>}
         <div className="flex flex-wrap gap-2">
           {canWork && t.status === "pending" && <button className={plainButton} disabled={busy}
             onClick={() => change({ status: "in_progress" })}>Start task</button>}
           {canWork && open && <button className={mainButton} disabled={busy}
-            onClick={() => change({ status: "completed" })}>Submit for technical review</button>}
+            onClick={() => change({ status: "completed" })}>{t.correction ? "Resubmit for technical review" : "Submit for technical review"}</button>}
           {canWork && rights.manage && !open && <button className={plainButton} disabled={busy}
             onClick={() => confirm("Reopen this task and clear its reviews?") && change({ status: "pending" })}>Reopen task</button>}
           {canWork && rights.manage && open && <button className={plainButton} disabled={busy}

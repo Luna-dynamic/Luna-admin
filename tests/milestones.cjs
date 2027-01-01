@@ -14,6 +14,7 @@ function load(file, imports = {}) {
   new Function("exports", "require", outputText)(exports, key => imports[key] ?? require(key));
   return exports;
 }
+const sections = load("../lib/milestoneSections.ts");
 const projects = load("../lib/projects.ts");
 const project = "a".repeat(24), task = "b".repeat(24), worker = "c".repeat(24);
 const m = { id: randomUUID(), title: "Build", done: false, due: "2027-04-30" };
@@ -33,14 +34,16 @@ test("work counts checked items, completed tasks and successive reviews, excludi
   assert.equal(work({ ...done, confirmed: "Manager" }).ready, false);
   assert.equal(work({ ...done, technicalApproval: "Tech", confirmed: "Manager" }).progress, 100);
   assert.equal(projects.milestoneWork(m, []).progress, undefined);
+  assert.equal(projects.milestoneWork(m, [], 2, 1).progress, 50);
+  assert.equal(projects.milestoneWork(m, [], 1, 1).ready, false);
 });
 
 test("milestone sections validate and sign-off needs evidence and confirmed work", async () => {
-  let tasks = [];
+  let tasks = [], space = null;
   const query = { select: () => query, session: () => query, lean: () => tasks };
   const lib = load("../lib/projectMilestones.ts", {
-    "./projects": projects, "./projectAccess": access, "./projectMutation": { requireProject },
-    "@/models/Task": { default: { find: () => query } },
+    "./milestoneSections": sections, "./projects": projects, "./projectAccess": access, "./projectMutation": { requireProject },
+    "@/models/Task": { default: { find: () => query, db: { collection: () => ({ findOne: async () => space }) } } },
   });
   assert.ok(lib.milestoneInput.safeParse({ ...m, hiddenSections: ["Tasks", "History"] }).success);
   assert.equal(lib.milestoneInput.safeParse({ ...m, hiddenSections: ["Approval"] }).success, false);
@@ -51,6 +54,9 @@ test("milestone sections validate and sign-off needs evidence and confirmed work
   tasks = [{ ...t, status: "completed", technicalApproval: "Tech" }];
   await assert.rejects(submit("Ready"), /reviews/);
   tasks[0].confirmed = "Manager";
+  space = { sections: [{ fields: [{ kind: "Deliverable", required: true }] }] };
+  await assert.rejects(submit("Ready"), /required fields/);
+  space = null;
   const decision = (await submit("Ready")).fields.decisions[0];
   assert.equal(decision.state, "Pending");
   assert.equal(decision.reason, "Ready");
@@ -72,7 +78,10 @@ test("task API enforces independent reviews, prerequisite locks and section sett
     "@/models/Task": { default: {
       create: rows => { created.push(...rows); return [{ _id: task }]; },
       findOne: () => ({ session: () => ({ lean: () => current }) }),
-      updateOne: (filter, patch) => Object.assign(current, patch.$set),
+      updateOne: (filter, patch) => {
+        Object.assign(current, patch.$set);
+        for (const key of Object.keys(patch.$unset || {})) delete current[key];
+      },
     } },
   });
   const owner = { _id: worker, execute: true, technical: true };
@@ -97,6 +106,12 @@ test("task API enforces independent reviews, prerequisite locks and section sett
   await assert.rejects(put(owner, { action: "technical" }), /separate reviewer/);
   await assert.rejects(put(manager, { action: "confirm" }), /technical approval/);
   await put(tech, { action: "technical" });
+  await assert.rejects(put(tech, { action: "return", message: "Fix" }), /current reviewer/);
+  await put(manager, { action: "return", message: "Recheck" });
+  assert.equal(current.status, "in_progress");
+  assert.equal(current.correction, "Recheck");
+  await put(owner, { status: "completed" });
+  await put(tech, { action: "technical" });
   await put(manager, { action: "confirm" });
   assert.equal(current.confirmed, manager.name);
   plan.decisions = [{ kind: "milestone", target: m.id, state: "Pending" }];
@@ -104,7 +119,11 @@ test("task API enforces independent reviews, prerequisite locks and section sett
 });
 
 test("rendered task and timeline controls follow settings and permissions", () => {
-  const imports = { "@/lib/projects": projects, "./ProjectForms": { dates: s => s }, "./ProjectGovernance": { NoteForm: () => null } };
+  const imports = { "./Attachments": {}, "./MilestoneSections": {}, "@/lib/projects": projects, "./ProjectForms": { dates: s => s }, "./ProjectGovernance": { NoteForm: () => null } };
+  imports["./Attachments"] = { FilePicker: () => null, Attachments: () => null };
+  imports["./MilestoneSections"] = load("../components/projects/MilestoneSections.tsx", {
+    ...imports, "@/lib/milestoneSections": sections,
+  });
   const { MilestoneTasks, MilestoneHistory } = load("../components/projects/MilestoneWork.tsx", imports);
   const { MilestoneTimeline } = load("../components/projects/MilestoneTimeline.tsx", imports);
   const render = (component, props) => renderToStaticMarkup(React.createElement(component, props));
@@ -114,6 +133,9 @@ test("rendered task and timeline controls follow settings and permissions", () =
   assert.equal(render(MilestoneTasks, { data, m: hidden, tasks: [] }), "");
   const existing = render(MilestoneTasks, { data, m: hidden, tasks: [{ ...t, canUpdate: true }] });
   assert.match(existing, /Start task/);
+  assert.match(existing, /Attach task files/);
+  const builder = render(imports["./MilestoneSections"].MilestoneSections, { m, data });
+  assert.match(builder, /Add custom section/);
   assert.doesNotMatch(existing, /New task/);
   assert.doesNotMatch(render(MilestoneTasks, { data, m, tasks: [t], locked: true }), /Start task|New task/);
   assert.equal(render(MilestoneTimeline, { project: p, rows: [hidden] }), "");
@@ -125,4 +147,103 @@ test("rendered task and timeline controls follow settings and permissions", () =
     milestoneActivity: [entry, { ...entry, milestoneId: "other", description: "Other assignment" }] } });
   assert.match(history, /Assigned task/);
   assert.doesNotMatch(history, /Other assignment/);
+});
+
+test("private fields stay hidden and required checks, optional submitted files and ownership gate completion", () => {
+  const privateSection = { visibility: "Management", editors: "Team", fields: [{ label: "Sensitive", kind: "Checkbox", required: true }] };
+  const publicSection = { visibility: "Team", editors: "Leads", fields: [{ kind: "Number", required: true, value: "0" }] };
+  const space = { sections: [privateSection, publicSection] };
+  const view = sections.visibleSpace(space, false);
+  assert.equal(view.privatePending, true);
+  assert.doesNotMatch(JSON.stringify(view), /Sensitive/);
+  assert.ok(!sections.mayFill(privateSection, false, true));
+  assert.ok(!sections.mayFill(publicSection, false, true, "other", "mine"));
+  assert.ok(sections.mayFill(publicSection, false, false, "mine", "mine"));
+  privateSection.fields[0].value = "yes";
+  assert.equal(sections.outstanding(space.sections).length, 0);
+  publicSection.fields.push({ kind: "Deliverable", versions: [{ review: { approved: false } }] });
+  assert.equal(sections.outstanding(space.sections).length, 1);
+});
+
+test("sections, task files, versioned corrections, independent decisions and locks use the work route", async () => {
+  let space;
+  const files = [], notices = [];
+  const db = {
+    milestone_spaces: {
+      findOne: async () => structuredClone(space),
+      updateOne: async (q, update) => { space = structuredClone(update.$set); },
+    },
+    milestone_files: { insertMany: async rows => files.push(...rows), findOne: async q => files.find(f => f.id === q.id) },
+  };
+  const plan = { ...p, status: "Active" };
+  const member = { _id: worker, name: "Member", execute: true };
+  const route = load("../app/api/projects/milestones/work/route.ts", {
+    "@/lib/api-middleware": { withAuth: f => f }, "@/lib/db": { connectDB: async () => {} },
+    "@/lib/projects": projects, "@/lib/milestoneSections": sections,
+    "@/lib/projectAccess": { ...access, getProject: async () => plan, visibleWorkstreams: u => u.streams },
+    "@/lib/projectMutation": { requireProject, projectFailure: e => { throw e; }, changeProject: (u,id,r,fn) => fn(plan,{}) },
+    "@/lib/projectNotifications": { notifyMilestones: async (...args) => notices.push(args) },
+    "@/lib/projectFiles": { readFiles: async form => form.getAll("file").map(name => ({ id: randomUUID(), bytes: Buffer.from("file"), name })),
+      download: f => f.name },
+    "@/models/Task": { default: { db: { collection: key => db[key] }, findOne: () => ({ session: async () => t }) } },
+  });
+  const post = async (user, args) => {
+    const form = new FormData();
+    for (const [k,v] of Object.entries({ project, milestone: m.id, revision: "0", ...args })) form.set(k,v);
+    const result = await route.POST({ user, formData: async () => form });
+    assert.equal(result.milestoneId, m.id);
+  };
+  const create = { action: "section", name: "Design", visibility: "Team", editors: "Team" };
+  await assert.rejects(post(member, create), /management/);
+  await post(manager, create);
+  await post(manager, { action: "layout", panel: "Tasks", direction: "up" });
+  assert.equal(space.layout[3], "Tasks");
+  const section = space.sections[0].id;
+  await post(manager, { section, action: "field", label: "Drawing", kind: "Deliverable", required: "on" });
+  const field = space.sections[0].fields[0].id;
+  const submit = { section, field, action: "submit", note: "CAD", file: "v1.pdf" };
+  const review = { section, field, action: "review", note: "Need changes", decision: "return" };
+  await assert.rejects(post({ ...member, streams: [] }, submit), /unavailable/);
+  await post(member, submit);
+  await assert.rejects(post(member, submit), /returned/);
+  await assert.rejects(post({ ...member, manage: true }, review), /independent/);
+  await post(manager, review);
+  await post(member, { ...submit, file: "v2.pdf" });
+  await post(manager, { ...review, note: "Accepted", decision: "approve" });
+  assert.equal(notices.length, 2);
+  assert.equal(sections.outstanding(space.sections).length, 0);
+  assert.deepEqual(space.sections[0].fields[0].versions.map(v => v.files[0].name), ["v1.pdf","v2.pdf"]);
+  await assert.rejects(post(manager, { action: "remove", section, field }), /empty/);
+  await assert.rejects(post(manager, { ...create, section, visibility: "Management" }), /visibility/);
+  const attach = { action: "attach", task, file: "task.pdf" };
+  await assert.rejects(post({ ...member, _id: "other" }, attach), /assignee/);
+  await post(member, attach);
+  assert.equal(space.attachments[0].task, task);
+  const get = user => route.GET({ user, nextUrl: { searchParams: new URLSearchParams({ project, file: files[0].id }) } });
+  assert.equal(await get(member), "v1.pdf");
+  assert.equal((await get({ ...member, streams: [] })).status, 404);
+  plan.decisions = [{ kind: "milestone", target: m.id, state: "Pending" }];
+  await assert.rejects(post(manager, create), /locked/);
+});
+
+test("scheduled reminders escalate once per threshold along active reporting lines", () => {
+  const org = load("../lib/organization.ts");
+  const { milestoneAlerts } = load("../lib/milestoneReminders.ts", { "./organization": org, "./projects": projects });
+  const positions = ["worker","lead","owner"].map((holder,i) => ({
+    holder, id: holder, rank: [7,5,3][i], parent: ["lead","owner",""][i], starts: "2020-01-01", ends: "",
+  }));
+  const plan = { ...p, members: positions.map(a => a.id), owner: "owner" };
+  const item = { ...t, positionId: "worker", assignedTo: { userId: "worker" }, dueDate: "2027-01-01" };
+  const run = day => milestoneAlerts(plan, positions, [item], [], new Date("2027-01-0" + day));
+  assert.deepEqual(run(1), []);
+  assert.deepEqual(run(2)[0].recipients, ["lead"]);
+  assert.equal(run(2)[0].id, run(3)[0].id);
+  assert.notEqual(run(2)[0].id, run(4)[0].id);
+  assert.deepEqual(run(4)[0].recipients, ["lead","owner"]);
+  item.status = "completed";
+  item.reviewSince = "2027-01-03";
+  assert.deepEqual(run(3), []);
+  assert.match(run(4)[0].message, /Technical/);
+  item.confirmed = "manager";
+  assert.deepEqual(run(4), []);
 });

@@ -1,3 +1,4 @@
+import { visibleSpace, type MilestoneSpace } from "./milestoneSections";
 import { discussionView } from "./projectConversations";
 import { gateReadiness } from "./projectGovernance";
 import { postHistory } from "./projectUpdates";
@@ -149,9 +150,9 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
       shared: { terms: share.terms, value: share.value, currency: share.currency } };
   }
   const streams = visibleWorkstreams(user, p);
-  const [records, { people, names, taskAssignees }, tasks, documents, folders, audit, roster, milestoneActivity] = await Promise.all([
+  const [records, { people, names, taskAssignees }, tasks, documents, folders, audit, roster, milestoneActivity, spaces] = await Promise.all([
     rights.finance ? actuals([p]) : [], directory(user, [p], true),
-    Task.find({ pathwayId: id, ...(streams && { milestoneId: { $in: streams } }) }).select("title description status priority positionId assignedTo.name assignedTo.userId dueDate milestoneId peerReview technicalApproval confirmed logs")
+    Task.find({ pathwayId: id, ...(streams && { milestoneId: { $in: streams } }) }).select("title description status priority positionId assignedTo.name assignedTo.userId dueDate milestoneId peerReview technicalApproval confirmed logs correction reviewSince")
       .sort({ createdAt: -1 }).lean<ProjectTask[]>(),
     files.find({ project: id, ...(rights.tier === 4 ? { technical: true } : {}) }).project<ProjectDoc>({ _id: 0, id: 1, name: 1, size: 1, date: 1, folder: 1, uploadedBy: 1, technical: 1 })
       .sort({ date: -1 }).toArray(),
@@ -163,6 +164,9 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
     }).project<NonNullable<ProjectDetail["milestoneActivity"]>[number]>({
       _id: 0, milestoneId: 1, actor: 1, at: 1, description: 1,
     }).sort({ revision: -1 }).toArray() : [],
+    member || rights.manage ? ProjectModel.db.collection("milestone_spaces")
+      .find({ project: id, milestone: { $in: streams || p.milestones.map(m => m.id) } })
+      .project<MilestoneSpace>({ _id: 0 }).toArray() : [],
   ]);
   for (const account of roster.staff) {
     if (p.memberPositions?.includes(account.positionId) && !people.some(a => a.positionId === account.positionId)) people.push(account);
@@ -183,7 +187,7 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
   project.assignments = p.assignments;
   project.departments = p.departments;
   return { ...common, project, people, externalPeople, documents, folders, audit, decisions, ledger,
-    workstreams: streams, milestoneActivity, taskAssignees,
+    workstreams: streams, milestoneActivity, taskAssignees, spaces: spaces.map(s => visibleSpace(s, rights.manage)),
     planPending: p.decisions?.some(d => d.state === "Pending" && ["gate", "plan"].includes(d.kind)),
     readiness: rights.manage ? await gateReadiness(p) : undefined,
     autoTeamUpdates: p.shares?.some(s => s.automatic?.updates), autoDocuments: p.shares?.some(s => s.automatic?.documents),
