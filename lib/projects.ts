@@ -155,6 +155,11 @@ export function phaseOf(p: Pick<Project, "status" | "phase">) {
   if (p.status === "Active" || p.status === "On Hold") return 3;
   return 1;
 }
+// Assignment is independent of permission to start or review work.
+export function canPlanTasks(project:Pick<Project,"phase"|"status"|"cancelled">,rights:Pick<ProjectRights,"manage">){
+  return rights.manage && !project.cancelled && openProject(project) && [1,2].includes(phaseOf(project));
+}
+
 export const openProject = (p: Pick<Project, "status">) => !["On Hold", "Archived", "Completed"].includes(p.status);
 
 export const businessDate = () => new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);

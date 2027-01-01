@@ -1,4 +1,4 @@
-import { openProject, milestoneWork, weightedProgress, type ProjectDetail, type Milestone, type LedgerRow, type ProjectTask } from "./projects";
+import { canPlanTasks, openProject, milestoneWork, weightedProgress, type ProjectDetail, type Milestone, type LedgerRow, type ProjectTask } from "./projects";
 import { outstanding } from "./milestoneSections";
 
 export function workSummary(data: ProjectDetail, m: Milestone) {
@@ -33,6 +33,9 @@ export function nextStep(data:ProjectDetail,m:Milestone) {
   if(data.rights.tier===5 || (data.workstreams && !data.workstreams.includes(m.id)))return;
   if(m.done)return {label:"View sign-off",panel:"Sign-off"} as const;
   if(m.inReview)return {label:"Track sign-off",panel:"Sign-off"} as const;
+  if(canPlanTasks(data.project,data.rights) && !data.planPending && !m.hiddenSections?.includes("Tasks") &&
+      !data.tasks.some(t=>t.milestoneId===m.id && t.status!=="cancelled"))
+    return {label:"Add a task",panel:"Tasks",task:"new"} as const;
   if(prerequisitePending(m,data.project.milestones))return {label:"View dependencies",panel:"Overview"} as const;
   const {issues,work,remaining,space}=workSummary(data,m);
   if(issues.length)return {label:"View open issues",panel:"Overview"} as const;

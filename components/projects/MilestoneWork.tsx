@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { uniquePeople, businessDate, type Milestone, type ProjectDetail, type ProjectTask, type Activity } from "@/lib/projects";
+import { canPlanTasks, uniquePeople, businessDate, type Milestone, type ProjectDetail, type ProjectTask, type Activity } from "@/lib/projects";
 import { field, TaskForm, plainButton, mainButton, dates } from "./ProjectForms";
 import { Attachments } from "./Attachments";
 import { TaskUpload, type WorkSave } from "./MilestoneSections";
@@ -25,23 +25,21 @@ export function MilestoneTasks({ focusTask, data, m, save, tasks, locked, busy, 
   useEffect(()=>{if(focusTask==="new")setCreating(true);},[focusTask]);
   const { project: p, rights } = data;
   const enabled = rights.execute && !locked;
-  const assign = enabled && rights.manage && !m.hiddenSections?.includes("Tasks");
+  const planning = canPlanTasks(p,rights) && !locked && !data.planPending && !m.done && !m.inReview;
+  const assign = (enabled || planning) && rights.manage && !m.hiddenSections?.includes("Tasks");
   const people = data.people.filter(person => {
     if (!p.members.includes(person.id) || !data.taskAssignees?.includes(person.positionId || person.id)) return false;
     const streams = p.workstreams?.filter(w => w.position === person.positionId);
     return !streams?.length || streams.some(w => w.milestone === m.id);
   });
-  if (!tasks.length && !assign) {
-    if (rights.manage && !locked && !m.hiddenSections?.includes("Tasks") && [1, 2].includes(p.phase || 1))
-      return <p className="text-sm text-slate-600">You can assign tasks once project work starts. {rights.finance && <a className="text-blue-700 underline" href="?tab=Governance">View project stages</a>}</p>;
-    return null;
-  }
+  if (!tasks.length && !assign) return null;
   return <section className="space-y-3">
     <header className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-semibold">Tasks ({tasks.length})</h3>
       {assign && (people.length ? <button className={mainButton} disabled={busy} onClick={() => setCreating(true)}>New task</button>
         : <span className="text-sm">Add an eligible member to assign work.</span>)}
     </header>
+    {planning && <p className="text-sm text-slate-600">Assigned tasks stay pending until project work starts.</p>}
     {(tasks.length>2 || query || filter!=="All") && <div className="flex gap-2 text-sm">
       <input type="search" className={field+" min-w-0"} aria-label="Find a task or person" placeholder="Find a task or person" value={query} onChange={e=>search(e.target.value)}/>
       <select className="rounded-lg border p-2" aria-label="Show tasks" value={filter} onChange={e=>choose(e.target.value)}>
@@ -86,11 +84,11 @@ export function MilestoneTasks({ focusTask, data, m, save, tasks, locked, busy, 
         {t.peerReview && <p className="break-words">Peer review · {t.peerReview}</p>}
         {t.technicalApproval && <p>Technical approval · {t.technicalApproval}</p>}
         {t.confirmed && <p>Management confirmation · {t.confirmed}</p>}
-        {canWork && open && rights.manage && alternatives.length > 0 && <form className="flex flex-wrap gap-2 items-end"
+        {((canWork && open) || (planning && t.status==="pending")) && rights.manage && alternatives.length > 0 && <form className="flex flex-wrap gap-2 items-end"
           onSubmit={e => {
             e.preventDefault();
             const to = new FormData(e.currentTarget).get("to");
-            if (confirm("Reassign this task and reset its status to pending?")) void change({ action: "reassign", to });
+            if (confirm(t.status==="pending" ? "Reassign this task?" : "Reassign this task and reset its status to pending?")) void change({ action: "reassign", to });
           }}>
           <label className="flex-1 min-w-0">Reassign to<select required className={field} name="to" defaultValue="">
             <option value="">Choose a member</option>

@@ -2,7 +2,7 @@
 
 import type { Panel } from "@/lib/milestoneSections";
 import { useEffect, useState } from "react";
-import { milestoneCode, openProject, businessDate, type Milestone, type ProjectTask, type ProjectDetail } from "@/lib/projects";
+import { canPlanTasks, milestoneCode, openProject, businessDate, type Milestone, type ProjectTask, type ProjectDetail } from "@/lib/projects";
 import { nextStep, stages, prerequisitePending, workSummary } from "@/lib/milestonePlanning";
 import { dates, plainButton } from "./ProjectForms";
 
@@ -128,7 +128,9 @@ export function MilestoneBoard({data,rows,status,select,updateTask,busy,query=""
   const columns = tasks ? taskStages : [...stages];
   const lanes = columns.filter(s=>!hidden.includes(s) && (empty || tasks || (s==="In review" && cards.some(c=>c.stage==="Ready for sign-off")) || cards.some(c=>c.stage===s)));
   const visible = cards.filter(c=>lanes.includes(c.stage));
-  const canAdd = (m:Milestone)=>data.rights.execute && data.rights.manage && !m.hiddenSections?.includes("Tasks") && !m.done && !m.inReview && !data.planPending && !prerequisitePending(m,data.project.milestones);
+  const planning=canPlanTasks(data.project,data.rights);
+  const canAdd = (m:Milestone)=>data.rights.manage && !m.hiddenSections?.includes("Tasks") && !m.done && !m.inReview && !data.planPending &&
+    (planning || data.rights.execute && !prerequisitePending(m,data.project.milestones));
   const sections = [...groups].filter(([id])=>visible.some(c=>groupKey(c)===id) ||
     (!mine && !query.trim() && (empty || (group==="Milestone" && rows.some(m=>m.id===id && canAdd(m))))));
   const dragged = cards.find(c=>c.id===drag);
@@ -148,8 +150,10 @@ export function MilestoneBoard({data,rows,status,select,updateTask,busy,query=""
     setHint(await updateTask({task:c.id,...patch}) ? "Moved to "+s : "Could not move this task. Check the project message.");
   }
   function recipient(c:Card,id:string) {
-    if(group!=="Owner" || !c.task || !c.task.canUpdate || !data.rights.manage || !data.rights.execute || busy ||
-      c.locked || id===c.ownerId || !["pending","in_progress"].includes(c.task.status)) return;
+    if(group!=="Owner" || !c.task || !data.rights.manage || busy || id===c.ownerId) return;
+    if(planning){
+      if(c.task.status!=="pending" || !canAdd(c.m))return;
+    }else if(!c.task.canUpdate || !data.rights.execute || c.locked || !["pending","in_progress"].includes(c.task.status))return;
     const eligible = data.people.filter(person=>{
       const key = person.positionId || person.id;
       const streams = data.project.workstreams?.filter(w=>w.position===person.positionId);
@@ -244,7 +248,7 @@ export function MilestoneBoard({data,rows,status,select,updateTask,busy,query=""
     {sort==="Manual" && <p className="text-xs text-slate-600">Drag cards within a group to set your order on this device.</p>}
     {hint && <p role="status" className="text-sm">{hint}</p>}
     {group!=="None" && sections.length>1 && <button className="text-sm text-blue-700" onClick={()=>collapse(closed.length?[]:sections.map(([id])=>id))}>{closed.length?"Expand all":"Collapse all"}</button>}
-    {!visible.length && <p className="text-sm text-slate-600">{tasks && !all.length ? data.rights.manage && !data.rights.execute ? "Tasks open when project work starts." : "No active tasks yet." : "No matching cards."}
+    {!visible.length && <p className="text-sm text-slate-600">{tasks && !all.length ? planning && !data.planPending ? "Use + Task to assign work before the project starts." : "No active tasks yet." : "No matching cards."}
       {(mine || hidden.length>0) && <button className="ml-2 text-blue-700" onClick={()=>{hide([]);setMine(false);}}>Reset view</button>}</p>}
     <div className="overflow-x-auto pb-3 space-y-4">
       {sections.map(([id,label])=>{

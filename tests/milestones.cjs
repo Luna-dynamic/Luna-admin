@@ -97,6 +97,38 @@ test("task API enforces independent reviews, prerequisite locks and section sett
   assert.equal(notices[1].recipient.userId, alternate);
   await assert.rejects(put(owner, { status: "in_progress" }), /assigned position/);
   await put(manager, { action: "reassign", to: worker });
+  const planner={...manager,execute:false};
+  const assignEarly=(patch={})=>route.POST({user:planner,json:async()=>({project,milestoneId:m.id,
+    to:worker,title:"Prepare",description:"Check",priority:"medium",due:"",...patch})});
+  plan.milestones=[{...m,dependsOn:["later"]},{...m,id:"later"}];
+  plan.phase=1;plan.status="Draft";
+  await assignEarly();
+  assert.equal(created.at(-1).assignedTo.userId,worker);
+  await assert.rejects(assignEarly({milestoneId:undefined}),/Choose a milestone/);
+  await assert.rejects(assignEarly({to:"9".repeat(24)}),/project member/);
+  await put(planner,{action:"reassign",to:alternate});
+  assert.equal(current.assignedTo.userId,alternate);
+  assert.equal(current.status,"pending");
+  await put(planner,{action:"reassign",to:worker});
+  await assert.rejects(put(planner,{status:"in_progress"}),/locked/);
+  await assert.rejects(put({...owner,execute:false},{status:"completed"}),/locked/);
+  await assert.rejects(put(planner,{action:"confirm"}),/locked/);
+  plan.phase=2;plan.status="Planning";
+  await assignEarly();
+  for(const kind of ["gate","plan","milestone"]){
+    plan.decisions=[{kind,state:"Pending",target:m.id}];
+    await assert.rejects(assignEarly(),/review/);
+    await assert.rejects(put(planner,{action:"reassign",to:alternate}),/locked|review/);
+  }
+  plan.decisions=[];
+  plan.status="On Hold";
+  await assert.rejects(assignEarly(),/unavailable/);
+  plan.status="Planning";
+  plan.milestones=[{...m,done:true}];
+  await assert.rejects(assignEarly());
+  plan.milestones=[{...m,hiddenSections:["Tasks"]}];
+  await assert.rejects(assignEarly(),/disabled/);
+  plan.phase=3;plan.status="Active";
   plan.milestones = [{ ...m, dependsOn: ["other"] }];
   await assert.rejects(put(owner, { status: "completed" }), /blocked/);
   plan.milestones = [{ ...m, hiddenSections: ["Tasks"] }];
@@ -130,6 +162,14 @@ test("rendered task and timeline controls follow settings and permissions", () =
   const data = { project: p, rights: manager, taskAssignees: [worker], people: [{ id: worker }] };
   const hidden = { ...m, hiddenSections: ["Tasks", "Timeline"] };
   assert.match(render(MilestoneTasks, { data, m, tasks: [] }), /New task/);
+  for(const phase of [1,2]){
+    const early={...data,project:{...p,phase,status:phase===1?"Draft":"Planning"},rights:{...manager,execute:false}};
+    const html=render(MilestoneTasks,{data:early,m,tasks:[t]});
+    assert.match(html,/New task/);
+    assert.doesNotMatch(html,/Start task|Submit for technical review/);
+    assert.doesNotMatch(render(MilestoneTasks,{data:{...early,rights:{manage:false,execute:false}},m,tasks:[]}),/New task/);
+    assert.doesNotMatch(render(MilestoneTasks,{data:early,m,tasks:[],locked:true}),/New task/);
+  }
   assert.equal(render(MilestoneTasks, { data, m: hidden, tasks: [] }), "");
   const existing = render(MilestoneTasks, { data, m: hidden, tasks: [{ ...t, canUpdate: true }] });
   assert.match(existing, /Start task/);

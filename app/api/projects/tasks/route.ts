@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
 import { connectDB } from "@/lib/db";
-import { deadline, type ProjectTask } from "@/lib/projects";
+import { canPlanTasks, deadline, type ProjectTask } from "@/lib/projects";
 import { visibleWorkstreams, rightsFor, projectPeople, isMember, canManageProjects, type StoredProject } from "@/lib/projectAccess";
 import { changeProject, requireProject, projectFailure } from "@/lib/projectMutation";
 import { assignTask } from "@/lib/taskActions";
@@ -58,13 +58,15 @@ async function create(request: Request) {
   async function assign(p?: StoredProject, session?: ClientSession) {
     if (p) {
       const rights = rightsFor(user, p);
-      requireProject(rights.manage && rights.execute, "Project work is unavailable at this phase.");
+      const planning = canPlanTasks(p,rights);
+      requireProject(rights.manage && (rights.execute || planning), "Task assignment is unavailable at this phase.");
+      requireProject(!planning || milestoneId, "Choose a milestone.", 400);
       requireProject(!p.decisions?.some(d => d.kind === "gate" && d.state === "Pending"), "A phase review is pending.", 409);
       requireProject(!p.baseline || milestoneId, "Choose a milestone.", 400);
       const milestone = p.milestones.find(m => m.id === milestoneId);
       requireProject(!milestone?.hiddenSections?.includes("Tasks"), "Task creation is disabled for this milestone.", 409);
-      requireProject(!milestoneId || milestone && !milestone.done && !milestone.dependsOn?.some(id =>
-        !p.milestones.some(m => m.id === id && m.done)), "Choose a milestone with completed prerequisites.", 400);
+      requireProject(!milestoneId || milestone && !milestone.done && (planning || !milestone.dependsOn?.some(id =>
+        !p.milestones.some(m => m.id === id && m.done))), "Choose a milestone with completed prerequisites.", 400);
       requireProject(!p.decisions?.some(d => d.state === "Pending" && (d.kind === "plan" ||
         d.kind === "milestone" && d.target === milestoneId)), "This milestone is under review.", 409);
     }
@@ -100,15 +102,17 @@ async function update(request: Request) {
   const { project, task, revision, status, action, message } = parsed.data;
   return changeProject(user, project, revision, async (p, session) => {
     const rights = rightsFor(user, p);
-    requireProject(rights.execute && !p.decisions?.some(d => d.kind === "gate" && d.state === "Pending"), "Work is locked.");
+    const planning = canPlanTasks(p,rights) && action === "reassign";
+    requireProject((rights.execute || planning) && !p.decisions?.some(d => d.kind === "gate" && d.state === "Pending"), "Work is locked.");
     const streams = visibleWorkstreams(user, p);
     const current = await Task.findOne({ _id: task, pathwayId: project, ...(streams && { milestoneId: { $in: streams } }) }).session(session).lean<ProjectTask>();
     requireProject(current, "Task unavailable.");
+    if(planning)requireProject(current.milestoneId && current.status==="pending","Only pending milestone tasks can be reassigned before work starts.",409);
     requireProject(!p.decisions?.some(d => d.state === "Pending" && (d.kind === "plan" ||
       d.kind === "milestone" && d.target === current.milestoneId)), "This work is under review.", 409);
     const milestone = p.milestones.find(m => m.id === current.milestoneId);
     requireProject(!current.milestoneId || milestone && !milestone.done &&
-      !milestone.dependsOn?.some(id => !p.milestones.some(m => m.id === id && m.done)),
+      (planning || !milestone.dependsOn?.some(id => !p.milestones.some(m => m.id === id && m.done))),
       "This milestone is closed or blocked.", 409);
     const own = String(current.assignedTo.userId) === String(user._id) &&
       (!current.positionId || current.positionId === user.organization?.selected);

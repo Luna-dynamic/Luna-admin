@@ -7,7 +7,7 @@ import { CalendarDays, History, CheckCircle2, ChevronDown, Columns3, List, Searc
 import Link from "next/link";
 import { Conversation } from "./ProjectDiscussion";
 import { Attachments, FilePicker } from "./Attachments";
-import { milestoneCode, uniquePeople, businessDate, openProject, type Milestone } from "@/lib/projects";
+import { canPlanTasks, milestoneCode, uniquePeople, businessDate, openProject, type Milestone } from "@/lib/projects";
 import { type Actions, DecisionCard } from "./ProjectGovernance";
 import { Drawer, panel, dates, mainButton, plainButton, Progress } from "./ProjectForms";
 import { PostCard } from "./ProjectUpdates";
@@ -201,6 +201,8 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
       const locked = !!gate || m.done || !!m.inReview || prerequisites;
       const lead = m.lead && data.people.find(person => person.positionId === m.lead);
       const responsible = uniquePeople(data.people.filter(person => (!lead || person.id !== lead.id) && m.responsible?.includes(person.positionId || person.id)));
+      const planning=canPlanTasks(p,rights);
+      const tasksLocked=!!gate || m.done || !!m.inReview || (!planning && prerequisites);
       const editable = scoped && openProject(p) && !locked && (rights.manage || data.member && !!data.selected &&
         (m.lead === data.selected || m.responsible?.includes(data.selected)));
       const baseline = p.baseline?.milestones.find(n => n.id === m.id);
@@ -245,7 +247,7 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
             visible={{
               Overview:true, Checklist:!!m.checklist?.length, Files:!!m.files?.length || !!editable,
               "Custom sections":scoped && !!(data.member || rights.manage) && (!!space?.sections.length || (rights.manage && openProject(p) && !m.done && !m.inReview && !gate)),
-              Tasks:scoped && (!!work.linked.length || !!(rights.manage && !locked && !m.hiddenSections?.includes("Tasks") && (rights.execute || [1,2].includes(p.phase || 1)))),
+              Tasks:scoped && (!!work.linked.length || !!(rights.manage && !tasksLocked && !m.hiddenSections?.includes("Tasks") && (rights.execute || planning))),
               "Sign-off":(scoped && !m.done) || !!m.finishedAt || !!m.evidence,
               Updates:!!posts.length, History:scoped && !m.hiddenSections?.includes("History"),
               Discussion:!!(data.member || rights.manage)
@@ -308,7 +310,7 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
               {scoped && (data.member || rights.manage) && <MilestoneSections data={data} m={m} save={save} busy={busy} locked={locked || !openProject(p)}/>}
             </>,
             "Tasks": <>
-              {scoped && <MilestoneTasks focusTask={detail?.task} save={save} m={m} tasks={work.linked} data={data} locked={locked} busy={busy} refresh={refresh} updateTask={updateTask}/>}
+              {scoped && <MilestoneTasks focusTask={detail?.task} save={save} m={m} tasks={work.linked} data={data} locked={tasksLocked} busy={busy} refresh={refresh} updateTask={updateTask}/>}
             </>,
             "Sign-off": <>
               {scoped && !m.done && <section className="space-y-2 rounded-lg bg-blue-50 p-4 text-sm">
