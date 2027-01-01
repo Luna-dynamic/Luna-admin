@@ -12,7 +12,7 @@ import { MilestoneTasks, MilestoneHistory, type TaskActions } from "./MilestoneW
 import { panels, type Panel } from "@/lib/milestoneSections";
 import { PanelOrder, MilestoneSections, type WorkSave } from "./MilestoneSections";
 import { Capacity, Planning } from "./MilestonePlanning";
-import { workSummary, weightedWork } from "@/lib/milestonePlanning";
+import { milestoneStage, prerequisitePending, stages, workSummary, weightedWork } from "@/lib/milestonePlanning";
 import { MilestoneBoard, ReportButtons } from "./MilestoneBoard";
 import { MilestoneTimeline } from "./MilestoneTimeline";
 
@@ -39,12 +39,10 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
     setFocus(id);
     requestAnimationFrame(() => document.getElementById("milestone-" + id)?.scrollIntoView({ block: "start" }));
   };
-  const status = (m: Milestone) => m.done ? "Complete" :
-    m.inReview ? "In review" :
-    m.blocked || m.dependsOn?.some(id => !list.find(n => n.id === id)?.done) ? "Blocked" :
-    m.due && m.due < today ? "Overdue" : m.start && m.start > today ? "Upcoming" : "Open";
-  const counts = ["Open", "Upcoming", "Blocked", "Overdue", "In review", "Complete"];
+  const states = new Map(list.map(m => [m.id,milestoneStage(data,m,today)]));
+  const status = (m: Milestone) => states.get(m.id)!;
   const external = rights.tier === 5;
+  const counts = external ? ["Open","Overdue","Complete"] : [...stages,"Overdue"];
   const canEdit = rights.edit || rights.canChange;
   const gate = data.planPending;
   const matches = (m: Milestone, key: string) => key === "Overdue" ? !m.done && !!m.due && m.due < today : status(m) === key;
@@ -59,7 +57,7 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
       </div>
     </header>
     <div>
-      <p className="text-sm">Milestones complete · {signed} of {list.length}</p>
+      <p className="text-sm">Milestones signed off · {signed} of {list.length}{!external && " · Weighted progress"}</p>
       <Progress value={p.progress}/>
       {!external && <><p className="text-sm mt-2">Weighted work progress{data.workstreams && " · visible workstreams"}</p><Progress value={weightedWork(data)}/></>}
     </div>
@@ -94,7 +92,8 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
         return saveWork(form);
       };
       const review = decisions.filter(d => d.kind === "milestone" && d.target === m.id).at(-1);
-      const locked = !!gate || m.done || !!m.inReview || state === "Blocked";
+      const prerequisites = prerequisitePending(m,list);
+      const locked = !!gate || m.done || !!m.inReview || prerequisites;
       const lead = m.lead && data.people.find(person => person.positionId === m.lead);
       const responsible = data.people.filter(person => m.responsible?.includes(person.positionId || person.id));
       const editable = scoped && openProject(p) && !locked && (rights.manage || data.member && !!data.selected &&
@@ -108,8 +107,8 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
           <span className="flex-1 min-w-0"><b className="break-words">{m.title}</b>
             <span className="block text-sm text-slate-600 mt-1">{m.start && dates(m.start) + " – "}{dates(m.due)}
               {lead && " · " + lead.name}</span></span>
-          <span className={"shrink-0 rounded-md px-2 py-1 text-xs font-semibold " + (state === "Complete" ?
-            "bg-sky-50 text-blue-800" : ["Blocked", "Overdue"].includes(state) ? "bg-red-50 text-red-800" : "bg-blue-50 text-slate-700")}>{state}{state !== "Overdue" && matches(m, "Overdue") && " · Overdue"}</span>
+          <span className={"shrink-0 max-w-[45%] rounded-md px-2 py-1 text-xs font-semibold " + (state === "Complete" ?
+            "bg-sky-50 text-blue-800" : state === "Blocked" || matches(m,"Overdue") ? "bg-red-50 text-red-800" : "bg-blue-50 text-slate-700")}>{state}{matches(m, "Overdue") && " · Overdue"}</span>
         </button>
         {scoped && work.progress !== undefined && <div className="space-y-1">
           <p className="text-xs text-slate-600">Work progress · requirements, tasks and reviews</p>
@@ -159,7 +158,7 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
             "Sign-off": <>
               {scoped && !m.done && <section className="space-y-2 rounded-lg bg-blue-50 p-4 text-sm">
                 <h3 className="font-semibold">Completion requirements</h3>
-                {state === "Blocked" && <p>Finish the prerequisites above first.</p>}
+                {prerequisites && <p>Finish the prerequisites above first.</p>}
                 {!!work.checks && <p>Checklist · {work.checked}/{work.checks}</p>}
                 {!!work.active.length && <>
                   <p>Tasks completed · {work.completed.length}/{work.active.length}</p>

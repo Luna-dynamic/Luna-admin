@@ -11,7 +11,7 @@ export function milestoneReport(data: ProjectDetail, rows: Milestone[], status: 
   const person = (key?:string) => key && data.people.find(a => a.positionId === key)?.name || "Management";
   const tables: Report["tables"] = [
     { name: "Milestones", rows: [["Milestone","Lead","Start","Due","Status","Weight","Work %","Signed by"],
-      ...allowed.map(m => [m.title,person(m.lead),m.start || "",m.due,status(m),m.weight || 1,
+      ...allowed.map(m => [m.title,person(m.lead),m.start || "",m.due,status(m) + (!m.done && m.due && m.due<businessDate() ? " - Overdue" : ""),m.weight || 1,
         m.done ? 100 : workSummary(data,m).work.progress ?? "",m.signedBy || ""])] },
     { name: "Tasks", rows: [["Milestone","Task","Assignee","Due","Status","Hours","Weight","Technical","Management"],
       ...data.tasks.filter(t => names.has(t.milestoneId || "")).map(t => [names.get(t.milestoneId!)!,t.title,t.assignedTo.name,

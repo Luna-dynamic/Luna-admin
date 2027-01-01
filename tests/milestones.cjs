@@ -257,6 +257,13 @@ test("relative milestone weights, task estimates, scoped spend and capacity are 
   const data = { project: { milestones: [done,m] }, tasks:[complete,open],blockers:[] };
   assert.equal(analytics.workSummary(data,m).work.progress,75);
   assert.equal(analytics.weightedWork(data),94);
+  const stage = (patch,changes={}) => analytics.milestoneStage({ ...data,rights:{tier:3}, ...changes },{ ...m,...patch },"2027-05-01");
+  assert.equal(stage({}),"In progress");
+  assert.equal(stage({}, { tasks:[complete] }),"Ready for sign-off");
+  assert.equal(stage({inReview:true}),"In review");
+  assert.equal(stage({done:true}),"Complete");
+  assert.equal(stage({}, { blockers:[{kind:"Issue",milestone:m.id}] }),"Blocked");
+  assert.equal(stage({}, { workstreams:[] }),"Open");
   assert.equal(analytics.workSummary({ ...data,tasks:[],blockers:[{kind:"Issue",milestone:m.id}] },m).ready,false);
   const costs = analytics.milestoneCosts({ ...m,allocation:20 },[
     { milestone:m.id,amount:12,kind:"OpEx" }, { milestone:m.id,amount:2,kind:"PO" },
@@ -285,7 +292,7 @@ test("board and both export formats use only the allowed records", async () => {
   const data = { project:{ ...p, name:"Test",budgetCurrency:"KES" },people:[],rights:{finance:false},workstreams:[m.id],
     tasks:[{ ...t,status:"in_progress" }],blockers:[],ledger:[] };
   const rows = [{ ...m,title:"=10+1 & notes" },{ ...m,id:"outside",title:"Excluded" }];
-  const html = renderToStaticMarkup(React.createElement(board.MilestoneBoard,{ data,rows,status:()=> "Open" }));
+  const html = renderToStaticMarkup(React.createElement(board.MilestoneBoard,{ data,rows,status:m=>planning.milestoneStage(data,m,"2027-01-01") }));
   assert.match(html,/In progress · 1/);
   const report = reports.milestoneReport(data,rows,()=> "Open");
   assert.doesNotMatch(JSON.stringify(report),/Excluded|Budget/);

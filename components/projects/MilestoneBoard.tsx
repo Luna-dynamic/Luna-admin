@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { businessDate, type Milestone, type ProjectDetail } from "@/lib/projects";
-import { workSummary } from "@/lib/milestonePlanning";
+import { stages, workSummary } from "@/lib/milestonePlanning";
 import { dates, plainButton, Progress } from "./ProjectForms";
 
 type Props = { data: ProjectDetail; rows: Milestone[]; status: (m: Milestone) => string };
@@ -39,21 +39,16 @@ export function ReportButtons({ data, rows, status }: Props) {
 }
 
 export function MilestoneBoard({data,rows,status,select}: Props & {select:(id:string)=>void}) {
-  const groups = ["Upcoming","Open","In progress","Blocked","In review","Complete"];
   const cards = rows.map(m=>{
     const visible = !data.workstreams || data.workstreams.includes(m.id);
-    const {work,issues} = workSummary(data,m);
-    const state = status(m);
-    const started = work.progress || work.linked.some(t=>["in_progress","completed"].includes(t.status));
-    const column = ["Blocked","In review","Complete"].includes(state) ? state :
-      visible && issues.length ? "Blocked" : visible && started ? "In progress" : state==="Upcoming" ? state : "Open";
-    return {m,column,visible,work};
+    return {m,column:status(m),visible,work:workSummary(data,m).work};
   });
   return <div>
     <p className="text-sm text-slate-600 mb-3">Open a card to manage work. Cards move automatically as work and approvals change.</p>
     <div className="flex gap-3 overflow-x-auto pb-4 snap-x">
-      {groups.map(group=>{
+      {stages.map(group=>{
         const items = cards.filter(c=>c.column===group);
+        if (!items.length) return null;
         return <section key={group} className="shrink-0 snap-start w-60 rounded-xl bg-slate-100 p-3 space-y-3">
           <h3 className="text-sm font-semibold flex items-center gap-2">
             <span className={"rounded-full h-2 w-2 "+(group==="Complete"?"bg-emerald-600":group==="Blocked"?"bg-red-600":"bg-blue-500")}/>

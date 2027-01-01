@@ -11,6 +11,24 @@ export function workSummary(data: ProjectDetail, m: Milestone) {
   return { space, remaining, work, issues, ready: work.ready && !issues.length };
 }
 
+export const stages = ["Upcoming","Open","In progress","Blocked","Ready for sign-off","In review","Complete"] as const;
+export function prerequisitePending(m: Milestone, list: Milestone[]) {
+  return !!m.blocked || !!m.dependsOn?.some(id => !list.find(n => n.id === id)?.done);
+}
+
+export function milestoneStage(data: ProjectDetail, m: Milestone, today: string): typeof stages[number] {
+  if (m.done) return "Complete";
+  if (m.inReview) return "In review";
+  if (prerequisitePending(m,data.project.milestones)) return "Blocked";
+  if (data.rights.tier !== 5 && (!data.workstreams || data.workstreams.includes(m.id))) {
+    const { work, issues } = workSummary(data,m);
+    if (issues.length) return "Blocked";
+    if (work.progress === 100) return "Ready for sign-off";
+    if (work.progress || work.active.some(t => t.status !== "pending")) return "In progress";
+  }
+  return m.start && m.start > today ? "Upcoming" : "Open";
+}
+
 export function weightedWork(data: ProjectDetail) {
   return weightedProgress(data.project.milestones.filter(m => !data.workstreams || data.workstreams.includes(m.id)),
     m => m.done ? 100 : workSummary(data,m).work.progress ?? 0);
