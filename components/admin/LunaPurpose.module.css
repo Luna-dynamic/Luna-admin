@@ -13,7 +13,7 @@
 
 .footer button { cursor: pointer; }
 .footer button:focus-visible { outline: 2px solid #fbbf24; outline-offset: -3px; }
-.reader, .control, .header, .statement, .statement strong, .dialog h2 {
+.reader, .header, .statement, .statement strong, .dialog h2 {
   display: flex;
   align-items: center;
 }
@@ -56,7 +56,7 @@
   text-transform: uppercase;
 }
 .statement + .statement strong { color: #8ae2e1; }
-.control, .header button {
+.header button {
   display: grid;
   place-items: center;
   width: 44px;
@@ -64,7 +64,7 @@
   color: #cbd5e1;
   flex: none;
 }
-.control:hover, .header button:hover { background: #ffffff14; color: white; }
+.header button:hover { background: #ffffff14; color: white; }
 @keyframes scrollLeft {
   from { transform: translateX(0); }
   to { transform: translateX(-50%); }

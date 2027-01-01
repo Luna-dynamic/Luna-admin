@@ -17,16 +17,16 @@ function renderFooter(){
   return renderToStaticMarkup(React.createElement(exports.default));
 }
 
-test("the dashboard footer scrolls identical copies with a single readable dialog and pause control",()=>{
+test("the dashboard footer scrolls identical copies with a single readable dialog and no playback buttons",()=>{
   const html=renderFooter();
   const groups=[...html.matchAll(/<span class="group">([\s\S]*?)(?=<span class="group">|<\/span><\/span><\/button>)/g)];
-  assert.match(html,/animation-play-state:running/);
+  assert.doesNotMatch(html,/animation-play-state:paused/);
   const css=fs.readFileSync(require.resolve("../components/admin/LunaPurpose.module.css"),"utf8");
   assert.match(css,/animation: scrollLeft 48s linear infinite/);
   assert.doesNotMatch(css,/animation: none|animation-play-state: paused/);
   assert.equal(groups.length,2);
   assert.equal(groups[0][1],groups[1][1]);
-  assert.match(html,/aria-label="Pause scrolling"/);
+  assert.equal(html.split("<dialog")[0].match(/<button/g).length,1);
   assert.match(html,/aria-haspopup="dialog"/);
   assert.equal(html.split("<dialog").length,2);
   assert.match(html,/class="window" aria-hidden="true"/);
