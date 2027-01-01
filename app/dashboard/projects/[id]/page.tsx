@@ -1,4 +1,5 @@
 "use client";
+import { PersonName } from "@/components/projects/PersonName";
 
 import { useEffect, useRef, useState, Suspense } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -137,7 +138,7 @@ function Details() {
         </>}
         {shared?.terms === "revenue" && <p>Agreed revenue share {shared.value}%</p>}
         {shared?.terms === "billing" && <p>Agreed milestone billing {money(shared.value!, shared.currency || "")}</p>}
-        <Updates latest data={data} compose={() => compose()}/>
+        <Updates latest data={data} refresh={refresh} compose={() => compose()}/>
         <h2 className="font-semibold">Milestone timeline</h2>
         {p.milestones.map(m => <Link href={"?tab=Milestones&milestone=" + m.id} key={m.id} className="flex flex-wrap gap-3 justify-between border-t pt-3 text-sm hover:text-blue-700">
           <span>{m.title}</span><span>{m.done ? "Complete" : "Planned"} · {dates(m.due)}</span>
@@ -151,7 +152,7 @@ function Details() {
             ...(!external ? [["Owner", p.ownerName || "Owner needs reassignment"], ["Start", dates(p.start)], ["Target", dates(p.end)],
               ["Updates", data.posts.length],
               ["Members", p.members.length]] : [])].map(([key, value]) =>
-            <div key={key} className="flex justify-between gap-2"><dt className="text-slate-500">{key}</dt><dd>{value}</dd></div>)}
+            <div key={key} className="flex justify-between gap-2"><dt className="text-slate-500">{key}</dt><dd>{key==="Owner" && p.ownerName ? <PersonName id={p.owner} name={p.ownerName}/> : value}</dd></div>)}
         </dl>
         {rights.canRequest && !p.locked && <Link className={plainButton} href="?tab=Governance">Check approval requirements</Link>}
         {data.decisions.some(d => d.canDecide) && !external && <Link className={mainButton} href="?tab=Governance">Review decisions</Link>}
@@ -163,7 +164,7 @@ function Details() {
     {tab === "Sharing" && <Sharing {...actions}/>}
     {tab === "Conversations" && <Conversation data={data} focus={search.get("comment") || undefined}
       publish={form => save("/conversations", form)}/>}
-    {tab === "Updates" && <Updates data={data} compose={() => compose()}/>}
+    {tab === "Updates" && <Updates data={data} refresh={refresh} compose={() => compose()}/>}
     {tab === "Management" && <ManagementPanel {...actions} decisionId={search.get("decision") || ""}/>}
     {tab === "Milestones" && <Milestones {...actions} refresh={refresh} saveWork={form => save("/milestones/work", form)}
       updateTask={payload => save("/tasks", { project: p.id, revision: p.revision, ...payload }, "PUT")} key={search.get("milestone") || ""}

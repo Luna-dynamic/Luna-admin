@@ -1,4 +1,5 @@
 "use client";
+import { PersonName } from "./PersonName";
 
 import { useEffect, useState, type ReactNode } from "react";
 import { uniquePeople, charterFields, phases, sharesMilestone, type AutomaticSharing, type ProjectDetail, type Decision, type Charter } from "@/lib/projects";
@@ -48,7 +49,7 @@ export function CompletedTasks({data,id}:{data:ProjectDetail;id:string}) {
       {completed.map(t=><li key={t._id} className="flex items-start gap-2 py-2">
         <span aria-hidden="true" className="font-semibold text-emerald-700">✓</span>
         <span className="min-w-0 flex-1 break-words text-emerald-950">{t.title}
-          <span className="block text-xs text-slate-600">{t.assignedTo.name} · {t.confirmed && t.technicalApproval ? "Approved" : "Awaiting approval"}</span>
+          <span className="block text-xs text-slate-600"><PersonName id={t.assignedTo.userId} name={t.assignedTo.name}/> · {t.confirmed && t.technicalApproval ? "Approved" : "Awaiting approval"}</span>
         </span>
       </li>)}
     </ul> : <p className="text-slate-500">No completed tasks yet.</p>}
@@ -63,7 +64,7 @@ export function DecisionCard({ decision: d, data, send, busy, inline }: Actions 
       <h3 className="font-semibold">{d.title}</h3>
       <span className={d.state === "Approved" ? "text-blue-800" : d.state === "Rejected" ? "text-red-700" : "text-slate-600"}>{d.state}</span>
     </header>
-    <p className="text-sm text-slate-600">{[d.requestedBy, dates(d.at)].filter(Boolean).join(" · ")}</p>
+    <p className="text-sm text-slate-600">{d.requestedBy && <PersonName id={d.requester} name={d.requestedBy}/>} {dates(d.at)}</p>
     {d.state === "Pending" && <p className="text-sm font-medium text-blue-800">{d.canDecide ? "Your review is needed" :
       d.kind === "milestone" && !d.reviewer ? "No independent project manager is available. An independent Super Admin can use System → Approval overrides while the project is open." :
       d.canEdit ? "Your request · awaiting " + d.reviewer : "Awaiting " + (d.reviewer || "your organization’s approval")}</p>}

@@ -1,4 +1,5 @@
 "use client";
+import { PersonName } from "./PersonName";
 
 import { type ReactNode, useEffect, useState } from "react";
 import { Entry, Road, Groups, Feed } from "./MilestoneRoadmap";
@@ -255,7 +256,7 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
               <span className="block font-semibold break-words text-slate-900">{m.title}</span>
               <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600">
                 {m.due && <span className={overdue ? "text-rose-700" : ""}>{m.start ? dates(m.start) + " – " : "Due "}{dates(m.due)}</span>}
-                {lead && <span className="break-words">{lead.name}</span>}
+                {lead && <span className="break-words"><PersonName id={lead.id} name={lead.name}/></span>}
                 {scoped && !!work.active.length && <span>{work.confirmed.length}/{work.active.length} tasks</span>}
                 {percent !== undefined && <span className="sm:hidden">{percent}%</span>}
               </span>
@@ -301,8 +302,8 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
                 })}
               </div>}
               {m.createdBy && <p className="text-sm text-slate-600">Created by {m.createdBy} · {dates(m.createdAt || "")}</p>}
-              {lead && <p className="text-sm">Lead · {lead.name}</p>}
-              {!!responsible.length && <p className="text-sm">Team · {responsible.map(a=>a.name).join(", ")}</p>}
+              {lead && <p className="text-sm">Lead · <PersonName id={lead.id} name={lead.name}/></p>}
+              {!!responsible.length && <p className="text-sm">Team · {responsible.map(a=><span className="mr-3" key={a.id}><PersonName id={a.id} name={a.name}/></span>)}</p>}
               {!external && <p className="text-sm text-slate-500">Weight · {m.weight || 1}{!!delta && " · " + Math.abs(delta) + " days " + (delta > 0 ? "later" : "earlier") + " than planned"}</p>}
               {!m.acceptance && !m.createdBy && !lead && !responsible.length && external && <p>{state}</p>}
             </>,
@@ -381,7 +382,7 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
               {m.evidence && <p className="text-sm whitespace-pre-wrap">{m.evidence}</p>}
             </>,
             "Updates": <>
-              {posts.map(entry => <PostCard key={entry.id} post={entry} data={data}/>)}
+              {posts.map(entry => <PostCard key={entry.id} post={entry} data={data} refresh={refresh}/>)}
             </>,
             "History": <>
               {scoped && !m.hiddenSections?.includes("History") && <MilestoneHistory data={data} m={m}/>}

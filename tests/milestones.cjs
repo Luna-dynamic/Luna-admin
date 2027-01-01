@@ -11,7 +11,7 @@ function load(file, imports = {}) {
   const { outputText } = ts.transpileModule(fs.readFileSync(require.resolve(file), "utf8"), {
     fileName: file, compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   });
-  new Function("exports", "require", outputText)(exports, key => imports[key] ?? require(key));
+  new Function("exports", "require", outputText)(exports, key => imports[key] ?? (key==="./PersonName"?load("../components/projects/PersonName.tsx"):require(key)));
   return exports;
 }
 const sections = load("../lib/milestoneSections.ts");
@@ -760,4 +760,69 @@ test("saved roadmaps belong to the manager and selected position, and exclude pr
   await assert.rejects(post("removeTemplate","two"),/unavailable/);
   await post("removeTemplate");
   assert.equal(docs.size,0);
+});
+
+test("update edits verify the original author, preserve sharing and files, and reject stale saves",async()=>{
+  const id=randomUUID(), author={_id:worker,name:"Pat",tier:4};
+  const post={id,project,author:"Pat",title:"Original",message:"First",kind:"Progress",revision:4,
+    audiences:["team"],files:[{id:randomUUID(),name:"proof"}],links:[],milestone:m.id,at:"2027-01-01"};
+  let events=[{revision:4,actorId:worker,evidence:{post:id}}];
+  const cursor=rows=>({sort(){return this},project(){return this},toArray:async()=>structuredClone(rows)});
+  const records={find:()=>cursor([post]),findOne:async()=>structuredClone(post),
+    updateOne:async(filter,patch)=>{
+      assert.equal(filter.id,id);
+      assert.equal(filter.project,project);
+      Object.assign(post,patch.$set);
+      post.editVersion=(post.editVersion||0)+patch.$inc.editVersion;
+      return {modifiedCount:1};
+    }};
+  const updates=load("../lib/projectUpdates.ts",{
+    "./projects":projects,"./projectAccess":{...access,projectShare:()=>null},"./projectMutation":{requireProject},
+    "@/models/Project":{default:{db:{collection:key=>key==="project_audit"?{find:()=>cursor(events)}:records}}}
+  });
+  const plan={...p,revision:5,status:"Active"};
+  const edit=updates.editInput.parse({id,title:"Fixed",message:"Correction",kind:"Risk",editVersion:"0",links:[],
+    recipients:["unwanted"],files:[],audiences:["guests"],milestone:"different"});
+  assert.equal((await updates.postHistory(author,plan))[0].canEdit,true);
+  const sameName={...author,_id:manager._id};
+  assert.equal((await updates.postHistory(sameName,plan))[0].canEdit,false);
+  await assert.rejects(updates.editUpdate(sameName,plan,{},edit),/author/);
+  await assert.rejects(updates.editUpdate(author,{...plan,status:"On Hold"},{},edit),/author/);
+  await assert.rejects(updates.editUpdate(author,plan,{},{...edit,kind:"Decision"}),/managers/);
+  events[0].revision=3;
+  await assert.rejects(updates.editUpdate(author,plan,{},edit),/author/);
+  events[0].revision=4;
+  const result=await updates.editUpdate(author,plan,{},edit);
+  assert.equal(result.evidence.before.title,"Original");
+  assert.equal(post.message,"Correction");
+  assert.equal(post.authorId,worker);
+  assert.ok(post.editedAt);
+  assert.equal(post.revision,4);
+  assert.deepEqual(post.audiences,["team"]);
+  assert.equal(post.files[0].name,"proof");
+  assert.equal(post.milestone,m.id);
+  await assert.rejects(updates.editUpdate(author,plan,{},edit),/changed/);
+  events=[];
+  await updates.editUpdate(author,plan,{},{...edit,editVersion:1});
+  assert.equal(post.editVersion,2);
+});
+
+test("update cards pair names with photos and open an editor with the previous text and links",()=>{
+  const {PostCard,UpdateComposer}=load("../components/projects/ProjectUpdates.tsx",{
+    "@/lib/projects":projects,"./ProjectForms":{Drawer:({children})=>children},"./Attachments":{Attachments:()=>null}
+  });
+  const data={project:p,rights:manager,shares:[]};
+  const post={id:randomUUID(),canEdit:true,author:"Taylor Doe",authorId:worker,title:"Build report",kind:"Risk",
+    at:"2027-01-01",message:"Original message",nextSteps:"Verify",links:["https://example.com/report"],files:[]};
+  const render=props=>renderToStaticMarkup(React.createElement(PostCard,{data,post:{...post,...props}}));
+  const html=render({});
+  assert.match(html,/Edit<\/button>/);
+  assert.ok(html.includes("/api/user/photo?id="+worker));
+  assert.equal(html.split("Taylor Doe").length,2);
+  const fallback=render({authorId:undefined,canEdit:false});
+  assert.doesNotMatch(fallback,/api\/user\/photo|Edit<\/button>/);
+  assert.match(fallback,/>TD</);
+  const editor=renderToStaticMarkup(React.createElement(UpdateComposer,{data,original:post}));
+  for(const value of ["Build report","Original message","Verify","https://example.com/report","Save changes"])assert.ok(editor.includes(value));
+  assert.doesNotMatch(editor,/name="audiences"|name="milestone"|Publish update/);
 });

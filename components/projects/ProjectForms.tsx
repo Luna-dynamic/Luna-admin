@@ -1,4 +1,5 @@
 "use client";
+import { PersonName, PersonPhoto } from "./PersonName";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { teamChoices } from "@/lib/projectTeam";
@@ -228,7 +229,7 @@ export function ProjectForm({ people: directory, close, saved, project, admin, i
               <label key={key(p)} className="flex items-center gap-2 py-2">
                 <input type="checkbox" disabled={owner === key(p)} checked={owner === key(p) || members.includes(key(p))}
                   onChange={e => membership(owner || "", e.target.checked ? [...members, key(p)] : members.filter(m => !people.some(a=>a.id===p.id && key(a)===m)))}/>
-                {label(p)}
+                <PersonName id={p.id} name={label(p)}/>
               </label>)}
           </div>
         </fieldset>
@@ -348,7 +349,7 @@ function Departments({ departments, people, change }: {
                 aria-label={person.name + " in " + d.name} onChange={e => update(d, {
                   members: e.target.checked ? [...d.members, key] : d.members.filter(k => k !== key),
                   roles: d.roles?.filter(r => r.key !== key),
-                })}/>{person.name}</label>
+                })}/><PersonName id={person.id} name={person.name}/></label>
               {selected && <div className="pl-5 mt-2 space-y-2">
                 <input className={field} aria-label={"Role for " + person.name + " in " + d.name} placeholder="Department role"
                   value={role?.title || ""} maxLength={120} onChange={e => edit({ title: e.target.value })}/>
@@ -384,6 +385,8 @@ export function SectionOptions({ hidden = [], change }: {
 export function TaskForm({ people, close, saved, project, milestones, initialMilestone }: Props & { project?: string; milestones?: Milestone[]; initialMilestone?: string }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [target,setTarget]=useState("");
+  const assignee=people.find(p=>(p.positionId||p.id)===target);
   return <Drawer title={project ? "New project task" : "New standalone task"} close={close}>
     <form className="space-y-4" onSubmit={async e => {
       e.preventDefault();
@@ -403,10 +406,12 @@ export function TaskForm({ people, close, saved, project, milestones, initialMil
       </select></label>}
       <label className="block">Task name<input required className={field} name="title" maxLength={200}/></label>
       <label className="block">Instructions<textarea required className={field} name="description" rows={5} maxLength={2000}/></label>
-      <label className="block">Assign to<select className={field} required name="to">
+      <label className="block">Assign to<span className="flex gap-2 items-center">
+        {assignee && <PersonPhoto id={assignee.id} name={assignee.name}/>}
+        <select className={field} required name="to" value={target} onChange={e=>setTarget(e.target.value)}>
         <option value="">Choose member</option>
         {uniquePeople(people).map(p => <option key={p.positionId || p.id} value={p.positionId || p.id}>{p.name}</option>)}
-      </select></label>
+      </select></span></label>
       <div className="grid grid-cols-2 gap-3">
         <label>Due date<input type="date" name="due" className={field} defaultValue={milestones?.find(m => m.id === initialMilestone)?.due}/></label>
         <label>Priority<select className={field} defaultValue="medium" name="priority">

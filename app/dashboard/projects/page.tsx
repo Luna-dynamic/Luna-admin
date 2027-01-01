@@ -1,4 +1,5 @@
 "use client";
+import { PersonName } from "@/components/projects/PersonName";
 
 import { WorkNavigation } from "@/components/admin/WorkNavigation";
 import { useAuth } from "@/context/AuthContext";
@@ -94,7 +95,7 @@ export default function ProjectsPage() {
             <p className="text-sm text-slate-600 line-clamp-2 mt-2">{p.description}</p>
             </div>
           </div>
-          {!p.sharedView && <div className="flex flex-wrap gap-3 justify-between text-sm"><span>{owner(p)}</span><span className="flex gap-1 items-center"><Users size={16}/>{p.members.length} members</span></div>}
+          {!p.sharedView && <div className="flex flex-wrap gap-3 justify-between text-sm"><span>{owner(p) && p.ownerName ? <PersonName id={p.owner} name={p.ownerName}/> : owner(p)}</span><span className="flex gap-1 items-center"><Users size={16}/>{p.members.length} members</span></div>}
           <HealthBar project={p}/>
           <Progress value={p.progress}/>
           <p className="text-sm">{p.milestones.filter(m => m.done).length} of {p.milestones.length} milestones complete

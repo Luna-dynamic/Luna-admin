@@ -1,4 +1,5 @@
 "use client";
+import { PersonPhoto, PersonName } from "./PersonName";
 
 import type { Panel } from "@/lib/milestoneSections";
 import { useEffect, useState } from "react";
@@ -182,7 +183,6 @@ export function MilestoneBoard({data,rows,status,select,updateTask,busy,query=""
     const late = !!c.due && c.due<today && c.stage!=="Complete";
     const finished = c.stage==="Complete" && !c.task && c.m.finishedAt;
     const date = finished || c.due;
-    const initials = c.owner.split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();
     const manual = sort==="Manual" && dragged && dragged.stage===c.stage && groupKey(dragged)===groupKey(c);
     const step = !c.task && nextStep(data,c.m);
     return <article key={c.id}
@@ -210,7 +210,7 @@ export function MilestoneBoard({data,rows,status,select,updateTask,busy,query=""
         </span>}
         <span className="flex flex-wrap gap-2 items-center justify-between text-xs">
           <span title={c.owner} className="flex min-w-0 items-center gap-1.5">
-            <span aria-hidden="true" className="grid h-7 w-7 place-items-center shrink-0 rounded-full bg-indigo-50 font-semibold text-indigo-800">{c.ownerId?initials:"–"}</span>
+            {c.ownerId && <PersonPhoto id={c.ownerId} name={c.owner}/>}
             <span className="truncate max-w-36">{c.owner}</span>
           </span>
           {date && <span className={finished?"text-emerald-700":late?"text-red-700":"text-slate-600"}>{finished?"✓ ":late?"Late · ":"Due "}{dates(date)}</span>}
@@ -257,7 +257,7 @@ export function MilestoneBoard({data,rows,status,select,updateTask,busy,query=""
         const add = m && canAdd(m);
         return <section key={id} className="space-y-2">
           {group!=="None" && <header className="sticky left-0 flex items-center justify-between gap-2 bg-white border rounded-lg px-3 py-2 text-sm">
-            <button className="font-semibold text-left break-words" aria-expanded={!closed.includes(id)} onClick={()=>collapse(toggle(closed,id))}>{closed.includes(id)?"▸ ":"▾ "}{label} · {items.length}</button>
+            <button className="font-semibold text-left break-words" aria-expanded={!closed.includes(id)} onClick={()=>collapse(toggle(closed,id))}>{closed.includes(id)?"▸ ":"▾ "}{group==="Owner" && id!=="no-owner"?<PersonName id={id} name={label}/>:label} · {items.length}</button>
             {add && m && <button className="shrink-0 text-blue-700" onClick={()=>select(m.id,"Tasks","new")}>+ Task</button>}
           </header>}
           {!closed.includes(id) && (!!items.length || empty || !!dragged) && (compact ? <div className="space-y-2">{items.map(card)}</div> :

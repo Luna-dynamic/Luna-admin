@@ -1,4 +1,5 @@
 "use client";
+import { PersonName, PersonPhoto } from "./PersonName";
 
 import { useEffect, useState } from "react";
 import { Building2 } from "lucide-react";
@@ -51,9 +52,7 @@ export function ProjectTeam({ data, manage, edit, add, configure }: {
   function profile(person: Member) {
     const key = keyOf(person);
     return <article key={key} className="flex items-start gap-3 min-w-0">
-      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-blue-50 font-semibold text-xs text-slate-700">
-        {person.name.split(/\s+/).slice(0, 2).map(w => w[0]).join("").toUpperCase()}
-      </span>
+      <PersonPhoto id={person.id} name={person.name} large/>
       <div className="min-w-0 flex-1 break-words">
         <h4 className="font-semibold">{person.name}</h4>
         <div className="mt-2 flex flex-wrap gap-3 text-sm font-medium text-blue-700">
@@ -198,6 +197,7 @@ export function MilestoneComposer({ data, close, publish, errorMessage, source, 
   const roster = editing ? data.people.filter(a=>a.positionId && p.memberPositions?.includes(a.positionId)) : directory;
   const people = uniquePeople(roster, [lead, ...responsible, ...(p.memberPositions || []), data.selected])
     .sort((a,b)=>Number(p.members.includes(b.id))-Number(p.members.includes(a.id)) || a.name.localeCompare(b.name));
+  const ownerChoice=people.find(a=>lead && a.positionId===lead);
   const shown = people.filter(a => a.positionId !== lead && a.name.toLowerCase().includes(search.trim().toLowerCase()));
   const added = people.filter(a => (a.positionId === lead || responsible.includes(a.positionId || "")) && !p.members.includes(a.id));
   const dismiss = () => {if(!busy && (!dirty || confirm("Discard these changes?")))close();};
@@ -258,11 +258,11 @@ export function MilestoneComposer({ data, close, publish, errorMessage, source, 
         <label>Due date<input type="date" name="due" className={field} value={due} onChange={e=>setDue(e.target.value)} min={start > earliest ? start : earliest} max={p.end} required/></label>
       </div>
       {editing && due!==source?.due && <label className="block">Reason for changing the date<input className={field} name="reason" required minLength={3} maxLength={500}/></label>}
-      <label className="block">Owner<select name="lead" className={field} value={lead} onChange={e => {setLead(e.target.value); setResponsible(responsible.filter(k=>k!==e.target.value));}}>
+      <label className="block">Owner<span className="flex items-center gap-2">{ownerChoice && <PersonPhoto id={ownerChoice.id} name={ownerChoice.name}/>}<select name="lead" className={field} value={lead} onChange={e => {setLead(e.target.value); setResponsible(responsible.filter(k=>k!==e.target.value));}}>
         <option value="">Project management</option>
         {lead && !people.some(a=>a.positionId===lead) && <option value={lead}>Current lead</option>}
         {people.map(a => <option value={a.positionId} key={a.positionId}>{a.name}</option>)}
-      </select></label>
+      </select></span></label>
       <details className="rounded-xl border border-slate-200 p-3 space-y-3">
         <summary className="cursor-pointer font-medium">Team · {responsible.length} selected</summary>
         <input className={field} type="search" placeholder="Find by name" value={search} onChange={e => setSearch(e.target.value)}/>
@@ -270,7 +270,7 @@ export function MilestoneComposer({ data, close, publish, errorMessage, source, 
           {shown.map(a => <label key={a.positionId} className="flex items-start gap-2 py-2">
             <input className="mt-1" type="checkbox" checked={responsible.includes(a.positionId!)} onChange={e =>
               setResponsible(e.target.checked ? [...responsible, a.positionId!] : responsible.filter(k => k !== a.positionId))}/>
-            <span>{a.name}{!p.members.includes(a.id) && <span className="text-blue-700"> · Add to project</span>}</span>
+            <span><PersonName id={a.id} name={a.name}/>{!p.members.includes(a.id) && <span className="text-blue-700"> · Add to project</span>}</span>
           </label>)}
         </div>
         {!shown.length && <p className="text-slate-500">No other people found.</p>}

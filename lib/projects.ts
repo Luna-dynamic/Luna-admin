@@ -44,7 +44,7 @@ export type Milestone = {
 };
 export type Attachment = { id: string; name: string; size: number };
 export type Mention = { id: string; name: string };
-export type MilestoneComment = { id: string; parentId?: string; milestone?: string; guest?: string; guestName?: string; mentions?: Mention[]; author: string; at: string; message: string; files: Attachment[] };
+export type MilestoneComment = { authorId?:string; id: string; parentId?: string; milestone?: string; guest?: string; guestName?: string; mentions?: Mention[]; author: string; at: string; message: string; files: Attachment[] };
 export const departmentThemes = {
   Ocean: "#0369a1", Sky: "#0284c7", Royal: "#1d4ed8", Navy: "#172554", Crimson: "#be123c",
   Coral: "#d54435", Teal: "#0f766e", Forest: "#15803d", Violet: "#6d28d9", Plum: "#9333a3",
@@ -55,6 +55,7 @@ export type ProjectDepartment = { id: string; name: string; members: string[]; t
 export type ProjectAssignment = { key: string; title: string; responsibilities: string };
 export type UpdateLink = { label: string; url: string };
 export type UpdatePost = {
+  authorId?:string; canEdit?:boolean; editedAt?:string; editVersion?:number;
   id: string; project: string; title: string; message: string; at: string; author: string; role: string;
   audience?: "management" | "team"; audiences?: string[]; recipients?: string[]; milestone?: string | null; nextSteps?: string;
   kind: "Progress" | "Decision" | "Risk" | "Handover"; links: (string | UpdateLink)[];
@@ -75,7 +76,7 @@ export type Project = {
   start: string; end: string; objectives: string; milestones: Milestone[]; status: Status;
   progress: number; updatedAt: string; revision: number; managed: boolean;
 };
-export type Activity = { at: string; actor: string; description: string };
+export type Activity = { actorId?:string; at: string; actor: string; description: string };
 export type ProjectTask = {
   hours?: number; weight?: number;
   correction?: string; reviewSince?: string;

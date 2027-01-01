@@ -1,4 +1,5 @@
 "use client";
+import { PersonName } from "./PersonName";
 
 import { useEffect, useRef, useState } from "react";
 import { AtSign, MessageCircle, Reply } from "lucide-react";
@@ -93,7 +94,7 @@ export function Conversation({ data, milestone, publish, focus }: {
       </p>}
       {thread.map(c => <article id={"comment-" + c.id} key={c.id} className={"space-y-2 " +
         (c.id === root ? "" : "mt-3 border-l-2 border-blue-200 pl-3 sm:ml-5 ") + (c.id === focus ? "rounded-lg bg-sky-50 p-3 ring-2 ring-blue-400" : "")}>
-        <div className="flex flex-wrap justify-between gap-2 text-sm"><b>{c.author}</b>
+        <div className="flex flex-wrap justify-between gap-2 text-sm"><b><PersonName id={c.authorId} name={c.author}/></b>
           <time className="text-xs text-slate-500">{new Date(c.at).toLocaleString()}</time>
         </div>
         {c.parentId && <p className="text-xs text-slate-500">In reply to {byId.get(c.parentId)?.author}</p>}
@@ -144,7 +145,7 @@ export function Conversation({ data, milestone, publish, focus }: {
         {query !== undefined && <div className="absolute z-10 bottom-full mb-1 w-full rounded-xl bg-white border border-blue-200 p-2 shadow-lg">
           {suggestions.map(person => <button type="button" key={person.id} onClick={() => mention(person)}
             className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-sky-50 focus:bg-blue-100">
-            @{person.name}
+            <PersonName id={person.id} name={"@"+person.name}/>
           </button>)}
           {!suggestions.length && <p className="p-2 text-sm text-slate-500">No matching people</p>}
         </div>}

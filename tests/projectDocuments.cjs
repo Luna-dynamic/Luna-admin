@@ -8,7 +8,7 @@ function load(file, imports = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   });
   const exports = {};
-  new Function("exports", "require", outputText)(exports, key => imports[key] ?? require(key));
+  new Function("exports", "require", outputText)(exports, key => imports[key] ?? (key==="./PersonName"?load("../components/projects/PersonName.tsx"):require(key)));
   return exports;
 }
 

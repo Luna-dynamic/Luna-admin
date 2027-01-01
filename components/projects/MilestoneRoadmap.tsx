@@ -1,4 +1,5 @@
 "use client";
+import { PersonName } from "./PersonName";
 import {useEffect,useState} from "react";
 import {businessDate,milestoneCode,uniquePeople,type Milestone,type ProjectDetail} from "@/lib/projects";
 import {parseSheet,shift,spreadsheet,type ImportRow} from "@/lib/milestoneImport";
@@ -173,7 +174,7 @@ export function Groups({data,rows,open,bump}:{bump:(m:Milestone)=>void}&View){
                 <strong className="block break-words text-slate-900">{m.title}</strong>
                 {note && <span className="block text-xs text-slate-500 truncate mt-1">{note.author} · {note.message}</span>}
               </span>
-              <span className="truncate text-slate-600">{owner?.name||"Project management"}</span>
+              <span className="truncate text-slate-600">{owner?<PersonName id={owner.id} name={owner.name}/>:"Project management"}</span>
               <span className={late?"text-rose-700":"text-slate-600"}>
                 {m.originalDue && m.due>m.originalDue && <del className="block text-xs text-slate-400">{dates(m.originalDue)}</del>}
                 {dates(m.due)}{late>0 && <span className="block text-xs font-semibold">{late}d overdue</span>}
@@ -198,11 +199,11 @@ export function Feed({data,rows,open}:View){
   const events=rows.filter(m=>!m.hiddenSections?.includes("History") && (!data.workstreams||data.workstreams.includes(m.id))).flatMap(m=>{
     const list=(data.milestoneActivity||[]).filter(e=>e.milestoneId===m.id).map(e=>({...e,m}));
     if(m.createdAt && !list.some(e=>e.description.startsWith("Created milestone")))list.push({m,milestoneId:m.id,at:m.createdAt,actor:m.createdBy||"",description:"Created milestone"});
-    for(const c of data.comments.filter(c=>c.milestone===m.id && !c.guest))list.push({m,milestoneId:m.id,at:c.at,actor:c.author,description:c.message||"Added files"});
-    for(const post of data.posts.filter(post=>post.milestone===m.id))list.push({m,milestoneId:m.id,at:post.at,actor:post.author,description:"Posted "+post.title});
+    for(const c of data.comments.filter(c=>c.milestone===m.id && !c.guest))list.push({m,milestoneId:m.id,at:c.at,actorId:c.authorId,actor:c.author,description:c.message||"Added files"});
+    for(const post of data.posts.filter(post=>post.milestone===m.id))list.push({m,milestoneId:m.id,at:post.at,actorId:post.authorId,actor:post.author,description:"Posted "+post.title});
     for(const d of data.decisions.filter(d=>d.kind==="milestone" && d.target===m.id)){
       if(!list.some(e=>e.description.startsWith("Submitted ") && Math.abs(Date.parse(e.at)-Date.parse(d.at))<5000))
-        list.push({m,milestoneId:m.id,at:d.at,actor:d.requestedBy,description:"Requested completion"});
+        list.push({m,milestoneId:m.id,at:d.at,actorId:d.requester,actor:d.requestedBy,description:"Requested completion"});
       if(d.decidedAt && !list.some(e=>e.description.includes(d.state) && Math.abs(Date.parse(e.at)-Date.parse(d.decidedAt!))<5000))
         list.push({m,milestoneId:m.id,at:d.decidedAt,actor:d.decidedBy||"",description:d.state});
     }
@@ -213,7 +214,7 @@ export function Feed({data,rows,open}:View){
     {!events.length && <li className="py-4 text-slate-500">No activity yet.</li>}
     {events.map((e,i)=><li key={i} className="py-3 break-words">
       <button className="font-semibold text-blue-700" onClick={()=>open(e.m.id,"History")}>{milestoneCode(e.m)} · {e.m.title}</button>
-      <p>{e.description}</p><p className="text-xs text-slate-500 mt-1">{e.actor} · {new Date(e.at).toLocaleString()}</p>
+      <p>{e.description}</p><p className="text-xs text-slate-500 mt-1">{e.actor && <PersonName id={e.actorId} name={e.actor}/>} · {new Date(e.at).toLocaleString()}</p>
     </li>)}
   </ol>;
 }

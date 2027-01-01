@@ -171,7 +171,7 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
     member || rights.manage || rights.finance ? ProjectModel.db.collection("project_audit").find({
       project: id, $or:[{milestoneId: { $in: streams || p.milestones.map(m => m.id) }},{"schedule.milestoneId":{$in:streams || p.milestones.map(m=>m.id)}}], revision: { $lte: p.revision ?? 0 },
     }).project<NonNullable<ProjectDetail["milestoneActivity"]>[number] & {schedule?:{milestoneId:string;description:string}[]}>({
-      _id: 0, milestoneId: 1, actor: 1, at: 1, description: 1, schedule:1,
+      _id: 0, milestoneId: 1, actorId:1, actor: 1, at: 1, description: 1, schedule:1,
     }).sort({ revision: -1 }).toArray().then(entries=>entries.flatMap(({schedule,...event})=>[
       ...(event.milestoneId?[event]:[]),...(schedule||[]).map(s=>({...event,...s}))
     ]).filter(e=>!streams || streams.includes(e.milestoneId))) : [],

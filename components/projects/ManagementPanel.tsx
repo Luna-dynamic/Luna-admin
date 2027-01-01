@@ -1,4 +1,5 @@
 "use client";
+import { PersonName } from "./PersonName";
 
 import Link from "next/link";
 import { useEffect } from "react";
@@ -26,7 +27,7 @@ export function ManagementPanel(props: Actions & { decisionId: string }) {
       {!openProject(project) && <p>Reviews are paused while the project is on hold or closed.</p>}
       <h3 className="font-semibold">Project managers</h3>
       <div className="flex flex-wrap gap-2">{reviewers.map(([id,name]) =>
-        <span key={id} className="rounded-full bg-slate-100 px-3 py-1.5 text-sm">{name}</span>)}</div>
+        <span key={id} className="rounded-full bg-slate-100 px-3 py-1.5 text-sm"><PersonName id={id} name={name}/></span>)}</div>
       {!managers.length && <p className="text-amber-900">No active manager was found. Check the project department, owner and company positions.</p>}
     </div>
     {decisionId && !focused && <p role="status">This request is unavailable under the active position.</p>}

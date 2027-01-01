@@ -50,8 +50,8 @@ export async function discussionView(user: IUser, p: StoredProject) {
   const { staff, guests } = await participants(user, p, undefined, rows);
   const person = (account: IUser): Mention => ({ id: String(account._id), name: account.name });
   return {
-    comments: rows.map(({ id, milestone, message, at, author, parentId, files, mentions, guest, guestName }) =>
-      ({ id, milestone, message, at, author, parentId, files, mentions, guest, guestName })),
+    comments: rows.map(({ userId, id, milestone, message, at, author, parentId, files, mentions, guest, guestName }) =>
+      ({ authorId:team?userId:undefined,id, milestone, message, at, author, parentId, files, mentions, guest, guestName })),
     contacts: staff.filter(a => !guest || String(a._id) === p.owner).map(person),
     conversationGuests: team && !guest ? guests.map(person) : [],
   };

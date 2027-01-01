@@ -1,4 +1,5 @@
 "use client";
+import { PersonName } from "./PersonName";
 import { useState } from "react";
 import { uniquePeople, businessDate, type Milestone, type ProjectDetail } from "@/lib/projects";
 import { milestoneCosts, workload } from "@/lib/milestonePlanning";
@@ -16,7 +17,7 @@ export function Capacity({ data, select }: { data: ProjectDetail; select: (id:st
       <input type="number" min={0} max={168} className="ml-2 p-2 border rounded w-20" value={capacity}
         onChange={e => setCapacity(Math.max(0,Math.min(168,Number(e.target.value))))}/></label>
     {groups.map(g => <details key={g.id} className="border-t pt-2">
-      <summary className="cursor-pointer">{g.name} · <b className={g.hours>capacity ? "text-red-700" : ""}>{g.hours} / {capacity} h</b> · {g.items.length} open · {g.late} overdue · {g.unknown} missing hours or deadline</summary>
+      <summary className="cursor-pointer"><PersonName id={g.id} name={g.name}/> · <b className={g.hours>capacity ? "text-red-700" : ""}>{g.hours} / {capacity} h</b> · {g.items.length} open · {g.late} overdue · {g.unknown} missing hours or deadline</summary>
       {g.items.map(t => <button key={t._id} className="block text-left text-blue-700 py-1 break-words"
         onClick={() => select(t.milestoneId!)}>{t.title} · {t.hours || "–"} h · {dates(t.dueDate || "")}</button>)}
     </details>)}
@@ -55,7 +56,7 @@ export function Planning({ data, m, busy, send, locked }: Actions & { m: Milesto
       <summary className="cursor-pointer font-semibold">Risks and issues · {entries.filter(b => !b.resolved).length} open</summary>
       {entries.map(b => <div key={b.id} className="border-t pt-2 space-y-1 break-words">
         <b>{b.kind} · {b.severity} · {b.title}</b>
-        <p>{people.find(a => a.positionId === b.owner)?.name || "Project management"} · {dates(b.due || "")}{b.escalated && " · Escalated to executive"}</p>
+        <p>{people.filter(a=>a.positionId===b.owner).map(a=><PersonName key={a.id} id={a.id} name={a.name}/>)[0] || "Project management"} · {dates(b.due || "")}{b.escalated && " · Escalated to executive"}</p>
         <p>{b.mitigation}</p>
         {b.resolved ? <p>Resolved · {b.resolved}</p> : rights.manage && (!b.escalated || rights.executive) &&
           <NoteForm title="Resolve" button="Record resolution" busy={busy} submit={note => send({ action:"resolve", id:b.id,note })}>Resolution</NoteForm>}

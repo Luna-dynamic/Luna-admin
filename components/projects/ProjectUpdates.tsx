@@ -1,24 +1,32 @@
 "use client";
 
 import { useState } from "react";
-import { ExternalLink, MessageSquarePlus, X } from "lucide-react";
+import { PersonName } from "./PersonName";
+import { ExternalLink, Pencil, MessageSquarePlus, X } from "lucide-react";
 import { sharesMilestone, openProject, type ProjectDetail, type UpdatePost } from "@/lib/projects";
-import { Drawer, field, panel, plainButton, mainButton } from "./ProjectForms";
+import { request, Drawer, field, panel, plainButton, mainButton } from "./ProjectForms";
 
 import { Attachments, FilePicker } from "./Attachments";
 const types = ["Progress", "Decision", "Risk", "Handover"];
 const audienceLabels: Record<string, string> = { team: "Project team", management: "Management and board", guests: "Selected guests" };
 
-export function PostCard({ post, data }: { post: UpdatePost; data: ProjectDetail }) {
+export function PostCard({ post, data, refresh }: { post: UpdatePost; data: ProjectDetail; refresh:()=>void }) {
+  const [editing,edit]=useState<UpdatePost>();
+  const [error,warn]=useState("");
   const milestone = data.project.milestones.find(m => m.id === post.milestone);
   return <article className="space-y-3 border-t border-blue-200 pt-4">
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
       <div className="flex flex-wrap gap-2 items-center">
         <span className="rounded-md bg-blue-50 px-2 py-1 font-semibold">{post.kind}</span>
-        {post.author && <span>{post.author}</span>}
+        {post.author && <PersonName id={post.authorId} name={post.author}/>}
         {data.rights.tier !== 5 && <span>{(post.audiences || [post.audience || "team"]).map(a => audienceLabels[a]).join(" · ")}</span>}
       </div>
-      <time dateTime={post.at}>{new Date(post.at).toLocaleString()}</time>
+      <div className="flex flex-wrap items-center gap-2">
+        <time dateTime={post.at}>{new Date(post.at).toLocaleString()}</time>
+        {post.editedAt && <span title={new Date(post.editedAt).toLocaleString()}>Edited</span>}
+        {post.canEdit && <button type="button" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50"
+          onClick={()=>{warn("");edit(post);}}><Pencil size={15}/>Edit</button>}
+      </div>
     </div>
     <h3 className="font-semibold break-words">{post.title}</h3>
     {milestone && <a className="text-blue-700 text-sm" href={"?tab=Milestones&milestone=" + milestone.id}>{milestone.title}</a>}
@@ -33,11 +41,17 @@ export function PostCard({ post, data }: { post: UpdatePost; data: ProjectDetail
         <ExternalLink size={16} className="shrink-0"/><span><b>{label}</b> · <span className="break-all">{url}</span></span>
       </a>;
     })}
+    {editing && post.canEdit && <UpdateComposer data={data} original={editing} errorMessage={error} close={()=>edit(undefined)}
+      publish={async form=>{
+        warn("");
+        try{await request("/updates",form,"PUT");refresh();return true;}
+        catch(e){warn((e as Error).message);return false;}
+      }}/>}
     <Attachments files={post.files} project={data.project.id}/>
   </article>;
 }
 
-export function Updates({ data, latest, compose }: { data: ProjectDetail; latest?: boolean; compose: () => void }) {
+export function Updates({ data, latest, compose, refresh }: { refresh:()=>void; data: ProjectDetail; latest?: boolean; compose: () => void }) {
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState("");
   const [target, setTarget] = useState("");
@@ -60,7 +74,7 @@ export function Updates({ data, latest, compose }: { data: ProjectDetail; latest
         <option value="">All milestones</option>{project.milestones.map(m => <option key={m.id} value={m.id}>{m.title}</option>)}
       </select>
     </div>}
-    {(latest ? results.slice(0, 1) : results).map(p => <PostCard key={p.id} post={p} data={data}/>)}
+    {(latest ? results.slice(0, 1) : results).map(p => <PostCard key={p.id} post={p} data={data} refresh={refresh}/>)}
     {project.update && (!latest || !results.length) && !kind && !target && !search &&
       <p className="whitespace-pre-wrap break-words text-sm">{project.update}</p>}
     {!results.length && !(project.update && !kind && !target && !search) && <p className="text-slate-500 text-sm">No updates in this view.</p>}
@@ -68,33 +82,38 @@ export function Updates({ data, latest, compose }: { data: ProjectDetail; latest
   </section>;
 }
 
-export function UpdateComposer({ data, close, publish, milestone, errorMessage }: {
+export function UpdateComposer({ data, close, publish, milestone, errorMessage, original }: {
+  original?:UpdatePost;
   errorMessage: string; data: ProjectDetail; close: () => void; publish: (form: FormData) => Promise<boolean>; milestone?: string;
 }) {
   const [files, setFiles] = useState<File[]>([]);
-  const [links, setLinks] = useState([{ label: "", url: "" }]);
+  const [links, setLinks] = useState(()=>original?.links.map(l=>typeof l==="string"?{label:new URL(l).hostname,url:l}:l) || [{label:"",url:""}]);
+  const [dirty,setDirty]=useState(false);
+  const dismiss=()=>{if(!busy && (!dirty || confirm("Discard these changes?")))close();};
   const [busy, setBusy] = useState(false);
   const [guests, setGuests] = useState(false);
   const [target, setTarget] = useState(milestone || "");
   const { rights, project } = data;
-  const [id] = useState(() => crypto.randomUUID());
+  const [id] = useState(() => original?.id || crypto.randomUUID());
   const shares = data.shares.filter(s => !target || sharesMilestone(s, target));
-  return <Drawer title="Post an update" close={close}>
-    <form className="space-y-4 text-sm" onSubmit={async e => {
+  return <Drawer title={original?"Edit update":"Post an update"} close={dismiss}>
+    <form className="space-y-4 text-sm" onChange={()=>setDirty(true)} onSubmit={async e => {
       e.preventDefault();
       if (busy) return;
       const form = new FormData(e.currentTarget);
       form.set("project", project.id);
       form.set("id", id);
+      if(original)form.set("editVersion",String(original.editVersion||0));
       for (const file of files) form.append("file", file);
       setBusy(true);
       try { if (await publish(form)) close(); }
       finally { setBusy(false); }
     }}>
-      <label className="block font-medium">Title<input required name="title" maxLength={150} className={field} placeholder="What changed?"/></label>
+      <label className="block font-medium">Title<input defaultValue={original?.title} required name="title" maxLength={150} className={field} placeholder="What changed?"/></label>
       <div className="grid sm:grid-cols-2 gap-3">
-        <label>Update type<select className={field} name="kind">{types.filter(t => rights.manage || t !== "Decision").map(t => <option key={t}>{t}</option>)}</select></label>
+        <label>Update type<select className={field} name="kind" defaultValue={original?.kind}>{types.filter(t => rights.manage || t !== "Decision").map(t => <option key={t}>{t}</option>)}</select></label>
       </div>
+      {original ? <p className="rounded-xl bg-slate-50 p-3 text-slate-600">The audience, milestone and attachments will stay the same. Everyone who can see this update will see your changes.</p> : <>
       <fieldset className="space-y-2">
         <legend className="font-semibold">Audience</legend>
         <label className="block"><input type="checkbox" name="audiences" value="team" defaultChecked={!rights.manage}/> Project team</label>
@@ -113,9 +132,10 @@ export function UpdateComposer({ data, close, publish, milestone, errorMessage }
       <label className="block">Milestone<select className={field} name="milestone" value={target} onChange={e => setTarget(e.target.value)}>
         <option value="">Whole project</option>{project.milestones.map(m => <option value={m.id} key={m.id}>{m.title}</option>)}
       </select></label>
-      <label className="block">Update<textarea name="message" required className={field} rows={5} maxLength={6000} placeholder="Progress, decisions, issues and evidence"/></label>
-      <label className="block">Next steps<textarea name="nextSteps" className={field} rows={2} maxLength={2000} placeholder="Who will do what and by when?"/></label>
-      <FilePicker files={files} change={setFiles}/>
+      </>}
+      <label className="block">Update<textarea defaultValue={original?.message} name="message" required className={field} rows={5} maxLength={6000} placeholder="Progress, decisions, issues and evidence"/></label>
+      <label className="block">Next steps<textarea defaultValue={original?.nextSteps} name="nextSteps" className={field} rows={2} maxLength={2000} placeholder="Who will do what and by when?"/></label>
+      {!original && <FilePicker files={files} change={setFiles}/>}
       <fieldset className="space-y-2">
         <legend className="font-semibold">Links</legend>
         <datalist id="link-types">{["LinkedIn", "Website", "Event", "Twitter / X", "Project site", "Document", "Video", "Meeting"].map(t => <option key={t} value={t}/>)}</datalist>
@@ -124,13 +144,16 @@ export function UpdateComposer({ data, close, publish, milestone, errorMessage }
             onChange={e => setLinks(links.map((l, j) => j === i ? { ...l, label: e.target.value } : l))}/>
           <input name="link" aria-label={"Link " + (i + 1)} className={field + " flex-1 min-w-40"} type="url" placeholder="https://" maxLength={2048} value={url} required={!!label}
             onChange={e => setLinks(links.map((l, j) => j === i ? { ...l, url: e.target.value } : l))}/>
-          <button aria-label={"Remove link " + (i + 1)} type="button" onClick={() => setLinks(links.filter((_, j) => j !== i))}><X size={16}/></button>
+          <button aria-label={"Remove link " + (i + 1)} type="button" onClick={() => {setDirty(true);setLinks(links.filter((_, j) => j !== i));}}><X size={16}/></button>
         </div>)}
         {links.length < 8 && <button type="button" className="text-blue-700" onClick={() => setLinks([...links, { label: "", url: "" }])}>Add link</button>}
       </fieldset>
 
       {errorMessage && <p role="alert" className="text-red-700">{errorMessage}</p>}
-      <button className={mainButton} disabled={busy}>{busy ? "Publishing…" : "Publish update"}</button>
+      <div className="flex justify-end gap-2 sticky bottom-0 border-t bg-white py-3">
+        <button type="button" className={plainButton} disabled={busy} onClick={dismiss}>Cancel</button>
+        <button className={mainButton} disabled={busy}>{original ? busy?"Saving…":"Save changes" : busy?"Publishing…":"Publish update"}</button>
+      </div>
     </form>
   </Drawer>;
 }

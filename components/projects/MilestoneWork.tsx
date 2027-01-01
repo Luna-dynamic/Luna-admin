@@ -1,4 +1,5 @@
 "use client";
+import { PersonName } from "./PersonName";
 
 import { useEffect, useState } from "react";
 import { canPlanTasks, uniquePeople, businessDate, type Milestone, type ProjectDetail, type ProjectTask, type Activity } from "@/lib/projects";
@@ -61,7 +62,7 @@ export function MilestoneTasks({ focusTask, data, m, save, tasks, locked, busy, 
       return <details open={focusTask===t._id} key={t._id} className="rounded-lg border p-3 text-sm space-y-3">
         <summary className="cursor-pointer break-words">
           <b>{t.title}</b> <span className={"inline-block rounded-full px-2 py-1 text-xs font-medium "+(t.confirmed?"bg-emerald-50 text-emerald-800":review?"bg-violet-50 text-violet-800":t.correction && open?"bg-amber-50 text-amber-900":"bg-slate-100 text-slate-700")}>{status}</span>
-          <span className="block text-slate-600 mt-1">{t.assignedTo.name} · {t.priority} priority
+          <span className="block text-slate-600 mt-1"><PersonName id={t.assignedTo.userId} name={t.assignedTo.name}/> · {t.priority} priority
             {t.dueDate && <span className={open && t.dueDate.slice(0, 10) < businessDate() ? "text-red-700" : ""}> · Due {dates(t.dueDate)}</span>}
           </span>
         </summary>
@@ -126,23 +127,23 @@ export function MilestoneHistory({ data, m }: { data: ProjectDetail; m: Mileston
   const events: Activity[] = (data.milestoneActivity || []).filter(e => e.milestoneId === m.id);
   if (m.createdAt) events.push({ actor: m.createdBy || "", at: m.createdAt, description: "Created milestone" });
   for (const d of data.decisions.filter(d => d.kind === "milestone" && d.target === m.id)) {
-    events.push({ actor: d.requestedBy, at: d.at, description: "Requested completion" });
+    events.push({ actorId:d.requester,actor: d.requestedBy, at: d.at, description: "Requested completion" });
     if (d.decidedAt) events.push({ actor: d.decidedBy || "", at: d.decidedAt, description: d.state + (d.note ? " · " + d.note : "") });
   }
   if (m.finishedAt && !events.some(e => e.at === m.finishedAt)) {
     events.push({ at: m.finishedAt, actor: m.signedBy || "", description: "Milestone completed" });
   }
   for (const post of data.posts.filter(post => post.milestone === m.id))
-    events.push({ actor: post.author, at: post.at, description: "Posted " + post.title });
+    events.push({ actorId:post.authorId,actor: post.author, at: post.at, description: "Posted " + post.title });
   for (const comment of data.comments.filter(c => c.milestone === m.id))
-    events.push({ actor: comment.author, at: comment.at, description: "Added a comment" });
+    events.push({ actorId:comment.authorId,actor: comment.author, at: comment.at, description: "Added a comment" });
   if (!events.length) return <p className="text-sm text-slate-600">No activity recorded for this milestone yet.</p>;
   return <details open className="text-sm">
     <summary className="cursor-pointer font-semibold">Activity history ({events.length})</summary>
     <ol className="mt-3 max-h-80 overflow-auto border-l pl-4 space-y-3">
       {events.sort((a,b) => Date.parse(b.at) - Date.parse(a.at)).map((e,i) =>
         <li key={i} className="break-words"><p>{e.description}</p>
-          <p className="text-slate-600">{e.actor} · {new Date(e.at).toLocaleString()}</p></li>)}
+          <p className="text-slate-600">{e.actor && <PersonName id={e.actorId} name={e.actor}/>} · {new Date(e.at).toLocaleString()}</p></li>)}
     </ol>
   </details>;
 }
