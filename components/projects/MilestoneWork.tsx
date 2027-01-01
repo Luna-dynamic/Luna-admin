@@ -51,6 +51,16 @@ export function MilestoneTasks({ data, m, save, tasks, locked, busy, refresh, up
           </span>
         </summary>
         <p className="whitespace-pre-wrap break-words">{t.description}</p>
+        <p>Weight · {t.weight || 1} · {t.hours ? t.hours + " hours" : "Hours not estimated"}</p>
+        {canWork && open && rights.manage && <details><summary className="cursor-pointer text-blue-700">Edit estimate</summary>
+          <form className="grid sm:grid-cols-3 gap-2 items-end" onSubmit={e => {
+            e.preventDefault();
+            void change({ action: "estimate", ...Object.fromEntries(new FormData(e.currentTarget)) });
+          }}>
+            <label>Hours<input type="number" name="hours" defaultValue={t.hours || 0} min={0} max={10000} step="0.25" className={field}/></label>
+            <label>Weight<input type="number" name="weight" defaultValue={t.weight || 1} min={1} max={10000} required className={field}/></label>
+            <button disabled={busy} className={plainButton}>Save estimate</button>
+          </form></details>}
         {t.correction && open && <p className="rounded bg-amber-50 p-3 break-words text-amber-900">Corrections requested · {t.correction}</p>}
         {data.spaces?.find(s => s.milestone === m.id)?.attachments.filter(a => a.task === t._id).map(a =>
           <div key={a.at}><p>{a.author} · {new Date(a.at).toLocaleString()}</p><Attachments project={p.id} files={a.files} work/></div>)}

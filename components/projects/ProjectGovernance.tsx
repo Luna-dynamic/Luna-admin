@@ -60,6 +60,7 @@ export function DecisionCard({ decision: d, data, send, busy, inline }: Actions 
       <p>Schedule impact {d.days} days · Budget impact {money(d.cost || 0, currency)}</p>
       {d.plan.milestones.map(m => <div key={m.id} className="border-t pt-2 text-sm">
         <b>{m.title}</b> · {dates(m.due)}
+        <p>Weight · {m.weight || 1} · Allocation · {money(m.allocation || 0,currency)}</p>
         {!!m.hiddenSections?.length && <p>Disabled sections · {m.hiddenSections.join(", ")}</p>}<p>{m.acceptance}</p>
         {m.checklist?.map((item, i) => <p key={i}>{item}</p>)}
       </div>)}

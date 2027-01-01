@@ -13,7 +13,9 @@ import type { ClientSession } from "mongoose";
 
 type Request = NextRequest & { user: IUser };
 const id = z.string().regex(/^[a-f0-9]{24}$/i);
-const input = z.object({
+const estimates = { weight: z.coerce.number().int().min(1).max(10000).optional(),
+  hours: z.coerce.number().min(0).max(10000).optional() };
+const input = z.object({ ...estimates,
   project: id.optional(), to: z.union([id, z.string().uuid()]), title: z.string().trim().min(1).max(200),
   description: z.string().trim().min(1).max(2000), due: z.union([z.string().date(), z.literal("")]),
   priority: z.enum(["low", "medium", "high", "urgent"]), milestoneId: z.string().uuid().optional(),
@@ -50,7 +52,7 @@ async function create(request: Request) {
   const { user } = request;
   const parsed = input.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return deny("Check the task details and assignee.", 400);
-  const { project, title, description, due, priority, milestoneId, to } = parsed.data;
+  const { project, title, description, due, priority, milestoneId, to, hours, weight } = parsed.data;
   if (!canManageProjects(user)) return deny();
   await connectDB();
   async function assign(p?: StoredProject, session?: ClientSession) {
@@ -72,7 +74,7 @@ async function create(request: Request) {
         category: "other", positionId: target?.id, department: target?.department || "", project: "" });
       return { description: "Assigned task", result: { taskId: String(task._id) } };
     }
-    const [task] = await Task.create([{ title, description, priority, dueDate: deadline(due), category: "other",
+    const [task] = await Task.create([{ hours, weight, title, description, priority, dueDate: deadline(due), category: "other",
       assignedTo: ref(recipient), assignedBy: ref(user), assignedByPositionId: user.organization?.selected,
       positionId: target?.id, pathwayId: project, milestoneId }], { session });
     await notifyAssignment(user, recipient, target?.id, project, milestoneId, title, String(task._id), session);
@@ -85,10 +87,10 @@ async function create(request: Request) {
   return changeProject(user, project, undefined, assign, 201);
 }
 
-const updateInput = z.object({ project: id, task: id, revision: z.number().int().nonnegative().optional(),
+const updateInput = z.object({ ...estimates, project: id, task: id, revision: z.number().int().nonnegative().optional(),
   status: z.enum(["pending", "in_progress", "completed", "cancelled"]).optional(),
   to: input.shape.to.optional(),
-  action: z.enum(["return", "reassign", "log", "peer", "technical", "confirm"]).optional(), message: z.string().trim().min(1).max(1000).optional(),
+  action: z.enum(["estimate", "return", "reassign", "log", "peer", "technical", "confirm"]).optional(), message: z.string().trim().min(1).max(1000).optional(),
 }).refine(value => !!value.status !== !!value.action);
 
 async function update(request: Request) {
@@ -113,7 +115,13 @@ async function update(request: Request) {
     const independent = String(current.assignedTo.userId) !== String(user._id);
     const patch: Record<string, unknown> = {};
     let description = "";
-    if (action === "reassign") {
+    if (action === "estimate") {
+      const { weight, hours } = parsed.data;
+      requireProject(rights.manage && weight && hours !== undefined && ["pending","in_progress"].includes(current.status),
+        "Managers can estimate open tasks.");
+      patch.$set = { weight, hours };
+      description = "Updated estimate to " + hours + " hours and weight " + weight;
+    } else if (action === "reassign") {
       const to = parsed.data.to;
       requireProject(to && rights.manage && canManageProjects(user) && ["pending", "in_progress"].includes(current.status),
         "Only management can reassign open work.");

@@ -30,7 +30,7 @@ function serialize(p: StoredProject, user: IUser, records: Awaited<ReturnType<ty
     status: p.status, phase: phaseOf(p), ownerName, start: p.start, end: p.end,
     updatedAt: p.updatedAt, revision: p.revision ?? 0, managed: rights.manage, progress: projectProgress(p),
     milestones: p.milestones.map(m => ({
-      ...m, ...(projectMember(user, p) || rights.manage ? {} : { files: undefined }), inReview: p.decisions?.some(d => d.kind === "milestone" && d.target === m.id && d.state === "Pending"),
+      ...m, ...(!rights.finance && { allocation: undefined }), ...(projectMember(user, p) || rights.manage ? {} : { files: undefined }), inReview: p.decisions?.some(d => d.kind === "milestone" && d.target === m.id && d.state === "Pending"),
     })), objectives: p.objectives, locked: !!p.baseline, cancelled: p.cancelled,
     owner: p.owner, members: p.members, ownerPosition: p.ownerPosition, memberPositions: p.memberPositions,
     department: p.department, leadPosition: p.leadPosition, update: rights.finance && detail ? p.update : undefined,
@@ -152,7 +152,7 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
   const streams = visibleWorkstreams(user, p);
   const [records, { people, names, taskAssignees }, tasks, documents, folders, audit, roster, milestoneActivity, spaces] = await Promise.all([
     rights.finance ? actuals([p]) : [], directory(user, [p], true),
-    Task.find({ pathwayId: id, ...(streams && { milestoneId: { $in: streams } }) }).select("title description status priority positionId assignedTo.name assignedTo.userId dueDate milestoneId peerReview technicalApproval confirmed logs correction reviewSince")
+    Task.find({ pathwayId: id, ...(streams && { milestoneId: { $in: streams } }) }).select("title description status priority positionId assignedTo.name assignedTo.userId dueDate milestoneId peerReview technicalApproval confirmed logs correction reviewSince weight hours")
       .sort({ createdAt: -1 }).lean<ProjectTask[]>(),
     files.find({ project: id, ...(rights.tier === 4 ? { technical: true } : {}) }).project<ProjectDoc>({ _id: 0, id: 1, name: 1, size: 1, date: 1, folder: 1, uploadedBy: 1, technical: 1 })
       .sort({ date: -1 }).toArray(),
@@ -192,7 +192,7 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
     readiness: rights.manage ? await gateReadiness(p) : undefined,
     autoTeamUpdates: p.shares?.some(s => s.automatic?.updates), autoDocuments: p.shares?.some(s => s.automatic?.documents),
     shareholderPolicy: rights.share ? p.shareholderPolicy || "full" : undefined,
-    shares: rights.share ? p.shares || [] : [], blockers: (p.blockers || []).filter(b => !streams || !b.task || tasks.some(t => String(t._id) === b.task)),
+    shares: rights.share ? p.shares || [] : [], blockers: (p.blockers || []).filter(b => !streams || ((!b.milestone || streams.includes(b.milestone)) && (!b.task || tasks.some(t => String(t._id) === b.task)))),
     tasks: tasks.map(t => ({ ...t, canUpdate: rights.execute && (rights.manage || (String(t.assignedTo.userId) === userId &&
       (!t.positionId || t.positionId === selected))), canApprove: rights.execute && String(t.assignedTo.userId) !== userId &&
       (rights.technical || rights.manage) })) };

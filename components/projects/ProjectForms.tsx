@@ -260,6 +260,13 @@ export function ProjectForm({ people: directory, close, saved, project, admin, i
               <textarea className={field} rows={3} defaultValue={m.checklist?.join("\n")} onChange={e =>
                 editMilestone(m.id, { checklist: e.target.value.split("\n").map(s => s.trim()).filter(Boolean) })}/>
             </label>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <label>Relative weight<input className={field} type="number" min={1} max={10000} step={1} value={m.weight ?? ""}
+                placeholder="1" onChange={e => editMilestone(m.id,{ weight: e.target.value ? Number(e.target.value) : undefined })}/></label>
+              <label>Budget allocation ({value.budgetCurrency})<input className={field} type="number" min={0} step="0.01" value={m.allocation ?? ""}
+                onChange={e => editMilestone(m.id,{ allocation: e.target.value ? Number(e.target.value) : undefined })}/></label>
+            </div>
+            <p className="text-xs text-slate-600">Weights default to 1. A weight of 2 counts twice as much. Allocated across all milestones · {value.budgetCurrency} {milestones.reduce((n,a) => n+(a.allocation || 0),0).toLocaleString()} of {value.budget?.toLocaleString() || 0}.</p>
             <SectionOptions hidden={m.hiddenSections} change={hiddenSections => editMilestone(m.id, { hiddenSections })}/>
             {milestones.length > 1 && <fieldset className="space-y-1"><legend className="font-medium">Prerequisites</legend>
               {milestones.filter(other => other.id !== m.id).map(other => <label key={other.id} className="block">
@@ -383,6 +390,10 @@ export function TaskForm({ people, close, saved, project, milestones, initialMil
         <option value="">Choose an open milestone</option>
         {milestones.filter(m => !m.done).map(m => <option key={m.id} value={m.id}>{m.title}</option>)}
       </select></label>}
+      {project && <div className="grid grid-cols-2 gap-3">
+        <label>Estimated hours<input type="number" min="0" max="10000" step="0.25" name="hours" className={field}/></label>
+        <label>Relative weight<input type="number" min="1" max="10000" defaultValue={1} name="weight" className={field}/></label>
+      </div>}
       <label className="block">Task name<input required className={field} name="title" maxLength={200}/></label>
       <label className="block">Instructions<textarea required className={field} name="description" rows={5} maxLength={2000}/></label>
       <label className="block">Assign to<select className={field} required name="to">

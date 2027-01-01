@@ -5,7 +5,7 @@ import type { ClientSession } from "mongoose";
 import { postUpdate, sharedPosts, updates } from "@/lib/projectUpdates";
 import { candidates, memberFields } from "@/lib/projectDirectory";
 import { checkPlan, planInput, milestoneAction } from "@/lib/projectMilestones";
-import { canDecideProject, projectMember, projectPeople, rightsFor, type StoredProject } from "@/lib/projectAccess";
+import { visibleWorkstreams, canDecideProject, projectMember, projectPeople, rightsFor, type StoredProject } from "@/lib/projectAccess";
 import { requireProject, type Mutation } from "@/lib/projectMutation";
 import { openProject, phaseOf, phases, sharesMilestone, charterFields, type GateCheck, type Decision, type Share, type Charter } from "@/lib/projects";
 import Task from "@/models/Task";
@@ -38,9 +38,11 @@ export const projectAction = z.object({
     z.object({ action: z.literal("decide"), id: uuid, approve: z.boolean(), note: reason }),
     z.object({ action: z.literal("control"), status: z.enum(["On Hold", "Resume", "Cancel"]), reason }),
     z.object({ action: z.literal("update"), message: text }),
-    z.object({ action: z.literal("blocker"), title: reason, task: z.string().regex(/^[a-f0-9]{24}$/i).optional(), escalated: z.boolean() }),
+    z.object({ action: z.literal("blocker"), milestone: uuid.optional(), kind: z.enum(["Risk","Issue"]).optional(),
+      severity: z.enum(["Low","Medium","High","Critical"]).optional(), owner: z.string().max(60).optional(),
+      due: z.string().date().optional(), mitigation: reason.optional(), title: reason, task: z.string().regex(/^[a-f0-9]{24}$/i).optional(), escalated: z.boolean() }),
     z.object({ action: z.literal("resolve"), id: uuid, note: reason }),
-    z.object({ action: z.literal("ledger"), kind: z.enum(["CapEx", "OpEx", "Labor", "PO", "Quote"]),
+    z.object({ action: z.literal("ledger"), milestone: uuid.optional(), kind: z.enum(["CapEx", "OpEx", "Labor", "PO", "Quote"]),
       title: reason, vendor: z.string().trim().max(150).optional(), amount: amount.positive(), date: z.string().date() }),
     z.object({ action: z.literal("forecast"), revenue: amount, direct: amount, operating: amount,
       depreciation: amount, interest: amount, tax: amount }),
@@ -129,6 +131,8 @@ function signed(p: StoredProject, d: Decision) {
   if (d.kind === "change") {
     const end = new Date(Date.parse(p.end) + d.days! * 86400000).toISOString().slice(0, 10);
     const budget = Math.round(((p.budget || 0) + d.cost!) * 100) / 100;
+    requireProject(Math.round(budget * 100) >= p.milestones.reduce((sum,m) => sum + Math.round((m.allocation || 0) * 100), 0),
+      "Reduce milestone allocations before reducing the budget.", 409);
     requireProject(end >= p.start && p.milestones.every(m => m.due <= end) && budget >= 0 && budget <= 1e12,
       "The change would put milestones outside the schedule or invalidate the budget.", 400);
     return { definition: d.definition, objectives: d.definition!.objectives, end, budget };
@@ -314,10 +318,19 @@ export async function govern(user: IUser, p: StoredProject, session: ClientSessi
   }
   if (action === "blocker") {
     requireProject(rights.execute, fail);
+    if (input.milestone) {
+      const target = p.milestones.find(m => m.id === input.milestone);
+      requireProject(target && !target.done && visibleWorkstreams(user,p)?.includes(target.id) !== false &&
+        !p.decisions?.some(d => d.kind === "milestone" && d.target === target.id && d.state === "Pending"),
+        "Choose an available milestone.");
+      requireProject(input.kind && input.severity && input.mitigation && input.due &&
+        (!input.owner || p.memberPositions?.includes(input.owner) && (!p.workstreams?.some(w => w.position === input.owner) ||
+          p.workstreams.some(w => w.position === input.owner && w.milestone === target.id))), "Check the owner and response plan.", 400);
+    }
     if (input.task) requireProject(await Task.exists({ _id: input.task, pathwayId: String(p._id), ...(rights.manage ? {} :
       { "assignedTo.userId": user._id, positionId: user.organization?.selected }) }).session(session), fail);
     const blocker = { ...input, id: randomUUID(), reporter: user.name, at: new Date().toISOString() };
-    return { fields: { blockers: [...(p.blockers || []), blocker] }, description: "Flagged blocker · " + input.title };
+    return { milestoneId: input.milestone, fields: { blockers: [...(p.blockers || []), blocker] }, description: "Reported " + (input.kind || "blocker") + " · " + input.title };
   }
   requireProject(rights.manage, fail);
   if (action === "member") {
@@ -358,7 +371,7 @@ export async function govern(user: IUser, p: StoredProject, session: ClientSessi
   if (action === "resolve") {
     const b = p.blockers?.find(a => a.id === input.id);
     requireProject(b && !b.resolved && (!b.escalated || rights.executive), fail);
-    return { fields: { blockers: p.blockers!.map(a => a.id === input.id ? { ...a, resolved: input.note } : a) },
+    return { milestoneId: b.milestone, fields: { blockers: p.blockers!.map(a => a.id === input.id ? { ...a, resolved: input.note } : a) },
       description: "Resolved blocker · " + b.title + " · " + input.note };
   }
   if (action === "definition") {
@@ -393,6 +406,7 @@ export async function govern(user: IUser, p: StoredProject, session: ClientSessi
     const { action: _, ...forecast } = input;
     return { fields: { forecast }, description: "Updated margin forecast", evidence: forecast };
   }
+  requireProject(!input.milestone || p.milestones.some(m => m.id === input.milestone), "Choose an existing milestone.", 400);
   requireProject(input.kind !== "Labor" || rights.executive, fail);
   requireProject(!["Quote", "PO"].includes(input.kind) || input.vendor, "Enter a vendor.", 400);
   const { action: _, ...details } = input;

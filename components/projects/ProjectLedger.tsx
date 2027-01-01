@@ -44,8 +44,13 @@ export function Ledger({ data, busy, send }: Actions) {
           e.preventDefault();
           const form = e.currentTarget;
           const input = Object.fromEntries(new FormData(form));
+          if (!input.milestone) delete input.milestone;
           if (await send({ action: "ledger", ...input, amount: Number(input.amount) })) form.reset();
         }}>
+          <label>Milestone<select className={field} name="milestone">
+            <option value="">Project-wide</option>
+            {p.milestones.map(m => <option key={m.id} value={m.id}>{m.title}</option>)}
+          </select></label>
           <label>Type<select name="kind" className={field} value={kind} onChange={e => setKind(e.target.value)}>
             {["CapEx", "OpEx", "Quote", "PO", ...(rights.executive ? ["Labor"] : [])].map(k => <option key={k}>{k}</option>)}
           </select></label>
@@ -70,7 +75,7 @@ export function Ledger({ data, busy, send }: Actions) {
         </form>
       </details>}
       {ledger.slice().reverse().map(row => <div className="flex flex-wrap justify-between items-center gap-2 border-t pt-3" key={row.id}>
-        <p>{row.title} <span className="text-slate-600 text-sm">{[row.kind, row.vendor, row.department, dates(row.date)].filter(Boolean).join(" · ")}</span></p>
+        <p>{row.title} <span className="text-slate-600 text-sm">{[row.kind, p.milestones.find(m => m.id === row.milestone)?.title, row.vendor, row.department, dates(row.date)].filter(Boolean).join(" · ")}</span></p>
         <b>{amount(row.amount)}</b>
       </div>)}
     </section>

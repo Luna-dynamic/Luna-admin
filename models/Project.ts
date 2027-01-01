@@ -4,6 +4,7 @@ import { statuses } from "@/lib/projects";
 const milestone = new Schema({
   id: String, title: String, due: String, done: Boolean, start: String, lead: String, acceptance: String,
   responsible: { type: [String], default: undefined }, files: { type: [Schema.Types.Mixed], default: undefined },
+  weight: Number, allocation: Number,
   hiddenSections: { type: [String], default: undefined },
   createdBy: String, createdAt: String,
   dependsOn: { type: [String], default: undefined }, checklist: { type: [String], default: undefined },

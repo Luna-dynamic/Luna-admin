@@ -4,13 +4,15 @@ import { type ReactNode, Fragment, useEffect, useState } from "react";
 import Link from "next/link";
 import { Conversation } from "./ProjectDiscussion";
 import { Attachments } from "./Attachments";
-import { businessDate, openProject, milestoneWork, type Milestone } from "@/lib/projects";
+import { businessDate, openProject, type Milestone } from "@/lib/projects";
 import { type Actions, DecisionCard, NoteForm } from "./ProjectGovernance";
 import { field, panel, dates, mainButton, plainButton, Progress } from "./ProjectForms";
 import { PostCard } from "./ProjectUpdates";
 import { MilestoneTasks, MilestoneHistory, type TaskActions } from "./MilestoneWork";
-import { outstanding, panels, type Panel } from "@/lib/milestoneSections";
+import { panels, type Panel } from "@/lib/milestoneSections";
 import { PanelOrder, MilestoneSections, type WorkSave } from "./MilestoneSections";
+import { Capacity, Planning } from "./MilestonePlanning";
+import { workSummary, weightedWork } from "@/lib/milestonePlanning";
 import { MilestoneTimeline } from "./MilestoneTimeline";
 
 type Props = Actions & TaskActions & { saveWork: WorkSave; selected?: string; commentId?: string; edit: (id?: string) => void; create: () => void; comment: (form: FormData) => Promise<boolean>; post: (id: string) => void };
@@ -55,7 +57,8 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
     </header>
     <div>
       <p className="text-sm">Milestones complete · {signed} of {list.length}</p>
-      <Progress value={list.length ? Math.round(100 * signed / list.length) : 0}/>
+      <Progress value={p.progress}/>
+      {!external && <><p className="text-sm mt-2">Weighted work progress{data.workstreams && " · visible workstreams"}</p><Progress value={weightedWork(data)}/></>}
     </div>
     <div className="flex flex-wrap gap-2">
       {["", ...counts].map(key => <button className={"px-3 py-2 rounded-lg text-sm " + (filter === key ?
@@ -67,16 +70,12 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
     {list.length > 0 && <input className={field} type="search" placeholder="Find a milestone" aria-label="Find a milestone" value={search} onChange={e => setSearch(e.target.value)}/>}
     {gate && <p className="text-red-900">The plan is awaiting review. {decisions.some(d => d.state === "Pending" && ["gate","plan"].includes(d.kind)) && <Link className="underline" href="?tab=Governance">View decision</Link>}</p>}
     {!rows.length && <p>{list.length ? "No matching milestones." : "No milestones yet."}</p>}
-    {!external && <MilestoneTimeline rows={rows} project={p} select={select}/>}
+    {!external && <MilestoneTimeline tasks={tasks} rows={rows} project={p} select={select}/>}
+    {!external && <Capacity data={data} select={select}/>}
     {rows.map(m => {
       const state = status(m);
       const scoped = !external && (!data.workstreams || data.workstreams.includes(m.id));
-      const space = data.spaces?.find(s => s.milestone === m.id);
-      const remaining = outstanding(space?.sections || []);
-      const required = space?.sections.flatMap(s => s.fields.filter(f => f.required || f.versions?.length)).length || 0;
-      const privateCheck = space?.privatePending ? 1 : 0;
-      const work = milestoneWork(m, tasks, required + privateCheck, remaining.length + privateCheck);
-      const ready = work.ready;
+      const { space, remaining, work, issues, ready } = workSummary(data,m);
       const save = (form: FormData) => {
         form.set("project", p.id);
         form.set("revision", String(p.revision));
@@ -107,6 +106,7 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
         </div>}
         {!external && <div className="flex flex-wrap gap-3 items-center text-xs text-slate-600">
           {scoped && work.active.length > 0 && <span>{work.confirmed.length}/{work.active.length} tasks confirmed</span>}
+          <span>Weight · {m.weight || 1}</span>
           <span>{data.comments.filter(c => c.milestone === m.id).length} comments</span>
           {responsible.length > 0 && <span>Responsible · {responsible.map(a => a.name).join(", ")}</span>}
           {!!m.checklist?.length && <span>{m.checked?.length || 0}/{m.checklist.length} checks</span>}
@@ -117,6 +117,7 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
             <PanelOrder data={data} m={m} busy={busy} save={save}/>}
           <OrderedPanels order={space?.layout} items={{
             "Overview": <>
+              {scoped && <Planning data={data} m={m} send={send} busy={busy} locked={locked}/>}
               {m.acceptance && <div><h3 className="font-semibold">Acceptance criteria</h3><p className="text-sm whitespace-pre-wrap break-words">{m.acceptance}</p></div>}
               {!!m.dependsOn?.length && <div><h3 className="font-semibold">Prerequisites</h3>
                 {m.dependsOn.map(id => {
@@ -154,6 +155,7 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
                   <p>Technical approvals · {work.technical.length}/{work.active.length}</p>
                   <p>Management confirmations · {work.confirmed.length}/{work.active.length}</p>
                 </>}
+                {!!issues.length && <p className="text-red-700">Resolve {issues.length} open issue(s) before sign-off.</p>}
                 {remaining.map(f => <p key={f.id} className="break-words text-amber-900">{f.label} · {f.kind === "Deliverable" ? "Approval required" : "Value required"}</p>)}
                 {space?.privatePending && <p>Management has outstanding requirements.</p>}
                 {m.inReview ? <p>Awaiting independent sign-off.</p> : !ready ? <p>Finish the outstanding items before submitting evidence.</p>

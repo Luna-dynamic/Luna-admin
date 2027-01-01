@@ -3,6 +3,7 @@ export type Status = typeof statuses[number];
 export type Member = { projectRole?: string; responsibilities?: string; rank?: number; id: string; positionId?: string; title?: string; name: string; pfNumber?: string };
 export const optionalSections = ["Tasks", "Timeline", "History"] as const;
 export type Milestone = {
+  weight?: number; allocation?: number;
   hiddenSections?: (typeof optionalSections)[number][];
   id: string; title: string; due: string; done: boolean; inReview?: boolean; blocked?: boolean; start?: string; lead?: string;
   responsible?: string[]; files?: Attachment[]; createdBy?: string; createdAt?: string; acceptance?: string; dependsOn?: string[]; checklist?: string[]; checked?: number[];
@@ -42,6 +43,7 @@ export type Project = {
 };
 export type Activity = { at: string; actor: string; description: string };
 export type ProjectTask = {
+  hours?: number; weight?: number;
   correction?: string; reviewSince?: string;
   milestoneId?: string; peerReview?: string; technicalApproval?: string; confirmed?: string;
   logs?: { actor: string; at: string; message: string }[]; canUpdate?: boolean; canApprove?: boolean;
@@ -67,7 +69,7 @@ export function sharesMilestone(share: Share, id: string) {
   return share.automatic?.milestones || share.milestones.includes(id);
 }
 
-export type LedgerRow = { id: string; kind: "CapEx" | "OpEx" | "Labor" | "Quote" | "PO";
+export type LedgerRow = { milestone?: string; id: string; kind: "CapEx" | "OpEx" | "Labor" | "Quote" | "PO";
   title: string; amount: number; date: string; department: string; vendor?: string };
 export type Forecast = { revenue: number; direct: number; operating: number; depreciation: number;
   interest: number; tax: number };
@@ -76,7 +78,8 @@ export type Decision = { id: string; kind: "gate" | "change" | "capital" | "cont
   definition?: Charter; requestedBy: string; requester: string; at: string;
   state: "Pending" | "Approved" | "Rejected" | "Withdrawn"; decidedBy?: string; decidedAt?: string; note?: string;
   canDecide?: boolean; canEdit?: boolean; reviewer?: string };
-export type Blocker = { id: string; title: string; task?: string; escalated: boolean; reporter: string;
+export type Blocker = { milestone?: string; kind?: "Risk" | "Issue"; severity?: string; owner?: string; due?: string; mitigation?: string;
+  id: string; title: string; task?: string; escalated: boolean; reporter: string;
   resolved?: string; at: string };
 export type Health = "Red" | "Amber" | "Green" | "Unrated";
 export type Financials = { currency: string; budget: number; actual: number; burn: number | null;
@@ -130,13 +133,20 @@ export function milestoneWork(m: Milestone, tasks: ProjectTask[], requirements =
   const confirmed = technical.filter(t => t.confirmed);
   const checks = m.checklist?.length || 0;
   const checked = m.checklist?.filter((_, i) => m.checked?.includes(i)).length || 0;
-  const steps = checks + active.length * 3 + requirements;
-  const finished = checked + completed.length + technical.length + confirmed.length + requirements - pending;
+  const weight = (list: ProjectTask[]) => list.reduce((sum,t) => sum + (t.weight || 1), 0);
+  const steps = checks + weight(active) * 3 + requirements;
+  const finished = checked + weight(completed) + weight(technical) + weight(confirmed) + requirements - pending;
   return { linked, active, completed, technical, confirmed, checks, checked,
     ready: finished === steps, progress: steps ? finished === steps ? 100 : Math.min(99, Math.round(100 * finished / steps)) : undefined };
 }
 
 export const isAdministrator = (role: string) => role === "admin" || role === "super_admin";
+export function weightedProgress(milestones: Milestone[], progress: (m: Milestone) => number) {
+  const total = milestones.reduce((sum,m) => sum + (m.weight || 1), 0);
+  if (!total) return 0;
+  const done = milestones.reduce((sum,m) => sum + (m.weight || 1) * progress(m), 0);
+  return done === total * 100 ? 100 : Math.min(99, Math.round(done / total));
+}
 export const projectProgress = (p: Pick<Project, "milestones" | "status" | "progress">) =>
   p.status === "Completed" ? 100 : p.milestones.length
-    ? Math.round(100 * p.milestones.filter(m => m.done).length / p.milestones.length) : p.progress;
+    ? weightedProgress(p.milestones, m => m.done ? 100 : 0) : p.progress;

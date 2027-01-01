@@ -12,6 +12,8 @@ import type { Decision, Milestone, ProjectPlan } from "./projects";
 const id = z.string().uuid();
 const date = z.union([z.string().date(), z.literal("")]);
 export const milestoneInput = z.object({
+  weight: z.number().int().min(1).max(10000).optional(),
+  allocation: z.number().min(0).max(1e12).multipleOf(0.01).optional(),
   hiddenSections: z.array(z.enum(optionalSections)).max(optionalSections.length).optional(),
   id, title: z.string().trim().min(1).max(200), due: date, done: z.boolean(),
   start: date.optional(), lead: z.union([id, z.string().regex(/^[0-9a-f]{24}$/i), z.literal("")]).optional(),
@@ -32,6 +34,8 @@ export const planInput = z.object({
 export function validatePlan(plan: ProjectPlan, positions: string[], existing?: StoredProject, allowNewFiles = false) {
   const milestones = new Map(plan.milestones.map(m => [m.id, m]));
   requireProject(milestones.size === plan.milestones.length, "Each milestone needs a unique ID.", 400);
+  const allocated = plan.milestones.reduce((sum,m) => sum + Math.round((m.allocation || 0) * 100), 0);
+  requireProject(allocated <= Math.round((plan.budget || 0) * 100), "Milestone allocations exceed the project budget.", 400);
   const visited = new Set<string>();
   const visiting = new Set<string>();
   function visit(m: Milestone) {
@@ -78,6 +82,8 @@ export function validatePlan(plan: ProjectPlan, positions: string[], existing?: 
     m.checked = old?.checklist?.join("\n") === m.checklist?.join("\n") ? old?.checked : undefined;
   }
   if (existing) for (const m of existing.milestones) {
+    requireProject(milestones.has(m.id) || (!existing.ledger?.some(r => r.milestone === m.id) &&
+      !existing.blockers?.some(b => b.milestone === m.id)), "Keep milestones with ledger entries or reported risks and issues.", 409);
     requireProject(!m.done || milestones.has(m.id), "Completed milestones cannot be removed.", 409);
   }
 }
@@ -125,6 +131,8 @@ export async function milestoneAction(user: IUser, p: StoredProject, session: Cl
     else checked.delete(input.index);
     return { fields: replace({ checked: [...checked] }), milestoneId: m.id, description: (input.checked ? "Checked " : "Unchecked ") + m.checklist[input.index], evidence: input };
   }
+  requireProject(!p.blockers?.some(b => b.milestone === m.id && b.kind === "Issue" && !b.resolved),
+    "Resolve the open issues for this milestone first.", 409);
   requireProject(input.done === true, "Choose a checklist item or submit the milestone for review.", 400);
   requireProject(!m.checklist?.some((_, i) => !m.checked?.includes(i)), "Finish the milestone checklist first.", 409);
   const tasks = await Task.find({ pathwayId: String(p._id), milestoneId: m.id }).select("status technicalApproval confirmed").session(session).lean();

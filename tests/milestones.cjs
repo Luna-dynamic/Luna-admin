@@ -247,3 +247,22 @@ test("scheduled reminders escalate once per threshold along active reporting lin
   item.confirmed = "manager";
   assert.deepEqual(run(4), []);
 });
+
+test("relative milestone weights, task estimates, scoped spend and capacity are independent", () => {
+  const analytics = load("../lib/milestonePlanning.ts", { "./projects": projects, "./milestoneSections": sections });
+  const done = { ...m, id: "done", done: true, weight: 3 };
+  assert.equal(projects.projectProgress({ milestones: [done,m] }),75);
+  const complete = { ...t, status:"completed", technicalApproval:"Tech",confirmed:"Manager",weight:3 };
+  const open = { ...t, hours: 8, dueDate: "2027-01-01" };
+  const data = { project: { milestones: [done,m] }, tasks:[complete,open],blockers:[] };
+  assert.equal(analytics.workSummary(data,m).work.progress,75);
+  assert.equal(analytics.weightedWork(data),94);
+  assert.equal(analytics.workSummary({ ...data,tasks:[],blockers:[{kind:"Issue",milestone:m.id}] },m).ready,false);
+  const costs = analytics.milestoneCosts({ ...m,allocation:20 },[
+    { milestone:m.id,amount:12,kind:"OpEx" }, { milestone:m.id,amount:2,kind:"PO" },
+    { milestone:"other",amount:50,kind:"CapEx" }, { milestone:m.id,amount:21,kind:"Quote" }]);
+  assert.deepEqual(costs,{spent:12,committed:2,balance:8});
+  const [group] = analytics.workload([complete,open,{...open,dueDate:"2027-02-01"}],"2027-01-02");
+  assert.equal(group.hours,8);
+  assert.equal(group.late,1);
+});
