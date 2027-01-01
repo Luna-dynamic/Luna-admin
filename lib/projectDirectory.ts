@@ -30,12 +30,12 @@ export async function candidates(session?: ClientSession, ids?: string[]) {
     const roles = byHolder.get(id) || [];
     for (const pos of roles.filter(p => inTerm(p))) {
       if (pos.rank === 8 && pos.projectRole === "Director") continue;
-      const candidate = { id, positionId: pos.id, name: user.name, rank: pos.rank, title: pos.title + " · " + pos.department };
+      const candidate = { id, positionId: pos.id, name: user.name, rank: pos.rank };
       if (pos.rank === 8) guests.push({ ...candidate, guestRole: pos.projectRole || "Guest" });
       else staff.push(candidate);
     }
     if (!roles.length) {
-      const candidate = { id, positionId: id, name: user.name, title: "Project access only" };
+      const candidate = { id, positionId: id, name: user.name };
       if (!external(user.role)) staff.push(candidate);
       guests.push({ ...candidate, guestRole: "Guest" });
     }

@@ -61,7 +61,7 @@ async function directory(user: IUser, projects: StoredProject[], detail = false)
   const selectable = rights.manage && !user.organization;
   const ids = [...peopleIds, ...positions.map(p => p.holder)].filter(id => /^[a-f0-9]{24}$/i.test(id));
   const accounts = await User.find(selectable ? { isActive: true, isEmailVerified: true } : { _id: { $in: ids } })
-    .select("name pfNumber isActive isEmailVerified").sort({ name: 1 }).lean<IUser[]>();
+    .select("name isActive isEmailVerified").sort({ name: 1 }).lean<IUser[]>();
   const names = new Map(accounts.map(a => [String(a._id), a.name]));
   const allowed = new Map(accounts.filter(a => a.isActive && a.isEmailVerified).map(a => [String(a._id), a]));
   const people: Member[] = [];
@@ -70,16 +70,15 @@ async function directory(user: IUser, projects: StoredProject[], detail = false)
     const account = allowed.get(p.holder);
     if (!account) continue;
     if (p.rank === 8) {
-      if (rights.share) externalPeople.push({ id: p.holder, name: account.name, positionId: p.id, title: p.projectRole });
+      if (rights.share) externalPeople.push({ id: p.holder, name: account.name, positionId: p.id });
     } else if (rights.manage || peopleIds.has(p.holder)) {
-      people.push({ id: p.holder, name: account.name, rank: p.rank, positionId: p.id, title: p.title + " · " + p.department,
-        ...(rights.manage && { pfNumber: account.pfNumber }) });
+      people.push({ id: p.holder, name: account.name, rank: p.rank, positionId: p.id });
     }
   }
   for (const a of accounts) {
     const id = String(a._id);
     if ((selectable || detail && peopleIds.has(id)) && !people.some(m => m.id === id)) {
-      people.push({ id, name: a.name, ...(rights.manage && { pfNumber: a.pfNumber }) });
+      people.push({ id, name: a.name });
     }
   }
   const taskAssignees = detail && canManageProjects(user) ? user.organization
@@ -181,7 +180,7 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
   for (const account of roster.staff) {
     if (p.memberPositions?.includes(account.positionId) && !people.some(a => a.positionId === account.positionId)) people.push(account);
   }
-  const externalPeople = rights.share ? roster.guests.map(a => ({ ...a, title: a.guestRole })) : [];
+  const externalPeople = rights.share ? roster.guests : [];
   const activeTasks = tasks.filter(t => ["pending", "in_progress"].includes(t.status));
   const counts = { openTasks: activeTasks.length, overdueTasks: activeTasks.filter(t => t.dueDate && new Date(t.dueDate) < new Date()).length };
   const project = serialize(p, user, records, names.get(p.owner), counts, true);
@@ -191,14 +190,14 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
       canOverrideMilestone: !!milestoneOverrideRole(user, p, d),
       canEdit: d.state === "Pending" && d.requester === userId && (rights.canRequest || d.kind === "milestone" && member) && !p.cancelled && !["Completed", "Archived", "On Hold"].includes(p.status),
       reviewer: d.kind === "acceptance" ? "Invited recipient" : ["contract", "capital"].includes(d.kind) ? "Board" :
-        d.kind === "milestone" ? eligibleManagers(managers,d.requester).map(a => a.name + " (" + a.title + ")").join(", ") : d.kind === "plan" || d.kind === "change" && (d.days || d.cost) ||
+        d.kind === "milestone" ? eligibleManagers(managers,d.requester).map(a => a.name).join(", ") : d.kind === "plan" || d.kind === "change" && (d.days || d.cost) ||
         d.kind === "gate" && d.phase !== 1 && (d.phase !== 3 || !p.baseline) ? "Executive leadership" : "Project management or executive leadership",
     }));
   const ledger = rights.finance ? (p.ledger || []).filter(row => rights.tier <= 2 || row.kind !== "Labor") : [];
   project.assignments = p.assignments;
   project.departments = p.departments;
   return { ...common, project, people, externalPeople, documents, folders, audit, decisions, ledger,
-    managers, templates: rights.manage ? p.sectionTemplates || [] : [],
+    managers: managers.map(({ id, name }) => ({ id, name })), templates: rights.manage ? p.sectionTemplates || [] : [],
     workstreams: streams, milestoneActivity, taskAssignees, spaces: spaces.map(s => visibleSpace(s, rights.manage)),
     planPending: p.decisions?.some(d => d.state === "Pending" && ["gate", "plan"].includes(d.kind)),
     readiness: rights.manage ? await gateReadiness(p) : undefined,

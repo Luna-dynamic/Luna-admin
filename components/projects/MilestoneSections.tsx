@@ -91,7 +91,7 @@ function FieldForm({ data, m, save, busy, section, item }: Props & { section: Wo
         <option value="">Anyone allowed to edit this section</option>
         {data.people.filter(a => a.positionId && p.memberPositions?.includes(a.positionId) &&
           (!p.workstreams?.some(w => w.position === a.positionId) || p.workstreams.some(w => w.position === a.positionId && w.milestone === m.id)))
-          .map(a => <option key={a.positionId} value={a.positionId}>{a.name} · {a.title}</option>)}
+          .map(a => <option key={a.positionId} value={a.positionId}>{a.name}</option>)}
       </select></label>}
     <label className="block"><input type="checkbox" name="required" defaultChecked={item?.required}/> Required for sign-off</label>
   </WorkForm>;
@@ -130,8 +130,7 @@ function Deliverable({ item, section, edit, data, save, busy, locked }: Props & 
 export function PanelOrder({ data, m, busy, save }: Props) {
   const layout = data.spaces?.find(s => s.milestone === m.id)?.layout || panels;
   return <details className="bg-slate-50 p-3 rounded-lg text-sm">
-    <summary className="font-medium text-blue-700 cursor-pointer">Arrange milestone sections</summary>
-    <p className="text-slate-600 my-2">Empty sections appear when they have content. Access rules still apply.</p>
+    <summary className="font-medium text-blue-700 cursor-pointer">Reorder sections</summary>
     {layout.map((name,i) => <div key={name} className="flex gap-1 items-center border-t">
       <span className="flex-1">{name}</span>
       {["up","down"].map(direction => <button key={direction} aria-label={"Move " + name + " " + direction}
@@ -156,7 +155,7 @@ export function MilestoneSections(props: Props & { locked: boolean }) {
   return <div className="space-y-3">
     {configure && <details className="rounded-lg border p-3 text-sm space-y-3">
       <summary className="cursor-pointer font-medium text-blue-700">Milestone templates</summary>
-      <p>Templates reuse section order, visibility, field definitions and requirements within this project. New milestones also inherit the checklist and acceptance criteria. Field values, assignments, files and decisions stay with the original milestone.</p>
+      <p>Templates copy the layout and fields only.</p>
       {!sections.length ? <WorkForm save={save} busy={busy} action="applyTemplate" button="Apply template">
         <label className="block">Choose a template<select className={field} name="template" required defaultValue="">
           <option value="">Choose a layout</option>

@@ -48,17 +48,14 @@ export function ProjectTeam({ data, manage, edit, add, configure }: {
   const departments = p.departments || [];
   const unassigned = members.filter(m => m !== owner && m !== chief && !departments.some(d => d.members.includes(keyOf(m))));
   const canConfigure = manage && !data.decisions.some(d => d.state === "Pending");
-  function profile(person: Member, department?: ProjectDepartment) {
+  function profile(person: Member) {
     const key = keyOf(person);
-    const role = department?.roles?.find(a => a.key === key) || p.assignments?.find(a => a.key === key);
     return <article key={key} className="flex items-start gap-3 min-w-0">
       <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-blue-50 font-semibold text-xs text-slate-700">
         {person.name.split(/\s+/).slice(0, 2).map(w => w[0]).join("").toUpperCase()}
       </span>
       <div className="min-w-0 flex-1 break-words">
         <h4 className="font-semibold">{person.name}</h4>
-        <p className="text-xs text-slate-500">{person.title} {person.pfNumber}</p>
-        {role && <div className="mt-2 text-sm"><b>{role.title}</b><p className="whitespace-pre-wrap">{role.responsibilities}</p></div>}
         <div className="mt-2 flex flex-wrap gap-3 text-sm font-medium text-blue-700">
           {manage && <button className="hover:underline" onClick={() => edit(key)}>Edit project role</button>}
           {(manage || person.id === data.userId) && <button className="hover:underline disabled:opacity-50" disabled={!!sending}
@@ -98,7 +95,7 @@ export function ProjectTeam({ data, manage, edit, add, configure }: {
               <h3 className="font-semibold flex-1 break-words min-w-0">{d.name}</h3>
               <span className="text-sm text-slate-600">{team.length}</span>
             </div>
-            <div className="p-4 space-y-5">{team.length ? team.map(person => profile(person, d)) : <p className="text-sm text-slate-500">No members assigned</p>}</div>
+            <div className="p-4 space-y-5">{team.length ? team.map(person => profile(person)) : <p className="text-sm text-slate-500">No members assigned</p>}</div>
           </section>;
         })}
       </div>
@@ -121,7 +118,7 @@ export function MemberEditor({ data, selected, close, save, errorMessage }: {
   const role = data.project.assignments?.find(a => a.key === key);
   const departments = data.project.departments || [];
   const assignable = key !== (data.project.ownerPosition || data.project.owner) && key !== data.project.leadPosition;
-  const options = people.filter(a => a.positionId === key || (a.name + " " + a.title).toLowerCase().includes(search.trim().toLowerCase()));
+  const options = people.filter(a => a.positionId === key || a.name.toLowerCase().includes(search.trim().toLowerCase()));
   return <Drawer title={selected ? "Edit project role" : "Add member"} close={close}>
     <form className="space-y-4" onSubmit={async e => {
       e.preventDefault();
@@ -136,7 +133,7 @@ export function MemberEditor({ data, selected, close, save, errorMessage }: {
       {!selected && <input type="search" className={field} placeholder="Find a company member" value={search} onChange={e => setSearch(e.target.value)}/>}
       <label className="block">Member<select className={field} disabled={!!selected} required value={key} onChange={e => setKey(e.target.value)}>
         <option value="">Choose a person</option>
-        {options.map(a => <option key={a.positionId} value={a.positionId}>{a.name} · {a.title}</option>)}
+        {options.map(a => <option key={a.positionId} value={a.positionId}>{a.name}</option>)}
       </select></label>
       <div key={key} className="space-y-4">
         {assignable && departments.length > 0 && <fieldset className="space-y-3">
@@ -189,7 +186,7 @@ export function MilestoneComposer({ data, close, publish, errorMessage }: {
   const templates = [...starterTemplates(), ...(data.templates || [])];
   const [templateId,setTemplateId] = useState("");
   const template = templates.find(t => t.id === templateId);
-  const shown = people.filter(a => (a.name + " " + a.title).toLowerCase().includes(search.trim().toLowerCase()));
+  const shown = people.filter(a => a.name.toLowerCase().includes(search.trim().toLowerCase()));
   const added = people.filter(a => (a.positionId === lead || responsible.includes(a.positionId)) && !p.members.includes(a.id));
   return <Drawer title="New milestone" close={close}>
     <form className="space-y-4 text-sm" onSubmit={async e => {
@@ -222,27 +219,27 @@ export function MilestoneComposer({ data, close, publish, errorMessage }: {
         <label>Start date<input type="date" name="start" className={field} min={p.start} max={p.end}/></label>
         <label>Due date<input type="date" name="due" className={field} min={p.start} max={p.end} required/></label>
       </div>
-      <label className="block">Responsible lead<select name="lead" className={field} value={lead} onChange={e => setLead(e.target.value)}>
+      <label className="block">Lead<select name="lead" className={field} value={lead} onChange={e => setLead(e.target.value)}>
         <option value="">Project management</option>
-        {people.map(a => <option value={a.positionId} key={a.positionId}>{a.name} · {a.title}</option>)}
+        {people.map(a => <option value={a.positionId} key={a.positionId}>{a.name}</option>)}
       </select></label>
       <fieldset className="space-y-2">
-        <legend className="font-semibold">Responsible people ({responsible.length})</legend>
-        <input className={field} type="search" placeholder="Find people across the company" value={search} onChange={e => setSearch(e.target.value)}/>
+        <legend className="font-semibold">Team ({responsible.length})</legend>
+        <input className={field} type="search" placeholder="Find by name" value={search} onChange={e => setSearch(e.target.value)}/>
         <div className="max-h-44 overflow-y-auto rounded-lg border px-3 divide-y">
           {shown.map(a => <label key={a.positionId} className="flex items-start gap-2 py-2">
             <input className="mt-1" type="checkbox" checked={responsible.includes(a.positionId)} onChange={e =>
               setResponsible(e.target.checked ? [...responsible, a.positionId] : responsible.filter(k => k !== a.positionId))}/>
-            <span>{a.name} · {a.title}{!p.members.includes(a.id) && <span className="text-blue-700"> · Add to project</span>}</span>
+            <span>{a.name}{!p.members.includes(a.id) && <span className="text-blue-700"> · Add to project</span>}</span>
           </label>)}
         </div>
         {added.length > 0 && <p className="text-blue-800">New project members · {added.map(a => a.name).join(", ")}</p>}
       </fieldset>
-      <label className="block">Acceptance criteria<textarea key={templateId} defaultValue={template?.acceptance} name="acceptance" className={field} rows={3} maxLength={1500}/></label>
+      <label className="block">What to deliver<textarea key={templateId} defaultValue={template?.acceptance} name="acceptance" className={field} rows={3} maxLength={1500}/></label>
       <label className="block">Checklist (one item per line)<textarea key={templateId} defaultValue={template?.checklist?.join("\n")} name="checklist" className={field} rows={3}/></label>
       <SectionOptions/>
       {p.milestones.length > 0 && <details className="space-y-2">
-        <summary className="cursor-pointer font-medium">Prerequisites</summary>
+        <summary className="cursor-pointer font-medium">Finish first</summary>
         {p.milestones.map(m => <label className="block" key={m.id}><input name="dependsOn" type="checkbox" value={m.id}/> {m.title}</label>)}
       </details>}
       <FilePicker files={files} change={setFiles}/>

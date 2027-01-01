@@ -378,3 +378,38 @@ test("the override form is separate from normal sign-off and only renders with s
   assert.match(render(true),/Override and approve/);
   assert.doesNotMatch(render(false),/Override and approve/);
 });
+
+test("project cards show names only, with one manager entry per account", () => {
+  const person = {id:worker,name:"Taylor Doe",positionId:"pos",title:"Secret job",pfNumber:"PF-900"};
+  const data = {project:{...p,owner:worker,assignments:[{key:"pos",title:"Secret role"}]},people:[person],
+    decisions:[],managers:[person,person],rights:{}};
+  const deps = {"@/lib/projects":projects,"@/lib/milestoneSections":sections,"./ProjectForms":{},"./Attachments":{},"./ProjectGovernance":{}};
+  const {ProjectTeam} = load("../components/projects/ProjectPeople.tsx",deps);
+  const {ManagementPanel} = load("../components/projects/ManagementPanel.tsx",deps);
+  for (const component of [ProjectTeam,ManagementPanel]) {
+    const html = renderToStaticMarkup(React.createElement(component,{data}));
+    assert.equal(html.split("Taylor Doe").length,2);
+    assert.doesNotMatch(html,/Secret|PF-900/);
+  }
+});
+
+test("milestones use saved section order, hide disabled tabs and keep member labels simple", () => {
+  const empty = () => null;
+  const planning = load("../lib/milestonePlanning.ts",{"./projects":projects,"./milestoneSections":sections});
+  const {Milestones} = load("../components/projects/ProjectMilestones.tsx",{
+    "@/lib/projects":projects,"@/lib/milestoneSections":sections,"@/lib/milestonePlanning":planning,
+    "./ProjectForms":{Progress:empty,dates:v=>v},"./ProjectDiscussion":{Conversation:empty},"./Attachments":{},
+    "./ProjectGovernance":{},"./ProjectUpdates":{},"./MilestoneWork":{},"./MilestoneSections":{},
+    "./MilestonePlanning":{Capacity:empty,Planning:empty},"./MilestoneBoard":{ReportButtons:empty},"./MilestoneTimeline":{}
+  });
+  const data = {project:{...p,milestones:[{...m,lead:"pos",checklist:["Inspect"],hiddenSections:["History","Tasks"]}]},
+    rights:{tier:4},member:true,tasks:[],decisions:[],posts:[],blockers:[],comments:[],
+    spaces:[{milestone:m.id,sections:[],layout:["Checklist",...sections.panels.filter(a=>a!=="Checklist")]}],
+    people:[{positionId:"pos",name:"Taylor Doe",title:"Secret job",pfNumber:"PF-900"}]};
+  const html = renderToStaticMarkup(React.createElement(Milestones,{data,selected:m.id}));
+  assert.match(html,/Taylor Doe/);
+  assert.doesNotMatch(html,/Secret job|PF-900|>History<|>Tasks<|>Files</);
+  assert.ok(html.indexOf(">Checklist<")>=0 && html.indexOf(">Checklist<")<html.indexOf(">Overview<"));
+  assert.match(html,/>Board</);
+  assert.match(html,/>Timeline</);
+});

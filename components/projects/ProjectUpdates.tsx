@@ -15,7 +15,7 @@ export function PostCard({ post, data }: { post: UpdatePost; data: ProjectDetail
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
       <div className="flex flex-wrap gap-2 items-center">
         <span className="rounded-md bg-blue-50 px-2 py-1 font-semibold">{post.kind}</span>
-        {post.author && <span>{post.author} · {post.role}</span>}
+        {post.author && <span>{post.author}</span>}
         {data.rights.tier !== 5 && <span>{(post.audiences || [post.audience || "team"]).map(a => audienceLabels[a]).join(" · ")}</span>}
       </div>
       <time dateTime={post.at}>{new Date(post.at).toLocaleString()}</time>
@@ -104,7 +104,7 @@ export function UpdateComposer({ data, close, publish, milestone, errorMessage }
         {guests && <div className="space-y-2 pl-4">
           {!shares.length && <p>Give a recipient access in Project visibility first.</p>}
           {shares.map(s => <label className="block" key={s.position}><input name="recipients" type="checkbox" value={s.position}/>
-            {" "}{data.externalPeople.find(a => a.positionId === s.position)?.name || s.label} · {s.role}</label>)}
+            {" "}{data.externalPeople.find(a => a.positionId === s.position)?.name || s.label}</label>)}
         </div>}
         {data.autoTeamUpdates && <p className="rounded-lg bg-red-50 p-3 text-red-900">
           Team-only updates and their attachments are shared automatically with recipients who follow this project.

@@ -8,12 +8,12 @@ import { openProject } from "@/lib/projects";
 
 export function ManagementPanel(props: Actions & { decisionId: string }) {
   const { data, decisionId } = props;
-  const { project, decisions, managers = [], userId, selected, rights } = data;
+  const { project, decisions, managers = [] } = data;
   const requests = decisions.filter(d => d.kind === "milestone");
   const pending = requests.filter(d => d.state === "Pending");
   const past = requests.filter(d => d.state !== "Pending").reverse();
   const focused = requests.find(d => d.id === decisionId);
-  const otherPositions = managers.filter(m => m.id === userId && m.position !== selected);
+  const reviewers = [...new Map(managers.map(m => [m.id, m.name])).entries()];
   useEffect(() => {
     if (decisionId) document.getElementById("decision-" + decisionId)?.scrollIntoView({block:"center"});
   },[decisionId,focused?.state]);
@@ -23,18 +23,10 @@ export function ManagementPanel(props: Actions & { decisionId: string }) {
         <h2 className="text-xl font-bold">Project Management</h2>
         <Link className={plainButton} href="/dashboard/projects/management">All my milestone requests</Link>
       </div>
-      <p className="text-sm">Active position · {rights.role}. {rights.manage ? "You can review requests from other people." :
-        "You can track your own requests here."} {pending.some(d => d.canOverrideMilestone) ? "Use Admin override on your own request to approve it with a recorded reason." : "Standard sign-off requires an independent reviewer."}</p>
-      {!rights.manage && !!otherPositions.length && <p className="text-sm text-blue-800">For management access, switch to {otherPositions.map(m => m.title).join(" or ")}.</p>}
       {!openProject(project) && <p>Reviews are paused while the project is on hold or closed.</p>}
       <h3 className="font-semibold">Project managers</h3>
-      <p className="text-sm text-slate-600">These positions have approval rights for this project. Any one independent manager can sign.</p>
-      <div className="grid sm:grid-cols-2 gap-2">
-        {managers.map(m => <div key={m.position || m.id} className="bg-slate-50 p-3 rounded-lg text-sm">
-          <strong>{m.name}{m.id === userId ? " (you)" : ""}</strong>
-          <p>{m.title}{m.position && m.position === selected ? " · Active position" : ""}</p>
-        </div>)}
-      </div>
+      <div className="flex flex-wrap gap-2">{reviewers.map(([id,name]) =>
+        <span key={id} className="rounded-full bg-slate-100 px-3 py-1.5 text-sm">{name}</span>)}</div>
       {!managers.length && <p className="text-amber-900">No active manager was found. Check the project department, owner and company positions.</p>}
     </div>
     {decisionId && !focused && <p role="status">This request is unavailable under the active position.</p>}

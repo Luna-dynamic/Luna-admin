@@ -15,7 +15,6 @@ export function Capacity({ data, select }: { data: ProjectDetail; select: (id:st
     <label>Hours available per person over the next seven days
       <input type="number" min={0} max={168} className="ml-2 p-2 border rounded w-20" value={capacity}
         onChange={e => setCapacity(Math.max(0,Math.min(168,Number(e.target.value))))}/></label>
-    <p>Includes overdue tasks and tasks due within the window. Open a task’s milestone to change its estimate or assignee.</p>
     {groups.map(g => <details key={g.id} className="border-t pt-2">
       <summary className="cursor-pointer">{g.name} · <b className={g.hours>capacity ? "text-red-700" : ""}>{g.hours} / {capacity} h</b> · {g.items.length} open · {g.late} overdue · {g.unknown} missing hours or deadline</summary>
       {g.items.map(t => <button key={t._id} className="block text-left text-blue-700 py-1 break-words"
@@ -57,7 +56,7 @@ export function Planning({ data, m, busy, send, locked }: Actions & { m: Milesto
         <label>Severity<select name="severity" className={field} defaultValue="Medium">{["Low","Medium","High","Critical"].map(s => <option key={s}>{s}</option>)}</select></label>
         <label className="sm:col-span-2">Description<input className={field} required name="title" minLength={3} maxLength={500}/></label>
         <label>Responsible<select className={field} name="owner"><option value="">Project management</option>
-          {people.map(a => <option key={a.positionId} value={a.positionId}>{a.name} · {a.title}</option>)}</select></label>
+          {people.map(a => <option key={a.positionId} value={a.positionId}>{a.name}</option>)}</select></label>
         <label>Respond by<input type="date" name="due" className={field} required/></label>
         <label className="sm:col-span-2">Response plan<textarea name="mitigation" className={field} minLength={3} maxLength={500} required/></label>
         <label><input type="checkbox" name="escalated"/> Escalate for executive resolution</label>

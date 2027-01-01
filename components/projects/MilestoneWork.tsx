@@ -77,7 +77,7 @@ export function MilestoneTasks({ data, m, save, tasks, locked, busy, refresh, up
           }}>
           <label className="flex-1 min-w-0">Reassign to<select required className={field} name="to" defaultValue="">
             <option value="">Choose a member</option>
-            {alternatives.map(a => <option key={a.positionId || a.id} value={a.positionId || a.id}>{a.name} {a.title}</option>)}
+            {alternatives.map(a => <option key={a.positionId || a.id} value={a.positionId || a.id}>{a.name}</option>)}
           </select></label>
           <button disabled={busy} className={plainButton}>Reassign</button>
         </form>}
@@ -122,7 +122,7 @@ export function MilestoneHistory({ data, m }: { data: ProjectDetail; m: Mileston
   for (const comment of data.comments.filter(c => c.milestone === m.id))
     events.push({ actor: comment.author, at: comment.at, description: "Added a comment" });
   if (!events.length) return <p className="text-sm text-slate-600">No activity recorded for this milestone yet.</p>;
-  return <details className="text-sm">
+  return <details open className="text-sm">
     <summary className="cursor-pointer font-semibold">Activity history ({events.length})</summary>
     <ol className="mt-3 max-h-80 overflow-auto border-l pl-4 space-y-3">
       {events.sort((a,b) => Date.parse(b.at) - Date.parse(a.at)).map((e,i) =>

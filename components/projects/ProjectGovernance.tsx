@@ -351,7 +351,7 @@ export function Sharing({ data, busy, send }: Actions) {
     <h3 className="font-semibold">Individual access</h3>
     <p className="text-sm text-slate-600">Choose who can follow this project and which items appear automatically.</p>
     {shares.map(s => <div key={s.position} className={item}>
-      <p className="font-medium">{s.label} · {externalPeople.find(a => a.positionId === s.position)?.name || s.role}</p>
+      <p className="font-medium">{externalPeople.find(a => a.positionId === s.position)?.name || s.label}</p>
       <p className="text-sm">{s.automatic?.milestones ? "All" : s.milestones.length} milestones · {s.automatic?.documents ? "All" : s.documents.length} documents · {s.automatic?.updates ? "Automatic team" : s.updates?.length || 0} updates</p>
       <div className="flex gap-3">
         <button className={requestButton} onClick={() => select(s.position)}>Edit share</button>
@@ -365,8 +365,8 @@ export function Sharing({ data, busy, send }: Actions) {
       <label className={label}>Recipient<select className={field} value={selection} onChange={e => select(e.target.value)}>
         <option value="">Choose a recipient</option>
         {directory.people.filter(a => (a.guestRole !== "Shareholder" || shareholderPolicy === "selected") &&
-          (a.positionId === selection || [a.name, a.title, a.guestRole].join(" ").toLowerCase().includes(filter.trim().toLowerCase())))
-          .map(a => <option key={a.positionId} value={a.positionId}>{a.name} · {a.guestRole} · {a.title}</option>)}
+          (a.positionId === selection || a.name.toLowerCase().includes(filter.trim().toLowerCase())))
+          .map(a => <option key={a.positionId} value={a.positionId}>{a.name}</option>)}
       </select></label>
       {selection && <ShareEditor key={selection} data={data} position={selection} shareholder={shareholder} busy={busy}
         save={async command => { if (await send(command)) select(""); }}/>}

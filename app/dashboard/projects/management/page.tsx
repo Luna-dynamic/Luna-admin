@@ -54,7 +54,6 @@ export default function ProjectManagement() {
     {error && <p role="alert">{error}</p>}
     {!data && !error && <p>Loading milestone requests…</p>}
     {data && (data.rights.tier===5 ? <p>Project management is unavailable for shared access.</p> : <>
-      <p className="text-sm">Active position · {data.rights.role}. Review milestone evidence or track submissions across your projects. Standard sign-off requires another reviewer. Eligible admins can override their own requests under My submissions.</p>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {groups.map(g=><button key={g.name} aria-pressed={group===g} onClick={()=>setFilter(g.name)}
           className={panel+" text-left "+(group===g?"ring-2 ring-blue-600":"")}>

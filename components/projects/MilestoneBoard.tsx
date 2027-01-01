@@ -31,7 +31,7 @@ export function ReportButtons({ data, rows, status }: Props) {
     finally { setPending(""); }
   }
   return <div className="flex flex-wrap items-center gap-2 text-sm">
-    <span>Export filtered milestones</span>
+    <span>Export</span>
     {["PDF","Excel"].map(f=><button key={f} className={plainButton} disabled={!!pending}
       onClick={()=>generate(f)}>{pending===f ? "Preparing…" : f}</button>)}
     {error && <span role="alert" className="text-red-700">{error}</span>}
@@ -44,7 +44,6 @@ export function MilestoneBoard({data,rows,status,select}: Props & {select:(id:st
     return {m,column:status(m),visible,work:workSummary(data,m).work};
   });
   return <div>
-    <p className="text-sm text-slate-600 mb-3">Open a card to manage work. Cards move automatically as work and approvals change.</p>
     <div className="flex gap-3 overflow-x-auto pb-4 snap-x">
       {stages.map(group=>{
         const items = cards.filter(c=>c.column===group);

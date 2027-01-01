@@ -1,6 +1,6 @@
 export const statuses = ["Draft", "Planning", "Active", "On Hold", "Completed", "Archived"] as const;
 export type Status = typeof statuses[number];
-export type Member = { projectRole?: string; responsibilities?: string; rank?: number; id: string; positionId?: string; title?: string; name: string; pfNumber?: string };
+export type Member = { projectRole?: string; responsibilities?: string; rank?: number; id: string; positionId?: string; title?: string; name: string };
 export const optionalSections = ["Tasks", "Timeline", "History"] as const;
 export type Milestone = {
   weight?: number; allocation?: number;
@@ -100,7 +100,7 @@ export type ManagementItem = Pick<Decision,"id"|"title"|"state"|"at"|"requestedB
   project: string; name: string; mine: boolean; canDecide: boolean; paused: boolean;
 };
 export type ProjectDetail = {
-  managers?: ProjectManager[];
+  managers?: Pick<ProjectManager, "id" | "name">[];
   templates?: import("./milestoneSections").SectionTemplate[];
   spaces?: import("./milestoneSections").MilestoneSpace[];
   taskAssignees?: string[];

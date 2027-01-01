@@ -149,7 +149,7 @@ function Details() {
     {tab === "Activity History" && <section className={panel + " space-y-4"}>
       <h2 className="font-semibold">Audit log</h2>
       {data.audit.map((a, i) => <div key={i} className="border-b pb-3"><p className="font-medium break-words">{a.description}</p>
-        <p className="text-sm text-slate-500">{a.actor} · {a.role} · {new Date(a.at).toLocaleString()}</p></div>)}
+        <p className="text-sm text-slate-500">{a.actor} · {new Date(a.at).toLocaleString()}</p></div>)}
     </section>}
     {drawer === "project" && <ProjectForm project={p} people={people} admin={manage} initialTab={editorTab} initialMilestone={target} close={() => setDrawer("")} saved={refresh}/>}
     {drawer === "update" && <UpdateComposer data={data} milestone={target} close={() => { setDrawer(""); setMessage(""); }}

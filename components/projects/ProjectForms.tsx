@@ -48,7 +48,7 @@ export function Badge({ status }: { status: Project["status"] }) {
 }
 export function Progress({ value }: { value: number }) {
   return <div className="flex items-center gap-3 text-sm font-semibold">
-    <progress className="flex-1 h-2 accent-blue-500 rounded-full overflow-hidden" max={100} value={value} aria-label="Progress"/>
+    <progress className="min-w-0 flex-1 h-2 accent-blue-500 rounded-full overflow-hidden" max={100} value={value} aria-label="Progress"/>
     {value}%
   </div>;
 }
@@ -95,7 +95,7 @@ export function ProjectForm({ people: directory, close, saved, project, admin, i
   const change = (patch: Partial<Project>) => { set({ ...value, ...patch }); setError(""); };
   const milestones = value.milestones ?? [];
   const key = (p: Member) => p.positionId || p.id;
-  const label = (p: Member) => [p.name, p.title, p.pfNumber].filter(Boolean).join(" · ");
+  const label = (p: Member) => p.name;
   const { people, owner, members, unavailable } = teamChoices(directory, value);
   const owners = people.filter(p => !p.positionId || p.positionId !== p.id);
   const tabs = ["Details", "Schedule & budget", "Team", "Milestones", "Review"];
@@ -219,7 +219,7 @@ export function ProjectForm({ people: directory, close, saved, project, admin, i
                 <button type="button" className={plainButton} onClick={() => membership(owner || "", members.filter(k => k !== item.key))}>Remove</button>}
             </div>)}
           </div>}
-          <input className={field} type="search" placeholder="Find staff by name or PF number" value={search} onChange={e => setSearch(e.target.value)}/>
+          <input className={field} type="search" placeholder="Find by name" value={search} onChange={e => setSearch(e.target.value)}/>
           <div className="max-h-48 overflow-y-auto divide-y">
             {people.filter(p => label(p).toLowerCase().includes(search.toLowerCase())).map(p =>
               <label key={key(p)} className="flex items-center gap-2 py-2">
@@ -340,7 +340,7 @@ function Departments({ departments, people, change }: {
                 aria-label={person.name + " in " + d.name} onChange={e => update(d, {
                   members: e.target.checked ? [...d.members, key] : d.members.filter(k => k !== key),
                   roles: d.roles?.filter(r => r.key !== key),
-                })}/>{person.name} <span className="text-xs text-slate-500">{person.title}</span></label>
+                })}/>{person.name}</label>
               {selected && <div className="pl-5 mt-2 space-y-2">
                 <input className={field} aria-label={"Role for " + person.name + " in " + d.name} placeholder="Department role"
                   value={role?.title || ""} maxLength={120} onChange={e => edit({ title: e.target.value })}/>
@@ -398,7 +398,7 @@ export function TaskForm({ people, close, saved, project, milestones, initialMil
       <label className="block">Instructions<textarea required className={field} name="description" rows={5} maxLength={2000}/></label>
       <label className="block">Assign to<select className={field} required name="to">
         <option value="">Choose member</option>
-        {people.map(p => <option key={p.positionId || p.id} value={p.positionId || p.id}>{p.name} {p.title} {p.pfNumber}</option>)}
+        {people.map(p => <option key={p.positionId || p.id} value={p.positionId || p.id}>{p.name}</option>)}
       </select></label>
       <div className="grid grid-cols-2 gap-3">
         <label>Due date<input type="date" name="due" className={field} defaultValue={milestones?.find(m => m.id === initialMilestone)?.due}/></label>

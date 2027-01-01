@@ -1,12 +1,13 @@
 "use client";
 
-import { type ReactNode, Fragment, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
+import { CalendarDays, CheckCircle2, ChevronDown, Columns3, List, Search } from "lucide-react";
 import Link from "next/link";
 import { Conversation } from "./ProjectDiscussion";
 import { Attachments } from "./Attachments";
 import { businessDate, openProject, type Milestone } from "@/lib/projects";
 import { type Actions, DecisionCard, NoteForm } from "./ProjectGovernance";
-import { field, panel, dates, mainButton, plainButton, Progress } from "./ProjectForms";
+import { panel, dates, mainButton, plainButton, Progress } from "./ProjectForms";
 import { PostCard } from "./ProjectUpdates";
 import { MilestoneTasks, MilestoneHistory, type TaskActions } from "./MilestoneWork";
 import { panels, type Panel } from "@/lib/milestoneSections";
@@ -18,70 +19,99 @@ import { MilestoneTimeline } from "./MilestoneTimeline";
 
 type Props = Actions & TaskActions & { saveWork: WorkSave; selected?: string; commentId?: string; edit: (id?: string) => void; create: () => void; comment: (form: FormData) => Promise<boolean>; post: (id: string) => void };
 
-function OrderedPanels({ order = panels, items }: { order?: readonly Panel[]; items: Record<Panel, ReactNode> }) {
-  return order.map(name => <Fragment key={name}>{items[name]}</Fragment>);
+function OrderedPanels({ order = panels, items, visible, initial }: {
+  order?: readonly Panel[]; items: Record<Panel, ReactNode>; visible: Record<Panel, boolean>; initial?: Panel;
+}) {
+  const [selected, choose] = useState<Panel | undefined>(initial);
+  const names = order.filter(name => visible[name]);
+  const active = selected && names.includes(selected) ? selected : names[0];
+  return <>
+    <div className="flex flex-wrap gap-1 border-b border-slate-200 pb-2" role="group" aria-label="Milestone sections">
+      {names.map(name => <button key={name} type="button" aria-pressed={active === name} onClick={() => choose(name)}
+        className={"rounded-lg px-3 py-2 text-sm font-medium " + (active === name ? "bg-blue-700 text-white" : "text-slate-600 hover:bg-slate-100")}>
+        {name}
+      </button>)}
+    </div>
+    {names.map(name => <div key={name} hidden={name !== active} className="space-y-3">{items[name]}</div>)}
+  </>;
 }
 
 export function Milestones({ data, busy, send, refresh, updateTask, saveWork, edit, create, comment, post, selected, commentId }: Props) {
   const { project: p, rights, tasks, decisions } = data;
   const [focus, setFocus] = useState(selected || "");
-  useEffect(() => {
-    if (selected) document.getElementById("milestone-" + selected)?.scrollIntoView({ block: "start" });
-  }, [selected]);
-  const [board,setBoard] = useState(false);
   const [filter, setFilter] = useState("");
   const [search, setSearch] = useState("");
+  const [view,setView] = useState("List");
+  useEffect(() => {
+    if (!selected) return;
+    setFilter("");
+    setSearch("");
+    setView("List");
+    setFocus(selected);
+    if (!commentId) requestAnimationFrame(() => document.getElementById("milestone-" + selected)?.scrollIntoView({ block: "start" }));
+  }, [selected,commentId]);
   const today = businessDate();
   const list = p.milestones.slice().sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999"));
   const select = (id: string) => {
     if (!rows.some(m => m.id === id)) { setFilter(""); setSearch(""); }
-    setBoard(false);
+    setView("List");
     setFocus(id);
     requestAnimationFrame(() => document.getElementById("milestone-" + id)?.scrollIntoView({ block: "start" }));
   };
   const states = new Map(list.map(m => [m.id,milestoneStage(data,m,today)]));
   const status = (m: Milestone) => states.get(m.id)!;
   const external = rights.tier === 5;
-  const counts = external ? ["Open","Overdue","Complete"] : [...stages,"Overdue"];
+  const counts = [...stages,"Overdue"].filter(key => !external || key === "Overdue" || list.some(m => status(m) === key));
   const canEdit = rights.edit || rights.canChange;
   const gate = data.planPending;
   const matches = (m: Milestone, key: string) => key === "Overdue" ? !m.done && !!m.due && m.due < today : status(m) === key;
   const rows = list.filter(m => (!filter || matches(m, filter)) && m.title.toLowerCase().includes(search.trim().toLowerCase()));
   const signed = list.filter(m => m.done).length;
-  return <section className={panel + " space-y-5"}>
-    <header className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="font-semibold text-lg">{external ? "Shared milestones" : "Milestone plan"}</h2>
-      <div className="flex flex-wrap gap-2">
-        {canEdit && !gate && <button className={plainButton} onClick={() => edit()}>Edit plan</button>}
-        {(data.member || rights.manage) && openProject(p) && !gate && <button className={mainButton} onClick={create}>New milestone</button>}
-      </div>
-    </header>
-    <div>
-      <p className="text-sm">Milestones signed off · {signed} of {list.length}{!external && " · Weighted progress"}</p>
-      <Progress value={p.progress}/>
-      {!external && <><p className="text-sm mt-2">Weighted work progress{data.workstreams && " · visible workstreams"}</p><Progress value={weightedWork(data)}/></>}
+  const timeline = rows.some(m => !m.hiddenSections?.includes("Timeline") && (m.start || m.due));
+  const mode = external ? "List" : view;
+  const late = list.filter(m => matches(m,"Overdue")).length;
+  return <section className="space-y-4">
+    <div className={panel + " space-y-5"}>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div><h2 className="font-bold text-xl">{external ? "Shared milestones" : "Milestones"}</h2>
+          {!!list.length && <p className="text-sm text-slate-600 mt-1">{signed} of {list.length} complete
+            {!!late && <button className="ml-3 text-red-700 hover:underline" onClick={() => {setFilter("Overdue"); setSearch("");setView("List");}}>{late} overdue</button>}
+          </p>}
+        </div>
+        <div className="flex flex-wrap gap-2 text-sm">
+          {canEdit && !gate && <button className={plainButton} onClick={() => edit()}>Edit plan</button>}
+          {(data.member || rights.manage) && openProject(p) && !gate && <button className={mainButton} onClick={create}>+ New milestone</button>}
+        </div>
+      </header>
+      {!!list.length && <>
+        <div className={"grid gap-4 text-sm text-slate-600 " + (external ? "" : "sm:grid-cols-2 sm:gap-8")}>
+          <div>Signed off<Progress value={p.progress}/></div>
+          {!external && <div>Work done<Progress value={weightedWork(data)}/></div>}
+        </div>
+        <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
+          {!external && <div className="flex gap-1 rounded-xl bg-slate-100 p-1" role="group" aria-label="View">
+            {([{label:"List",Icon:List},{label:"Board",Icon:Columns3},{label:"Timeline",Icon:CalendarDays}]).map(({label,Icon}) =>
+              <button key={label} aria-pressed={mode===label} onClick={()=>setView(label)}
+                className={"flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-sm font-medium " + (mode===label ? "bg-white text-blue-800 shadow-sm" : "text-slate-600 hover:text-blue-700")}>
+                <Icon size={16} aria-hidden="true"/>{label}
+              </button>)}
+          </div>}
+          <label className="relative flex-1 min-w-40">
+            <Search className="absolute left-3 top-3 text-slate-400" size={17} aria-hidden="true"/>
+            <input className="w-full rounded-xl border border-slate-200 py-2.5 pl-9 pr-3 text-sm" type="search" placeholder="Find a milestone" aria-label="Find a milestone" value={search} onChange={e => setSearch(e.target.value)}/>
+          </label>
+          <select className="rounded-xl border border-slate-200 bg-white p-2.5 text-sm" aria-label="Filter by status" value={filter} onChange={e=>setFilter(e.target.value)}>
+            <option value="">All statuses ({list.length})</option>
+            {counts.map(key => <option key={key} value={key}>{key} ({list.filter(m=>matches(m,key)).length})</option>)}
+          </select>
+        </div>
+      </>}
+      {gate && <p className="text-amber-900">Plan under review. {decisions.some(d => d.state === "Pending" && ["gate","plan"].includes(d.kind)) && <Link className="underline" href="?tab=Governance">View request</Link>}</p>}
     </div>
-    <div className="flex flex-wrap gap-2">
-      {["", ...counts].map(key => <button className={"px-3 py-2 rounded-lg text-sm " + (filter === key ?
-        "bg-blue-100 text-blue-900 font-semibold" : "bg-sky-50 text-slate-700")} key={key}
-        aria-pressed={filter === key} onClick={() => setFilter(filter === key ? "" : key)}>
-        {key || "All"} · {key ? list.filter(m => matches(m, key)).length : list.length}
-      </button>)}
-    </div>
-    {list.length > 0 && <input className={field} type="search" placeholder="Find a milestone" aria-label="Find a milestone" value={search} onChange={e => setSearch(e.target.value)}/>}
-    {gate && <p className="text-red-900">The plan is awaiting review. {decisions.some(d => d.state === "Pending" && ["gate","plan"].includes(d.kind)) && <Link className="underline" href="?tab=Governance">View decision</Link>}</p>}
-    {!rows.length && <p>{list.length ? "No matching milestones." : "No milestones yet."}</p>}
-    {!external && !!list.length && <div className="flex flex-wrap justify-between gap-3">
-      <div className="flex gap-1">
-        {["List","Kanban"].map((label,i)=><button key={label} aria-pressed={board===!!i} onClick={()=>setBoard(!!i)}
-          className={plainButton+(board===!!i?" bg-blue-100":"")}>{label}</button>)}
-      </div>
-      <ReportButtons data={data} rows={rows} status={status}/>
-    </div>}
-    {board && !external && !!rows.length && <MilestoneBoard data={data} rows={rows} status={status} select={select}/>}
-    {!board && !external && <MilestoneTimeline tasks={tasks} rows={rows} project={p} select={select}/>}
-    {!external && <Capacity data={data} select={select}/>}
-    {(!board || external) && rows.map(m => {
+    {!rows.length && <div className={panel + " text-center text-slate-600"}>{list.length ? <>No matches. <button className="text-blue-700 underline" onClick={()=>{setFilter("");setSearch("");}}>Clear filters</button></> : "No milestones yet."}</div>}
+    {mode === "Board" && !!rows.length && <MilestoneBoard data={data} rows={rows} status={status} select={select}/>}
+    {mode === "Timeline" && !!rows.length && (timeline ? <MilestoneTimeline tasks={tasks} rows={rows} project={p} select={select}/> : <p>No scheduled milestones to show.</p>)}
+    {mode === "List" && rows.map(m => {
       const state = status(m);
       const scoped = !external && (!data.workstreams || data.workstreams.includes(m.id));
       const { space, remaining, work, issues, ready } = workSummary(data,m);
@@ -101,35 +131,48 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
       const baseline = p.baseline?.milestones.find(n => n.id === m.id);
       const delta = baseline?.due && m.due ? (Date.parse(m.due) - Date.parse(baseline.due)) / 86400000 : 0;
       const posts = data.posts.filter(post => post.milestone === m.id);
-      return <article id={"milestone-" + m.id} key={m.id} className="scroll-mt-4 rounded-xl border border-blue-200 p-4 space-y-3">
-        <button type="button" className="flex w-full items-start gap-3 text-left" aria-expanded={focus === m.id}
-          onClick={() => setFocus(focus === m.id ? "" : m.id)}>
-          <span className="flex-1 min-w-0"><b className="break-words">{m.title}</b>
-            <span className="block text-sm text-slate-600 mt-1">{m.start && dates(m.start) + " – "}{dates(m.due)}
-              {lead && " · " + lead.name}</span></span>
-          <span className={"shrink-0 max-w-[45%] rounded-md px-2 py-1 text-xs font-semibold " + (state === "Complete" ?
-            "bg-sky-50 text-blue-800" : state === "Blocked" || matches(m,"Overdue") ? "bg-red-50 text-red-800" : "bg-blue-50 text-slate-700")}>{state}{matches(m, "Overdue") && " · Overdue"}</span>
+      const expanded = focus === m.id;
+      const overdue = matches(m,"Overdue");
+      const percent = m.done ? 100 : scoped ? work.progress : undefined;
+      const tone = m.done ? "bg-emerald-50 text-emerald-800" : overdue || state === "Blocked" ? "bg-rose-50 text-rose-800" :
+        m.inReview ? "bg-violet-50 text-violet-800" : "bg-blue-50 text-blue-800";
+      return <article id={"milestone-" + m.id} key={m.id} className={"scroll-mt-4 rounded-2xl bg-white border shadow-sm " + (expanded ? "border-blue-300" : "border-slate-200 hover:border-blue-300")}>
+        <button type="button" className="flex w-full items-center gap-3 p-4 sm:p-5 text-left" aria-expanded={expanded}
+          onClick={() => setFocus(expanded ? "" : m.id)}>
+          <span className={"hidden sm:grid place-items-center rounded-full w-12 h-12 shrink-0 " + tone}
+            style={percent === undefined ? undefined : {background:"conic-gradient(currentColor " + percent + "%, #e2e8f0 0)"}}>
+            <span className="bg-white rounded-full w-10 h-10 grid place-items-center font-semibold text-xs">
+              {m.done ? <CheckCircle2 size={20}/> : percent === undefined ? <CalendarDays size={17}/> : percent + "%"}
+            </span>
+          </span>
+          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+            <span className="flex-1 min-w-[min(100%,14rem)]">
+              <span className="block font-semibold break-words text-slate-900">{m.title}</span>
+              <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600">
+                {m.due && <span className={overdue ? "text-rose-700" : ""}>{m.start ? dates(m.start) + " – " : "Due "}{dates(m.due)}</span>}
+                {lead && <span className="break-words">{lead.name}</span>}
+                {scoped && !!work.active.length && <span>{work.confirmed.length}/{work.active.length} tasks</span>}
+                {percent !== undefined && <span className="sm:hidden">{percent}%</span>}
+              </span>
+            </span>
+            <span className={"rounded-full px-3 py-1 text-xs font-semibold " + tone}>{state}{overdue && " · Overdue"}</span>
+          </span>
+          <ChevronDown aria-hidden="true" size={18} className={"shrink-0 text-slate-500 transition-transform " + (expanded ? "rotate-180" : "")}/>
         </button>
-        {scoped && work.progress !== undefined && <div className="space-y-1">
-          <p className="text-xs text-slate-600">Work progress · requirements, tasks and reviews</p>
-          <Progress value={m.done ? 100 : work.progress}/>
-        </div>}
-        {!external && <div className="flex flex-wrap gap-3 items-center text-xs text-slate-600">
-          {scoped && work.active.length > 0 && <span>{work.confirmed.length}/{work.active.length} tasks confirmed</span>}
-          <span>Weight · {m.weight || 1}</span>
-          <span>{data.comments.filter(c => c.milestone === m.id).length} comments</span>
-          {responsible.length > 0 && <span>Responsible · {responsible.map(a => a.name).join(", ")}</span>}
-          {!!m.checklist?.length && <span>{m.checked?.length || 0}/{m.checklist.length} checks</span>}
-          {!!delta && <span className="font-medium">{delta > 0 ? "+" : ""}{delta} days vs baseline</span>}
-        </div>}
-        {focus === m.id && <div className="space-y-4 pt-3 border-t">
-          {rights.manage && openProject(p) && !m.done && !m.inReview && !gate &&
-            <PanelOrder data={data} m={m} busy={busy} save={save}/>}
-          <OrderedPanels order={space?.layout} items={{
+        {expanded && <div className="space-y-4 px-4 pb-4 sm:px-5">
+          <OrderedPanels key={commentId || m.id} order={space?.layout} initial={commentId && selected === m.id ? "Discussion" : m.inReview ? "Sign-off" : undefined}
+            visible={{
+              Overview:true, Checklist:!!m.checklist?.length, Files:!!m.files?.length,
+              "Custom sections":scoped && !!(data.member || rights.manage) && (!!space?.sections.length || (rights.manage && openProject(p) && !m.done && !m.inReview && !gate)),
+              Tasks:scoped && (!!work.linked.length || !!(rights.manage && !locked && !m.hiddenSections?.includes("Tasks") && (rights.execute || [1,2].includes(p.phase || 1)))),
+              "Sign-off":(scoped && !m.done) || !!m.finishedAt || !!m.evidence,
+              Updates:!!posts.length, History:scoped && !m.hiddenSections?.includes("History"),
+              Discussion:!!(data.member || rights.manage)
+            }} items={{
             "Overview": <>
               {scoped && <Planning data={data} m={m} send={send} busy={busy} locked={locked}/>}
-              {m.acceptance && <div><h3 className="font-semibold">Acceptance criteria</h3><p className="text-sm whitespace-pre-wrap break-words">{m.acceptance}</p></div>}
-              {!!m.dependsOn?.length && <div><h3 className="font-semibold">Prerequisites</h3>
+              {m.acceptance && <div><h3 className="font-semibold">What to deliver</h3><p className="text-sm whitespace-pre-wrap break-words">{m.acceptance}</p></div>}
+              {!!m.dependsOn?.length && <div><h3 className="font-semibold">Finish first</h3>
                 {m.dependsOn.map(id => {
                   const dependency = list.find(n => n.id === id);
                   return dependency && <button className="block text-blue-700 text-sm" key={id} onClick={() => select(id)}>
@@ -138,8 +181,10 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
                 })}
               </div>}
               {m.createdBy && <p className="text-sm text-slate-600">Created by {m.createdBy} · {dates(m.createdAt || "")}</p>}
-              {lead && <p className="text-sm">Lead · {lead.name} · {lead.title}</p>}
-              {responsible.map(a => <p key={a.positionId || a.id} className="text-sm">Responsible · {a.name} · {a.title}</p>)}
+              {lead && <p className="text-sm">Lead · {lead.name}</p>}
+              {!!responsible.length && <p className="text-sm">Team · {[...new Set(responsible.map(a=>a.name))].join(", ")}</p>}
+              {!external && <p className="text-sm text-slate-500">Weight · {m.weight || 1}{!!delta && " · " + Math.abs(delta) + " days " + (delta > 0 ? "later" : "earlier") + " than planned"}</p>}
+              {!m.acceptance && !m.createdBy && !lead && !responsible.length && external && <p>{state}</p>}
             </>,
             "Checklist": <>
               {m.checklist?.map((text, index) => <label className="flex gap-2 items-start text-sm" key={index}>
@@ -157,25 +202,25 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
             </>,
             "Sign-off": <>
               {scoped && !m.done && <section className="space-y-2 rounded-lg bg-blue-50 p-4 text-sm">
-                <h3 className="font-semibold">Completion requirements</h3>
-                {prerequisites && <p>Finish the prerequisites above first.</p>}
+                <h3 className="font-semibold">Sign-off</h3>
+                {prerequisites && <p>Finish the earlier milestones first.</p>}
                 {!!work.checks && <p>Checklist · {work.checked}/{work.checks}</p>}
                 {!!work.active.length && <>
                   <p>Tasks completed · {work.completed.length}/{work.active.length}</p>
                   <p>Technical approvals · {work.technical.length}/{work.active.length}</p>
-                  <p>Management confirmations · {work.confirmed.length}/{work.active.length}</p>
+                  <p>Manager approvals · {work.confirmed.length}/{work.active.length}</p>
                 </>}
                 {!!issues.length && <p className="text-red-700">Resolve {issues.length} open issue(s) before sign-off.</p>}
                 {remaining.map(f => <p key={f.id} className="break-words text-amber-900">{f.label} · {f.kind === "Deliverable" ? "Approval required" : "Value required"}</p>)}
                 {space?.privatePending && <p>Management has outstanding requirements.</p>}
-                {m.inReview ? <p>Awaiting sign-off.</p> : !ready ? <p>Finish the outstanding items before submitting evidence.</p>
-                  : !locked && <p>{editable ? "Ready for evidence and independent sign-off." : "The lead, responsible members or management can submit evidence when the project is open."}</p>}
+                {m.inReview ? <p>Awaiting sign-off.</p> : !ready ? <p>Finish the items above first.</p>
+                  : !locked && <p>{editable ? "Ready for review." : "The project team can submit evidence."}</p>}
                 {review && (review.state === "Pending" || !m.inReview && review.state === "Rejected") && <DecisionCard inline decision={review} data={data} busy={busy} send={send}/>}
                 {editable && ready && <p>{data.managers?.some(a=>a.id !== data.userId) ?
-              "Standard sign-off requires a different project manager." : "No independent project manager is currently available for your submission."} <Link className="underline" href="?tab=Management">See reviewers</Link></p>}
+              "Another manager can sign." : "No other manager is available."} <Link className="underline" href="?tab=Management">See reviewers</Link></p>}
                 {editable && ready && <NoteForm title="Submit completion evidence" button="Request sign-off" busy={busy}
                   submit={evidence => send({ action: "milestone", id: m.id, done: true, evidence })}>
-                  Describe how the work meets the acceptance criteria and reference supporting files.
+                  What was completed? Include any file references.
                 </NoteForm>}
               </section>}
               {m.finishedAt && <p>Signed by {m.signedBy} · {dates(m.finishedAt)}</p>}
@@ -191,7 +236,9 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
               {(data.member || rights.manage) && <Conversation key={m.id} data={data} milestone={m.id} publish={comment} focus={commentId}/>}
             </>,
           }}/>
-          <div className="flex flex-wrap gap-2">
+          {rights.manage && openProject(p) && !m.done && !m.inReview && !gate &&
+            <PanelOrder data={data} m={m} busy={busy} save={save}/>}
+          <div className="flex flex-wrap gap-2 text-sm pt-3 border-t border-slate-100">
             {canEdit && !m.done && !gate && !m.inReview && <button className={plainButton} onClick={() => edit(m.id)}>Edit milestone</button>}
             {(rights.canRequest || data.member && openProject(p)) && <button className={plainButton} onClick={() => post(m.id)}>Post an update</button>}
             {state === "In review" && decisions.some(d => d.target === m.id && d.state === "Pending") &&
@@ -203,5 +250,9 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
         </div>}
       </article>;
     })}
+    {!external && !!list.length && <footer className="space-y-3">
+      <Capacity data={data} select={select}/>
+      <div className="flex justify-end"><ReportButtons data={data} rows={rows} status={status}/></div>
+    </footer>}
   </section>;
 }
