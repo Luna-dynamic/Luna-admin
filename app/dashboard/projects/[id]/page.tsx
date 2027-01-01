@@ -11,6 +11,7 @@ import { CharterPanel, GovernancePanel, NoteForm, Sharing, type Actions } from "
 import { MemberEditor, MilestoneComposer, ProjectTeam } from "@/components/projects/ProjectPeople";
 import ProjectLogo from "@/components/projects/ProjectLogo";
 import { Conversation } from "@/components/projects/ProjectDiscussion";
+import { ManagementPanel } from "@/components/projects/ManagementPanel";
 import { Milestones } from "@/components/projects/ProjectMilestones";
 import { UpdateComposer, Updates } from "@/components/projects/ProjectUpdates";
 import { ProjectDocuments } from "@/components/projects/ProjectDocuments";
@@ -36,7 +37,7 @@ function Details() {
   useEffect(() => { setData(undefined); setDrawer(""); setMessage(""); void load(); }, [id]);
   const refresh = () => { setDrawer(""); setTarget(""); void load(); };
   useEffect(() => {
-    if (drawer || busy || !["Milestones", "Updates", "Documents", "Conversations", "Governance"].includes(search.get("tab") || "")) return;
+    if (drawer || busy || !["Milestones", "Management", "Updates", "Documents", "Conversations", "Governance"].includes(search.get("tab") || "")) return;
     const timer = window.setInterval(() => {
       if (!document.hidden) void load();
     }, 15000);
@@ -58,7 +59,7 @@ function Details() {
   const open = openProject(p);
   const manage = rights.manage && open;
   const tabs = external ? ["Overview", "Milestones", "Updates", "Conversations", "Documents", ...(!rights.readOnly ? ["Governance"] : [])] :
-    ["Overview", "Milestones", "Updates", ...(data.member || rights.manage || rights.board || rights.readOnly ? ["Conversations"] : []), "Charter", ...(rights.finance || data.decisions.length ? ["Governance"] : []), ...(rights.finance ? ["Expenditure"] : []),
+    ["Overview", "Milestones", ...(rights.manage || data.member || data.decisions.some(d=>d.kind==="milestone") ? ["Management"] : []), "Updates", ...(data.member || rights.manage || rights.board || rights.readOnly ? ["Conversations"] : []), "Charter", ...(rights.finance || data.decisions.length ? ["Governance"] : []), ...(rights.finance ? ["Expenditure"] : []),
       "Members", "Documents", ...(rights.share ? ["Sharing"] : []), ...(rights.finance ? ["Activity History"] : [])];
   const tab = search.get("tab") === "Tasks" && !external ? "Milestones" : tabs.find(t => t === search.get("tab")) || tabs[0];
   const openEditor = (section: string, milestone = "") => { setEditorTab(section); setTarget(milestone); setDrawer("project"); };
@@ -83,7 +84,7 @@ function Details() {
     <nav className="flex flex-wrap gap-x-4 gap-y-1 border-b border-blue-200" aria-label="Project sections">
       {tabs.map(t => <Link key={t} href={"?tab=" + encodeURIComponent(t)} aria-current={t === tab ? "page" : undefined}
         className={"px-2 py-3 text-sm whitespace-nowrap font-medium border-b-2 " + (tab === t ? "border-red-600 text-blue-900 font-semibold" : "border-transparent text-slate-600 hover:text-blue-700")}>
-        {t === "Expenditure" ? "Financial ledger" : t === "Activity History" ? "Audit log" : t === "Governance" && external ? "Acceptance" : t}
+        {t === "Management" ? "Project Management" + (data.decisions.some(d=>d.kind==="milestone" && d.canDecide) ? " (" + data.decisions.filter(d=>d.kind==="milestone" && d.canDecide).length + ")" : "") : t === "Expenditure" ? "Financial ledger" : t === "Activity History" ? "Audit log" : t === "Governance" && external ? "Acceptance" : t}
       </Link>)}
     </nav>
     {message && !drawer && <div className="p-4 bg-red-50 text-red-900 rounded-lg border border-red-200" role="alert">{message}</div>}
@@ -134,6 +135,7 @@ function Details() {
     {tab === "Conversations" && <Conversation data={data} focus={search.get("comment") || undefined}
       publish={form => save("/conversations", form)}/>}
     {tab === "Updates" && <Updates data={data} compose={() => compose()}/>}
+    {tab === "Management" && <ManagementPanel {...actions} decisionId={search.get("decision") || ""}/>}
     {tab === "Milestones" && <Milestones {...actions} refresh={refresh} saveWork={form => save("/milestones/work", form)}
       updateTask={payload => save("/tasks", { project: p.id, revision: p.revision, ...payload }, "PUT")} key={search.get("milestone") || ""}
       selected={search.get("milestone") || undefined} commentId={search.get("comment") || undefined} edit={id => openEditor("Milestones", id)}

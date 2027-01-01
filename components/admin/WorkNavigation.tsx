@@ -11,6 +11,9 @@ export function workLinks(user: User) {
   const links = [
     { id: "projects", label: "Pathways / Projects", href: "/dashboard/projects", description: "Projects and milestones" },
   ];
+  if (user.access?.mode !== "special" || user.access.projectRole === "Project member") {
+    links.push({ id:"projectManagement", label:"Project Management", href:"/dashboard/projects/management", description:"Milestone approvals and sign-off requests" });
+  }
   if (user.access?.mode === "special") return links;
   const nav = user.navigation;
   const dashboard = user.fullAdmin || user.access?.mode === "position";

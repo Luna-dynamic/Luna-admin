@@ -304,3 +304,33 @@ test("board and both export formats use only the allowed records", async () => {
   assert.equal(pdf.getNumberOfPages(),2);
   assert.ok(pdf.output().startsWith("%PDF"));
 });
+
+test("the management roster uses active positions, excludes the requester across roles and keeps signed decisions locked", () => {
+  const organization = load("../lib/organization.ts");
+  const deps = { "@/lib/organization":organization, "@/lib/organizationStore":{}, "@/models/Project":{},
+    "@/lib/access":{fullAdmin:()=>false,external:()=>false,activeAssignments:()=>[]}, "@/lib/projects":projects };
+  if (fs.existsSync(require.resolve("../lib/projectAccess.ts").replace("projectAccess.ts","projectScope.ts"))) {
+    deps["./projectScope"] = load("../lib/projectScope.ts",{"./access":deps["@/lib/access"],"./organization":organization});
+  }
+  const projectAccess = load("../lib/projectAccess.ts",deps);
+  const { managementRoster,eligibleManagers } = load("../lib/projectReviewers.ts",{
+    "@/models/User":{},"./organization":organization,"./organizationStore":{},"./projectAccess":projectAccess,
+  });
+  const position = (id,holder,rank,parent="")=>({ id,holder,rank,parent,department:"Engineering",title:id,starts:"2020-01-01",ends:"" });
+  const positions = [position("ceo","alex",1),position("senior","alex",2,"ceo"),
+    position("manager","jane",4,"ceo"),position("owner","sam",7,"manager"),
+    {...position("former","past",3,"ceo"),suspended:true},{...position("expired","ended",3,"ceo"),ends:"2021-01-01"},position("member","member",7,"manager")];
+  const users = [...new Set(positions.map(a=>a.holder))].map(id=>({_id:id,name:id,role:"normal"}));
+  const plan = {...p,owner:"sam",ownerPosition:"owner",department:"Engineering",status:"Active"};
+  const managers = managementRoster(plan,positions,users,true);
+  assert.deepEqual(managers.map(a=>a.id),["alex","alex","jane"]);
+  assert.deepEqual(eligibleManagers(managers,"alex").map(a=>a.id),["jane"]);
+  assert.equal(eligibleManagers(managers,"jane").length,1);
+  assert.deepEqual(eligibleManagers(managers.filter(a=>a.id==="alex"),"alex"),[]);
+  const pending = { requester:"alex",kind:"milestone",state:"Pending" };
+  const as = (id,pos)=>({_id:id,role:"normal",organization:organization.accessFor(positions,id,"normal",pos)});
+  assert.equal(projectAccess.canDecideProject(as("alex","senior"),plan,pending),false);
+  assert.equal(projectAccess.canDecideProject(as("jane","manager"),plan,pending),true);
+  assert.equal(projectAccess.canDecideProject(as("jane","manager"),{...plan,status:"On Hold"},pending),false);
+  assert.equal(projectAccess.canDecideProject(as("jane","manager"),plan,{...pending,state:"Approved"}),false);
+});

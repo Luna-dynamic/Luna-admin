@@ -48,6 +48,11 @@ export default function ProjectsPage() {
     <WorkNavigation user={user} active="projects"/>
     {message && <p role="status" className="bg-blue-50 rounded-lg px-4 py-3">{message}</p>}
     {data && <>
+      {!external && !!data.management?.some(d => d.state === "Pending") &&
+        <Link className={panel+" flex flex-wrap items-center justify-between gap-2"} href="/dashboard/projects/management">
+          <strong>Project Management</strong>
+          <span>{data.management.filter(d => d.canDecide).length} awaiting your review · {data.management.filter(d => d.mine && d.state === "Pending").length} submitted by you →</span>
+        </Link>}
       <Rollup data={data}/>
       {!external && <section className="grid grid-cols-2 xl:grid-cols-4 gap-3">
         {cards.map(({ label, value, icon: Icon }) => <button key={label} aria-pressed={status === value} onClick={() => setStatus(status === value ? "" : value)}

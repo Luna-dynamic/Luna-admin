@@ -2,10 +2,11 @@ import type { ClientSession } from "mongoose";
 import Notification from "@/models/Notification";
 import User, { type IUser } from "@/models/User";
 import type { StoredProject } from "./projectAccess";
+import { eligibleManagers, projectManagers } from "./projectReviewers";
 import type { Milestone } from "./projects";
 
 export async function notifyMilestones(session: ClientSession, project: string, members: string[],
-  milestones: Milestone[], ids: string[], message: string, actor?: IUser) {
+  milestones: Milestone[], ids: string[], message: string, actor?: IUser, decision?: string) {
   const changes = milestones.filter(m => ids.includes(m.id));
   if (!changes.length) return;
   const recipients = await User.find({ _id: { $in: members }, isActive: true, isEmailVerified: true })
@@ -15,7 +16,7 @@ export async function notifyMilestones(session: ClientSession, project: string, 
     recipient: { userId: user._id, name: user.name, email: user.email },
     actor: actor && { userId: actor._id, name: actor.name, email: actor.email },
     metadata: { project, milestone: m.id },
-    actionUrl: "/dashboard/projects/" + project + "?tab=Milestones&milestone=" + m.id,
+    actionUrl: "/dashboard/projects/" + project + (decision ? "?tab=Management&decision=" + decision : "?tab=Milestones&milestone=" + m.id),
   })));
   if (notifications.length) await Notification.insertMany(notifications, { session });
 }
@@ -30,7 +31,14 @@ export async function notifyProjectChange(session: ClientSession, user: IUser, p
     }
   }
   for (const d of fields.decisions || []) {
-    if (d.kind === "milestone" && d.target && p.decisions?.find(row => row.id === d.id)?.state !== d.state) changes.add(d.target);
+    if (d.kind !== "milestone" || !d.target || p.decisions?.find(row => row.id === d.id)?.state === d.state) continue;
+    changes.add(d.target);
+    if (d.state === "Pending") {
+      const managers = eligibleManagers(await projectManagers(p, session),d.requester);
+      const outside = managers.filter(a => !(fields.members || p.members).includes(a.id));
+      if (outside.length) await notifyMilestones(session,String(p._id),outside.map(a=>a.id),p.milestones,
+        [d.target],"Milestone sign-off requested · Open Project Management to review",user,d.id);
+    }
   }
   if (!changes.size) return;
   await notifyMilestones(session, String(p._id), fields.members || p.members, fields.milestones || p.milestones,

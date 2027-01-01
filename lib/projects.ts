@@ -94,7 +94,12 @@ export type ProjectRights = {
 };
 export type ProjectAudit = { at: string; actor: string; role: string; description: string; revision: number };
 export type GateCheck = { label: string; ready: boolean; tab: string };
+export type ProjectManager = { id: string; position: string; name: string; title: string };
+export type ManagementItem = Pick<Decision,"id"|"title"|"state"|"at"|"requestedBy"|"decidedAt"|"decidedBy"> & {
+  project: string; name: string; mine: boolean; canDecide: boolean; paused: boolean;
+};
 export type ProjectDetail = {
+  managers?: ProjectManager[];
   templates?: import("./milestoneSections").SectionTemplate[];
   spaces?: import("./milestoneSections").MilestoneSpace[];
   taskAssignees?: string[];
@@ -107,7 +112,7 @@ export type ProjectDetail = {
   decisions: Decision[]; blockers: Blocker[]; ledger: LedgerRow[]; shares: Share[];
   posts: UpdatePost[]; autoTeamUpdates?: boolean; autoDocuments?: boolean; comments: MilestoneComment[]; contacts: Mention[]; conversationGuests: Mention[]; member: boolean; shareholderPolicy?: ShareholderPolicy; externalPeople: Member[]; audit: ProjectAudit[]; shared?: Pick<Share, "terms" | "value" | "currency">;
 };
-export type Portfolio = { projects: Project[]; people: Member[]; admin: boolean; rights: ProjectRights;
+export type Portfolio = { management?: ManagementItem[]; projects: Project[]; people: Member[]; admin: boolean; rights: ProjectRights;
   inbox: { project: string; avatar?: string; name: string; title: string; tab: string; decision?: string }[] };
 export function phaseOf(p: Pick<Project, "status" | "phase">) {
   if (p.phase) return p.phase;

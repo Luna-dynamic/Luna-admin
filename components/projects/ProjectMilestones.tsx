@@ -171,6 +171,8 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
                 {m.inReview ? <p>Awaiting independent sign-off.</p> : !ready ? <p>Finish the outstanding items before submitting evidence.</p>
                   : !locked && <p>{editable ? "Ready for evidence and independent sign-off." : "The lead, responsible members or management can submit evidence when the project is open."}</p>}
                 {review && (review.state === "Pending" || !m.inReview && review.state === "Rejected") && <DecisionCard inline decision={review} data={data} busy={busy} send={send}/>}
+                {editable && ready && <p>{data.managers?.some(a=>a.id !== data.userId) ?
+              "A different project manager must sign." : "No independent project manager is currently available for your submission."} <Link className="underline" href="?tab=Management">See reviewers</Link></p>}
                 {editable && ready && <NoteForm title="Submit completion evidence" button="Request sign-off" busy={busy}
                   submit={evidence => send({ action: "milestone", id: m.id, done: true, evidence })}>
                   Describe how the work meets the acceptance criteria and reference supporting files.
@@ -193,8 +195,8 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
             {canEdit && !m.done && !gate && !m.inReview && <button className={plainButton} onClick={() => edit(m.id)}>Edit milestone</button>}
             {(rights.canRequest || data.member && openProject(p)) && <button className={plainButton} onClick={() => post(m.id)}>Post an update</button>}
             {state === "In review" && decisions.some(d => d.target === m.id && d.state === "Pending") &&
-              <Link href={"?tab=Governance&decision=" + decisions.find(d => d.target === m.id && d.state === "Pending")!.id}
-                className={plainButton}>View review</Link>}
+              <Link href={"?tab=Management&decision=" + decisions.find(d => d.target === m.id && d.state === "Pending")!.id}
+                className={plainButton}>Open Project Management</Link>}
             {rights.manage && openProject(p) && m.done && !gate && <button className={plainButton} disabled={busy}
               onClick={() => confirm("Reopen this milestone?") && send({ action: "milestone", id: m.id, done: false })}>Reopen</button>}
           </div>

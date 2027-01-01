@@ -1,3 +1,4 @@
+import { eligibleManagers, projectManagers } from "./projectReviewers";
 import { visibleSpace, type MilestoneSpace } from "./milestoneSections";
 import { discussionView } from "./projectConversations";
 import { gateReadiness } from "./projectGovernance";
@@ -91,6 +92,7 @@ export async function portfolio(user: IUser): Promise<Portfolio> {
   const rights = rightsFor(user);
   const rows = await ProjectModel.find(projectFilter(user)).select("-activity -baseline -definition -sectionTemplates")
     .sort({ updatedAt: -1 }).lean<StoredProject[]>();
+  const management: NonNullable<Portfolio["management"]> = [];
   const inbox: Portfolio["inbox"] = [];
   if (rights.tier === 5) return { rights, admin: false, people: [], inbox, projects: rows.map(p => publicProject(p, user)) };
   const internal = rows.filter(p => rightsFor(user, p).tier !== 5);
@@ -110,14 +112,21 @@ export async function portfolio(user: IUser): Promise<Portfolio> {
   const projects = rows.map(row => {
     const p = serialize(row, user, records, names.get(row.owner), byProject.get(String(row._id)));
     for (const d of row.decisions || []) {
-      if (canDecideProject(user, row, d)) inbox.push({ project: p.id, avatar: p.avatar, name: p.name, title: d.title, tab: "Governance", decision: d.id });
+      const canDecide = canDecideProject(user,row,d);
+      const mine = d.requester === String(user._id);
+      if (d.kind === "milestone" && !p.sharedView && (p.managed || mine)) {
+        management.push({ id:d.id, title:d.title, project:p.id, name:p.name, state:d.state, at:d.at,
+          requestedBy:d.requestedBy, decidedBy:d.decidedBy, decidedAt:d.decidedAt, mine, canDecide,
+          paused:["On Hold","Completed","Archived"].includes(p.status) });
+      }
+      if (canDecide) inbox.push({ project: p.id, avatar: p.avatar, name: p.name, title: d.title, tab: d.kind === "milestone" ? "Management" : "Governance", decision: d.id });
     }
     if (rights.executive && p.managed) for (const b of row.blockers || []) {
       if (b.escalated && !b.resolved) inbox.push({ project: p.id, avatar: p.avatar, name: p.name, title: b.title, tab: "Overview" });
     }
     return p;
   });
-  return { projects, people, admin: rights.manage, rights, inbox };
+  return { projects, people, admin: rights.manage, rights, inbox, management };
 }
 
 async function auditLog(p: StoredProject): Promise<ProjectAudit[]> {
@@ -150,7 +159,7 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
       shared: { terms: share.terms, value: share.value, currency: share.currency } };
   }
   const streams = visibleWorkstreams(user, p);
-  const [records, { people, names, taskAssignees }, tasks, documents, folders, audit, roster, milestoneActivity, spaces] = await Promise.all([
+  const [records, { people, names, taskAssignees }, tasks, documents, folders, audit, roster, milestoneActivity, spaces, managers] = await Promise.all([
     rights.finance ? actuals([p]) : [], directory(user, [p], true),
     Task.find({ pathwayId: id, ...(streams && { milestoneId: { $in: streams } }) }).select("title description status priority positionId assignedTo.name assignedTo.userId dueDate milestoneId peerReview technicalApproval confirmed logs correction reviewSince weight hours")
       .sort({ createdAt: -1 }).lean<ProjectTask[]>(),
@@ -167,6 +176,7 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
     member || rights.manage ? ProjectModel.db.collection("milestone_spaces")
       .find({ project: id, milestone: { $in: streams || p.milestones.map(m => m.id) } })
       .project<MilestoneSpace>({ _id: 0 }).toArray() : [],
+    rights.manage || member || p.decisions?.some(d => d.kind === "milestone" && d.requester === userId) ? projectManagers(p) : [],
   ]);
   for (const account of roster.staff) {
     if (p.memberPositions?.includes(account.positionId) && !people.some(a => a.positionId === account.positionId)) people.push(account);
@@ -180,14 +190,14 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
     .map(d => ({ ...d, canDecide: canDecideProject(user, p, d),
       canEdit: d.state === "Pending" && d.requester === userId && (rights.canRequest || d.kind === "milestone" && member) && !p.cancelled && !["Completed", "Archived", "On Hold"].includes(p.status),
       reviewer: d.kind === "acceptance" ? "Invited recipient" : ["contract", "capital"].includes(d.kind) ? "Board" :
-        d.kind === "milestone" ? "Project management" : d.kind === "plan" || d.kind === "change" && (d.days || d.cost) ||
+        d.kind === "milestone" ? eligibleManagers(managers,d.requester).map(a => a.name + " (" + a.title + ")").join(", ") : d.kind === "plan" || d.kind === "change" && (d.days || d.cost) ||
         d.kind === "gate" && d.phase !== 1 && (d.phase !== 3 || !p.baseline) ? "Executive leadership" : "Project management or executive leadership",
     }));
   const ledger = rights.finance ? (p.ledger || []).filter(row => rights.tier <= 2 || row.kind !== "Labor") : [];
   project.assignments = p.assignments;
   project.departments = p.departments;
   return { ...common, project, people, externalPeople, documents, folders, audit, decisions, ledger,
-    templates: rights.manage ? p.sectionTemplates || [] : [],
+    managers, templates: rights.manage ? p.sectionTemplates || [] : [],
     workstreams: streams, milestoneActivity, taskAssignees, spaces: spaces.map(s => visibleSpace(s, rights.manage)),
     planPending: p.decisions?.some(d => d.state === "Pending" && ["gate", "plan"].includes(d.kind)),
     readiness: rights.manage ? await gateReadiness(p) : undefined,
