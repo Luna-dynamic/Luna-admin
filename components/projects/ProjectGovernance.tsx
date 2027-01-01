@@ -72,6 +72,24 @@ export function DecisionCard({ decision: d, data, send, busy, inline }: Actions 
     {d.kind === "gate" && d.state === "Pending" && <a className={requestButton} href={d.phase <= 2 ? "?tab=Charter" : "?tab=Milestones"}>
       {d.phase <= 2 ? "Review the charter" : "Review milestones"}
     </a>}
+    {d.overrideRole && <p className="font-semibold text-amber-900">{d.overrideRole} override · Approved by the requester</p>}
+    {d.canOverrideMilestone && <details className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950">
+      <summary className="cursor-pointer font-semibold">Admin override</summary>
+      <form className="mt-3 space-y-3" onSubmit={async e => {
+        e.preventDefault();
+        const note = values(e.currentTarget).note.trim();
+        if (note.length < 10) return alert("Enter at least 10 characters explaining the override.");
+        if (confirm("Approve your own request and complete " + d.title + " without an independent review? Your name and reason will be recorded.")) {
+          await send({ action: "overrideMilestone", id: d.id, note });
+        }
+      }}>
+        <p className="text-sm">This completes the milestone without an independent review. The decision history will show your name, role and reason.</p>
+        <label className={label}>Reason for override
+          <textarea className={field} required minLength={10} maxLength={500} rows={3} name="note"/>
+        </label>
+        <button className={mainButton} disabled={busy}>Override and approve</button>
+      </form>
+    </details>}
     {d.decidedAt && <p className="text-sm">{[d.decidedBy, new Date(d.decidedAt).toLocaleString(), d.note].filter(Boolean).join(" · ")}</p>}
     {d.canEdit && <EditRequest decision={d} data={data} busy={busy} send={send}/>}
     {d.canDecide && <form className="space-y-3" onSubmit={async e => {

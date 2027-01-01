@@ -77,6 +77,7 @@ export type Decision = { id: string; kind: "gate" | "change" | "capital" | "cont
   plan?: ProjectPlan; title: string; reason: string; phase: number; target?: string; days?: number; cost?: number;
   definition?: Charter; requestedBy: string; requester: string; at: string;
   state: "Pending" | "Approved" | "Rejected" | "Withdrawn"; decidedBy?: string; decidedAt?: string; note?: string;
+  overrideRole?: "Admin" | "Super Admin"; canOverrideMilestone?: boolean;
   canDecide?: boolean; canEdit?: boolean; reviewer?: string };
 export type Blocker = { milestone?: string; kind?: "Risk" | "Issue"; severity?: string; owner?: string; due?: string; mitigation?: string;
   id: string; title: string; task?: string; escalated: boolean; reporter: string;

@@ -334,3 +334,47 @@ test("the management roster uses active positions, excludes the requester across
   assert.equal(projectAccess.canDecideProject(as("jane","manager"),{...plan,status:"On Hold"},pending),false);
   assert.equal(projectAccess.canDecideProject(as("jane","manager"),plan,{...pending,state:"Approved"}),false);
 });
+
+test("only admins can explicitly override their own open milestone and the decision records the exception", async () => {
+  const { govern, projectAction } = load("../lib/projectGovernance.ts", {
+    "./overridePolicy":{}, "@/lib/projectUpdates":{}, "@/lib/projectDirectory":{}, "@/lib/projectMilestones":{planInput:require("zod").z.any()},
+    "@/lib/projectAccess":{...access,canDecideProject:()=>false,projectMember:()=>false},
+    "@/lib/projectMutation":{requireProject}, "@/lib/projects":projects, "@/models/Task":{},
+  });
+  const d = {id:randomUUID(),kind:"milestone",state:"Pending",target:m.id,requester:manager._id,title:"Delivery",reason:"Delivered"};
+  const input = {action:"overrideMilestone",id:d.id,note:"Verified delivery in person"};
+  const run = (role,patch={},fields={},user={}) => govern({...manager,role,...user},
+    {...p,status:"Active",decisions:[{...d,...patch}],...fields},{},input);
+  for (const role of ["admin","super_admin"]) {
+    const result = await run(role);
+    assert.equal(result.fields.milestones[0].done,true);
+    assert.equal(result.fields.milestones[0].evidence,d.reason);
+    assert.equal(result.milestoneId,m.id);
+    assert.equal(result.evidence.decision.overrideRole,role==="admin"?"Admin":"Super Admin");
+    assert.equal(result.evidence.decision.note,input.note);
+    assert.equal(result.evidence.decision.decidedBy,manager.name);
+    assert.equal(result.evidence.decision.state,"Approved");
+  }
+  for (const role of ["normal","moderator","partner"]) await assert.rejects(run(role));
+  for (const patch of [{kind:"gate"},{kind:"capital"},{cost:1},{state:"Rejected"},{requester:worker},{reason:""},{target:"missing"}])
+    await assert.rejects(run("admin",patch));
+  for (const fields of [{status:"On Hold"},{status:"Archived"},{cancelled:true},{milestones:[{...m,done:true}]}])
+    await assert.rejects(run("super_admin",{},fields));
+  for (const user of [{manage:false},{readOnly:true},{organization:{mode:"special"}}]) await assert.rejects(run("admin",{},{},user));
+  const valid = command => projectAction.safeParse({project,revision:0,command}).success;
+  assert.ok(valid(input));
+  assert.ok(!valid({...input,note:"          "}));
+  assert.ok(!valid({...input,role:"admin"}));
+  await assert.rejects(govern({...manager,role:"admin"},{...p,decisions:[d]},{},{...input,action:"decide",approve:true}));
+});
+
+test("the override form is separate from normal sign-off and only renders with server permission", () => {
+  const {DecisionCard} = load("../components/projects/ProjectGovernance.tsx", {
+    "@/lib/projects":projects, "./ProjectForms":{dates:s=>s},"./PortfolioMetrics":{}, "./ProjectPeople":{}
+  });
+  const render = flag => renderToStaticMarkup(React.createElement(DecisionCard,{
+    data:{project:p},decision:{kind:"milestone",state:"Pending",canOverrideMilestone:flag}
+  }));
+  assert.match(render(true),/Override and approve/);
+  assert.doesNotMatch(render(false),/Override and approve/);
+});

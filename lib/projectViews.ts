@@ -1,7 +1,7 @@
 import { eligibleManagers, projectManagers } from "./projectReviewers";
 import { visibleSpace, type MilestoneSpace } from "./milestoneSections";
 import { discussionView } from "./projectConversations";
-import { gateReadiness } from "./projectGovernance";
+import { gateReadiness, milestoneOverrideRole } from "./projectGovernance";
 import { postHistory } from "./projectUpdates";
 import type { IUser } from "@/models/User";
 import type { Project, Member, ProjectTask, ProjectDetail, ProjectDoc, Portfolio, ProjectRights, ProjectAudit } from "@/lib/projects";
@@ -188,6 +188,7 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
   const decisions = (p.decisions || []).filter(d => rights.finance ? rights.tier !== 3 || !["capital", "contract"].includes(d.kind) :
     d.kind === "milestone" && d.requester === userId)
     .map(d => ({ ...d, canDecide: canDecideProject(user, p, d),
+      canOverrideMilestone: !!milestoneOverrideRole(user, p, d),
       canEdit: d.state === "Pending" && d.requester === userId && (rights.canRequest || d.kind === "milestone" && member) && !p.cancelled && !["Completed", "Archived", "On Hold"].includes(p.status),
       reviewer: d.kind === "acceptance" ? "Invited recipient" : ["contract", "capital"].includes(d.kind) ? "Board" :
         d.kind === "milestone" ? eligibleManagers(managers,d.requester).map(a => a.name + " (" + a.title + ")").join(", ") : d.kind === "plan" || d.kind === "change" && (d.days || d.cost) ||

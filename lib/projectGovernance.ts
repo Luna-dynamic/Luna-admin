@@ -35,6 +35,7 @@ export const projectAction = z.object({
     z.object({ action: z.literal("revise"), id: uuid, reason, amount: amount.positive().optional(),
       days: z.number().int().min(-3650).max(3650).optional(), cost: z.number().finite().min(-1e12).max(1e12).multipleOf(0.01).optional(),
       definition: definition.optional(), plan: planInput.optional() }),
+    z.object({ action: z.literal("overrideMilestone"), id: uuid, note: reason.min(10) }).strict(),
     z.object({ action: z.literal("decide"), id: uuid, approve: z.boolean(), note: reason }),
     z.object({ action: z.literal("control"), status: z.enum(["On Hold", "Resume", "Cancel"]), reason }),
     z.object({ action: z.literal("update"), message: text }),
@@ -238,6 +239,17 @@ async function publish(user: IUser, p: StoredProject, session: ClientSession,
     evidence: share };
 }
 
+export function milestoneOverrideRole(user: IUser, p: StoredProject, d: Decision) {
+  if (user.role !== "admin" && user.role !== "super_admin") return;
+  if (user.organization && user.organization.mode !== "position") return;
+  if (d.kind !== "milestone" || d.state !== "Pending" || d.requester !== String(user._id) ||
+      d.cost || d.plan || !d.reason?.trim() || p.cancelled || !openProject(p) ||
+      !p.milestones.some(m => m.id === d.target && !m.done)) return;
+  const rights = rightsFor(user, p);
+  if (rights.readOnly || (!rights.manage && !projectMember(user, p))) return;
+  return user.role === "admin" ? "Admin" as const : "Super Admin" as const;
+}
+
 export async function govern(user: IUser, p: StoredProject, session: ClientSession, input: Command, override = false): Promise<Mutation> {
   requireProject(!override || (overrideAccess(user) && input.action === "decide"), "Super Admin system access required.");
   const rights = rightsFor(user, p);
@@ -301,6 +313,16 @@ export async function govern(user: IUser, p: StoredProject, session: ClientSessi
     return { fields: { decisions: p.decisions!.map(d => d.id === input.id ? updated : d) },
       milestoneId: action === "revise" && previous.kind === "milestone" ? previous.target : undefined,
       description: (action === "withdraw" ? "Withdrew " : "Revised ") + previous.title, evidence: { previous, updated } };
+  }
+  if (action === "overrideMilestone") {
+    const d = p.decisions?.find(a => a.id === input.id);
+    const overrideRole = d && milestoneOverrideRole(user, p, d);
+    requireProject(d && overrideRole, "This milestone cannot be overridden by your account.");
+    const decision: Decision = { ...d, state: "Approved", overrideRole, decidedBy: user.name,
+      decidedAt: new Date().toISOString(), note: input.note };
+    const changes = signed(p, decision);
+    return { milestoneId: d.target, fields: { ...changes, decisions: p.decisions!.map(a => a === d ? decision : a) },
+      description: overrideRole + " override · Approved · " + d.title, evidence: { decision, changes } };
   }
   if (action === "decide") {
     const d = p.decisions?.find(a => a.id === input.id);

@@ -168,11 +168,11 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
                 {!!issues.length && <p className="text-red-700">Resolve {issues.length} open issue(s) before sign-off.</p>}
                 {remaining.map(f => <p key={f.id} className="break-words text-amber-900">{f.label} · {f.kind === "Deliverable" ? "Approval required" : "Value required"}</p>)}
                 {space?.privatePending && <p>Management has outstanding requirements.</p>}
-                {m.inReview ? <p>Awaiting independent sign-off.</p> : !ready ? <p>Finish the outstanding items before submitting evidence.</p>
+                {m.inReview ? <p>Awaiting sign-off.</p> : !ready ? <p>Finish the outstanding items before submitting evidence.</p>
                   : !locked && <p>{editable ? "Ready for evidence and independent sign-off." : "The lead, responsible members or management can submit evidence when the project is open."}</p>}
                 {review && (review.state === "Pending" || !m.inReview && review.state === "Rejected") && <DecisionCard inline decision={review} data={data} busy={busy} send={send}/>}
                 {editable && ready && <p>{data.managers?.some(a=>a.id !== data.userId) ?
-              "A different project manager must sign." : "No independent project manager is currently available for your submission."} <Link className="underline" href="?tab=Management">See reviewers</Link></p>}
+              "Standard sign-off requires a different project manager." : "No independent project manager is currently available for your submission."} <Link className="underline" href="?tab=Management">See reviewers</Link></p>}
                 {editable && ready && <NoteForm title="Submit completion evidence" button="Request sign-off" busy={busy}
                   submit={evidence => send({ action: "milestone", id: m.id, done: true, evidence })}>
                   Describe how the work meets the acceptance criteria and reference supporting files.

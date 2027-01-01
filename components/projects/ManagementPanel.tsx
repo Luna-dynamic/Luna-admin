@@ -24,7 +24,7 @@ export function ManagementPanel(props: Actions & { decisionId: string }) {
         <Link className={plainButton} href="/dashboard/projects/management">All my milestone requests</Link>
       </div>
       <p className="text-sm">Active position · {rights.role}. {rights.manage ? "You can review requests from other people." :
-        "You can track your own requests here."} Switching positions does not allow you to sign your own work.</p>
+        "You can track your own requests here."} {pending.some(d => d.canOverrideMilestone) ? "Use Admin override on your own request to approve it with a recorded reason." : "Standard sign-off requires an independent reviewer."}</p>
       {!rights.manage && !!otherPositions.length && <p className="text-sm text-blue-800">For management access, switch to {otherPositions.map(m => m.title).join(" or ")}.</p>}
       {!openProject(project) && <p>Reviews are paused while the project is on hold or closed.</p>}
       <h3 className="font-semibold">Project managers</h3>
