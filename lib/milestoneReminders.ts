@@ -40,7 +40,7 @@ export function milestoneAlerts(p: StoredProject, positions: Position[], tasks: 
     }
     if (m.due) queue("deadline", deadline(m.due), "Milestone overdue since " + m.due, m.lead);
     const pending = p.decisions?.find(d => d.kind === "milestone" && d.target === m.id && d.state === "Pending");
-    if (pending) queue(pending.id, pending.at, "Milestone sign-off pending", m.lead, pending.requester);
+    if (pending) queue(pending.id, pending.at, "Milestone awaiting approval", m.lead, pending.requester);
     for (const t of tasks.filter(t => t.milestoneId === m.id)) {
       if (t.status === "completed" && !t.confirmed) {
         const stage = t.technicalApproval ? "Management" : "Technical";

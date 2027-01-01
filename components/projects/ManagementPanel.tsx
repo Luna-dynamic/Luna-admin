@@ -31,7 +31,7 @@ export function ManagementPanel(props: Actions & { decisionId: string }) {
     </div>
     {decisionId && !focused && <p role="status">This request is unavailable under the active position.</p>}
     <div className={panel+" space-y-4"}>
-      <h3 className="font-semibold">Milestone sign-offs · {pending.length} pending · {pending.filter(d=>d.canDecide).length} for you</h3>
+      <h3 className="font-semibold">Milestone completion requests · {pending.length} pending · {pending.filter(d=>d.canDecide).length} for you</h3>
       {!pending.length && <p>No pending requests for this position.</p>}
       {pending.sort((a,b)=>Number(b.canDecide)-Number(a.canDecide)).map(d=>
         <DecisionCard key={d.id} {...props} decision={d}/>)}

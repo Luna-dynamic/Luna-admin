@@ -43,7 +43,7 @@ const taskStages = ["To do","In progress","In review","Complete"];
 const priorities = ["urgent","high","medium","low"];
 const colors: Record<string,string> = {
   "Complete":"#059669","In progress":"#2563eb","In review":"#7c3aed","Blocked":"#e11d48",
-  "Ready for sign-off":"#0d9488","Upcoming":"#64748b","Open":"#0284c7","To do":"#64748b"
+  "Ready for approval":"#0d9488","Upcoming":"#64748b","Open":"#0284c7","To do":"#64748b"
 };
 const control = "rounded-lg bg-white px-2.5 py-2 text-sm border border-slate-200 text-slate-700";
 type Card = {id:string; title:string; m:Milestone; task?:ProjectTask; owner:string; ownerId?:string;
@@ -126,7 +126,7 @@ export function MilestoneBoard({data,rows,status,select,updateTask,busy,query=""
   if(group==="Milestone") rows.filter(m=>!m.hiddenSections?.includes("Tasks") && (!data.workstreams || data.workstreams.includes(m.id))).forEach(m=>groups.set(m.id,m.title));
   for(const c of all) if(!groups.has(groupKey(c))) groups.set(groupKey(c),c.owner);
   const columns = tasks ? taskStages : [...stages];
-  const lanes = columns.filter(s=>!hidden.includes(s) && (empty || tasks || (s==="In review" && cards.some(c=>c.stage==="Ready for sign-off")) || cards.some(c=>c.stage===s)));
+  const lanes = columns.filter(s=>!hidden.includes(s) && (empty || tasks || (s==="In review" && cards.some(c=>c.stage==="Ready for approval")) || cards.some(c=>c.stage===s)));
   const visible = cards.filter(c=>lanes.includes(c.stage));
   const planning=canPlanTasks(data.project,data.rights);
   const canAdd = (m:Milestone)=>data.rights.manage && !m.hiddenSections?.includes("Tasks") && !m.done && !m.inReview && !data.planPending &&
@@ -138,7 +138,7 @@ export function MilestoneBoard({data,rows,status,select,updateTask,busy,query=""
   function movable(c:Card,s:string) {
     if (busy || c.locked || c.stage===s) return false;
     if(c.task) return !!taskMove(c.task,s,data);
-    return s==="In review" && c.stage==="Ready for sign-off" && (data.rights.manage ||
+    return s==="In review" && c.stage==="Ready for approval" && (data.rights.manage ||
       data.member && !!data.selected && (c.m.lead===data.selected || c.m.responsible?.includes(data.selected)));
   }
   async function move(c:Card,s:string) {

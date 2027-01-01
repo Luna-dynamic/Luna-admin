@@ -126,11 +126,11 @@ export function MilestoneHistory({ data, m }: { data: ProjectDetail; m: Mileston
   const events: Activity[] = (data.milestoneActivity || []).filter(e => e.milestoneId === m.id);
   if (m.createdAt) events.push({ actor: m.createdBy || "", at: m.createdAt, description: "Created milestone" });
   for (const d of data.decisions.filter(d => d.kind === "milestone" && d.target === m.id)) {
-    events.push({ actor: d.requestedBy, at: d.at, description: "Requested sign-off" });
+    events.push({ actor: d.requestedBy, at: d.at, description: "Requested completion" });
     if (d.decidedAt) events.push({ actor: d.decidedBy || "", at: d.decidedAt, description: d.state + (d.note ? " · " + d.note : "") });
   }
   if (m.finishedAt && !events.some(e => e.at === m.finishedAt)) {
-    events.push({ at: m.finishedAt, actor: m.signedBy || "", description: "Signed off" });
+    events.push({ at: m.finishedAt, actor: m.signedBy || "", description: "Milestone completed" });
   }
   for (const post of data.posts.filter(post => post.milestone === m.id))
     events.push({ actor: post.author, at: post.at, description: "Posted " + post.title });

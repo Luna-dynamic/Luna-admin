@@ -38,7 +38,7 @@ export async function notifyProjectChange(session: ClientSession, user: IUser, p
       const managers = eligibleManagers(await projectManagers(p, session),d.requester).filter(a=>!d.approver || a.id===d.approver);
       const outside = managers.filter(a => !(fields.members || p.members).includes(a.id));
       if (outside.length) await notifyMilestones(session,String(p._id),outside.map(a=>a.id),p.milestones,
-        [d.target],"Milestone sign-off requested · Open Project Management to review",user,d.id);
+        [d.target],"Milestone completion requested · Open Project Management to review",user,d.id);
     }
   }
   if (!changes.size) return;

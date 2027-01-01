@@ -93,7 +93,7 @@ function FieldForm({ data, m, save, busy, section, item }: Props & { section: Wo
           (!p.workstreams?.some(w => w.position === a.positionId) || p.workstreams.some(w => w.position === a.positionId && w.milestone === m.id))), [item?.owner,...(p.memberPositions || [])])
           .map(a => <option key={a.positionId} value={a.positionId}>{a.name}</option>)}
       </select></label>}
-    <label className="block"><input type="checkbox" name="required" defaultChecked={item?.required}/> Required for sign-off</label>
+    <label className="block"><input type="checkbox" name="required" defaultChecked={item?.required}/> Required for completion</label>
   </WorkForm>;
 }
 
@@ -132,8 +132,8 @@ export function PanelOrder({ data, m, busy, save }: Props) {
   return <details className="bg-slate-50 p-3 rounded-lg text-sm">
     <summary className="font-medium text-blue-700 cursor-pointer">Reorder sections</summary>
     {layout.map((name,i) => <div key={name} className="flex gap-1 items-center border-t">
-      <span className="flex-1">{name}</span>
-      {["up","down"].map(direction => <button key={direction} aria-label={"Move " + name + " " + direction}
+      <span className="flex-1">{name==="Sign-off"?"Completion":name}</span>
+      {["up","down"].map(direction => <button key={direction} aria-label={"Move " + (name==="Sign-off"?"Completion":name) + " " + direction}
         className="p-2 disabled:opacity-25" disabled={busy || (direction === "up" ? !i : i === layout.length-1)}
         onClick={() => {
           const body = new FormData();

@@ -299,7 +299,7 @@ test("relative milestone weights, task estimates, scoped spend and capacity are 
   assert.equal(analytics.weightedWork(data),94);
   const stage = (patch,changes={}) => analytics.milestoneStage({ ...data,rights:{tier:3}, ...changes },{ ...m,...patch },"2027-05-01");
   assert.equal(stage({}),"In progress");
-  assert.equal(stage({}, { tasks:[complete] }),"Ready for sign-off");
+  assert.equal(stage({}, { tasks:[complete] }),"Ready for approval");
   assert.equal(stage({inReview:true}),"In review");
   assert.equal(stage({done:true}),"Complete");
   assert.equal(stage({}, { blockers:[{kind:"Issue",milestone:m.id}] }),"Blocked");
@@ -445,7 +445,9 @@ test("milestones use saved section order, hide disabled tabs and keep member lab
     "@/lib/projects":projects,"@/lib/milestoneSections":sections,"@/lib/milestonePlanning":planning,
     "./MilestoneRoadmap":{Groups:empty,Road:empty,Entry:empty,Feed:empty},"@/lib/milestoneImport":{},
     "./ProjectForms":{Drawer:({children})=>children,Progress:empty,dates:v=>v},"./ProjectDiscussion":{Conversation:empty},"./Attachments":{FilePicker:empty},
-    "./ProjectGovernance":{},"./ProjectUpdates":{},"./MilestoneWork":{},"./MilestoneSections":{},
+    "./ProjectGovernance":load("../components/projects/ProjectGovernance.tsx",{
+      "@/lib/projects":projects, "./ProjectForms":{dates:s=>s},"./PortfolioMetrics":{}, "./ProjectPeople":{}
+    }),"./ProjectUpdates":{},"./MilestoneWork":{MilestoneTasks:empty},"./MilestoneSections":{MilestoneSections:empty},
     "./MilestonePlanning":{Capacity:empty,Planning:empty},"./MilestoneBoard":{ReportButtons:empty},"./MilestoneTimeline":{}
   });
   const data = {project:{...p,milestones:[{...m,lead:"pos",checklist:["Inspect"],hiddenSections:["History","Tasks"]}]},
@@ -466,7 +468,32 @@ test("milestones use saved section order, hide disabled tabs and keep member lab
   data.project.milestones[0].checked=[0];
   assert.match(renderChecklist(),/Completed<\/span>/);
   assert.match(renderChecklist(),/>Undo</);
+  assert.match(html,/Finish the items below first\.[\s\S]*Complete checklist item · Inspect/);
+  assert.doesNotMatch(html,/Finish the items above|Sign-off|Request sign-off/);
+  assert.match(renderChecklist(),/>Mark milestone as complete</);
+  data.tasks=[
+    {...t,title:"Install motor"},
+    {...t,_id:"2",status:"completed",title:"Inspect frame"},
+    {...t,_id:"3",status:"completed",title:"Verify controls",technicalApproval:"Sam"},
+    {...t,_id:"4",status:"completed",title:"Test brakes",technicalApproval:"Sam",confirmed:"Pat"},
+    {...t,_id:"5",status:"cancelled",title:"Removed work"},
+    {...t,_id:"6",status:"completed",milestoneId:"other",title:"Unrelated work"}
+  ];
+  data.blockers=[{milestone:m.id,kind:"Issue",title:"Missing parts"}];
+  data.spaces[0].sections=[{fields:[{id:"a",label:"Test report",kind:"Deliverable",required:true}]}];
+  const waiting=renderChecklist();
+  for(const label of ["Resolve issue · Missing parts","Finish task · Install motor","Get technical approval · Inspect frame","Get manager approval · Verify controls","Submit deliverable · Test report"])
+    assert.ok(waiting.indexOf(label)>waiting.indexOf("Finish the items below first."));
+  assert.match(waiting,/Completed tasks \(3\)[\s\S]*Inspect frame[\s\S]*Verify controls[\s\S]*Test brakes/);
+  assert.doesNotMatch(waiting,/Removed work|Unrelated work|>Mark milestone as complete</);
+  data.tasks=[data.tasks[3]];
+  data.blockers=[];
+  data.spaces[0].sections=[];
+  data.project.milestones[0].inReview=true;
+  assert.match(renderChecklist(),/Completed tasks \(1\)[\s\S]*Test brakes[\s\S]*Awaiting approval/);
+  data.project.milestones[0].inReview=false;
   data.project.milestones[0].done=true;
+  assert.match(renderChecklist(),/Completed tasks \(1\)[\s\S]*Test brakes/);
   assert.doesNotMatch(renderChecklist(),/>Undo<|>Mark complete</);
 });
 

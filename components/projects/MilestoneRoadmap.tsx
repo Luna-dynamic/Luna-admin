@@ -202,11 +202,11 @@ export function Feed({data,rows,open}:View){
     for(const post of data.posts.filter(post=>post.milestone===m.id))list.push({m,milestoneId:m.id,at:post.at,actor:post.author,description:"Posted "+post.title});
     for(const d of data.decisions.filter(d=>d.kind==="milestone" && d.target===m.id)){
       if(!list.some(e=>e.description.startsWith("Submitted ") && Math.abs(Date.parse(e.at)-Date.parse(d.at))<5000))
-        list.push({m,milestoneId:m.id,at:d.at,actor:d.requestedBy,description:"Requested sign-off"});
+        list.push({m,milestoneId:m.id,at:d.at,actor:d.requestedBy,description:"Requested completion"});
       if(d.decidedAt && !list.some(e=>e.description.includes(d.state) && Math.abs(Date.parse(e.at)-Date.parse(d.decidedAt!))<5000))
         list.push({m,milestoneId:m.id,at:d.decidedAt,actor:d.decidedBy||"",description:d.state});
     }
-    if(m.finishedAt && !list.some(e=>e.description.includes("Approved")))list.push({m,milestoneId:m.id,at:m.finishedAt,actor:m.signedBy||"",description:"Signed off"});
+    if(m.finishedAt && !list.some(e=>e.description.includes("Approved")))list.push({m,milestoneId:m.id,at:m.finishedAt,actor:m.signedBy||"",description:"Milestone completed"});
     return list;
   }).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
   return <ol className="divide-y rounded-xl border bg-white px-4 text-sm">

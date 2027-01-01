@@ -75,7 +75,7 @@ export function Planning({ data, m, busy, send, locked }: Actions & { m: Milesto
         <label className="sm:col-span-2">Response plan<textarea name="mitigation" className={field} minLength={3} maxLength={500} required/></label>
         <label><input type="checkbox" name="escalated"/> Escalate for executive resolution</label>
         <button disabled={busy} className={mainButton}>Report risk or issue</button>
-        <p className="sm:col-span-2">Open issues block milestone sign-off. Resolve all risks and issues before the next project gate.</p>
+        <p className="sm:col-span-2">Open issues prevent completion. Resolve all risks and issues before the next project review.</p>
       </form>}
     </details>}
   </>;

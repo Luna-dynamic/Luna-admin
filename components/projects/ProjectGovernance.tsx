@@ -39,6 +39,22 @@ function DefinitionFields({ definition }: { definition: Partial<Charter> }) {
   </dl>;
 }
 
+export function CompletedTasks({data,id}:{data:ProjectDetail;id:string}) {
+  if(data.rights.tier===5 || (data.workstreams && !data.workstreams.includes(id)))return null;
+  const completed=data.tasks.filter(t=>t.milestoneId===id && t.status==="completed");
+  return <section className="space-y-2 text-sm">
+    <h4 className="font-semibold text-slate-900">Completed tasks ({completed.length})</h4>
+    {completed.length ? <ul className="divide-y divide-emerald-100 rounded-xl border border-emerald-100 bg-emerald-50 px-3">
+      {completed.map(t=><li key={t._id} className="flex items-start gap-2 py-2">
+        <span aria-hidden="true" className="font-semibold text-emerald-700">✓</span>
+        <span className="min-w-0 flex-1 break-words text-emerald-950">{t.title}
+          <span className="block text-xs text-slate-600">{t.assignedTo.name} · {t.confirmed && t.technicalApproval ? "Approved" : "Awaiting approval"}</span>
+        </span>
+      </li>)}
+    </ul> : <p className="text-slate-500">No completed tasks yet.</p>}
+  </section>;
+}
+
 export function DecisionCard({ decision: d, data, send, busy, inline }: Actions & { decision: Decision; inline?: boolean }) {
   const p = data.project;
   const currency = p.budgetCurrency || "";
@@ -69,6 +85,7 @@ export function DecisionCard({ decision: d, data, send, busy, inline }: Actions 
     </details>}
     {d.definition && <details className="space-y-2"><summary className="cursor-pointer font-medium">Proposed definition</summary>
       <DefinitionFields definition={d.definition}/></details>}
+    {!inline && d.kind==="milestone" && d.state==="Pending" && d.target && <CompletedTasks data={data} id={d.target}/>}
     {!inline && d.kind === "milestone" && <a className={requestButton} href={"?tab=Milestones&milestone=" + d.target}>View milestone and evidence</a>}
     {d.kind === "gate" && d.state === "Pending" && <a className={requestButton} href={d.phase <= 2 ? "?tab=Charter" : "?tab=Milestones"}>
       {d.phase <= 2 ? "Review the charter" : "Review milestones"}

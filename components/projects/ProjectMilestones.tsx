@@ -8,7 +8,7 @@ import Link from "next/link";
 import { Conversation } from "./ProjectDiscussion";
 import { Attachments, FilePicker } from "./Attachments";
 import { canPlanTasks, milestoneCode, uniquePeople, businessDate, openProject, type Milestone } from "@/lib/projects";
-import { type Actions, DecisionCard } from "./ProjectGovernance";
+import { type Actions, CompletedTasks, DecisionCard } from "./ProjectGovernance";
 import { Drawer, panel, dates, mainButton, plainButton, Progress } from "./ProjectForms";
 import { PostCard } from "./ProjectUpdates";
 import { MilestoneTasks, MilestoneHistory, type TaskActions } from "./MilestoneWork";
@@ -47,21 +47,26 @@ function MilestoneLink({id}:{id:string}) {
 }
 
 function OrderedPanels({ counts, step, order = panels, items, visible, initial }: {
-  counts:Partial<Record<Panel,string|number>>; step:ReturnType<typeof nextStep>; order?: readonly Panel[]; items: Record<Panel, ReactNode>; visible: Record<Panel, boolean>; initial?: Panel;
+  counts:Partial<Record<Panel,string|number>>; step:ReturnType<typeof nextStep>; order?: readonly Panel[]; items: Record<Panel, ReactNode | ((go:(panel:Panel)=>void)=>ReactNode)>; visible: Record<Panel, boolean>; initial?: Panel;
 }) {
   const [selected, choose] = useState<Panel | undefined>(initial);
   const names = order.filter(name => visible[name]);
   const active = selected && names.includes(selected) ? selected : names[0];
   return <>
-    {step && step.panel!==active && names.includes(step.panel) && !step.task &&
+    {step && active!=="Sign-off" && step.panel!==active && names.includes(step.panel) && !step.task &&
       <button className="text-sm font-semibold text-blue-700 hover:underline" onClick={()=>choose(step.panel)}>{step.label} →</button>}
     <div className="flex flex-wrap gap-1 border-b border-slate-200 pb-2" role="group" aria-label="Milestone sections">
       {names.map(name => <button key={name} type="button" aria-pressed={active === name} onClick={() => choose(name)}
         className={"rounded-lg px-3 py-2 text-sm font-medium " + (active === name ? "bg-blue-700 text-white" : "text-slate-600 hover:bg-slate-100")}>
-        <span>{name}</span>{!!counts[name] && <span className="ml-1.5 text-xs tabular-nums opacity-80">{counts[name]}</span>}
+        <span>{name==="Sign-off"?"Completion":name}</span>{!!counts[name] && <span className="ml-1.5 text-xs tabular-nums opacity-80">{counts[name]}</span>}
       </button>)}
     </div>
-    {names.map(name => <div key={name} hidden={name !== active} className="space-y-3">{items[name]}</div>)}
+    {names.map(name => {
+      const content=items[name];
+      return <div key={name} hidden={name!==active} className="space-y-3">
+        {typeof content==="function" ? content(choose) : content}
+      </div>;
+    })}
   </>;
 }
 
@@ -127,7 +132,7 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
           </p>}
         </div>
         {!!list.length && <div className="min-w-40 flex-1 max-w-sm text-xs text-slate-600 sm:mx-4">
-          {external ? "Signed off" : "Work done"}<Progress value={external?p.progress:weightedWork(data)}/>
+          {external ? "Completed" : "Work done"}<Progress value={external?p.progress:weightedWork(data)}/>
         </div>}
         <div className="flex flex-wrap gap-2 text-sm">
           {canEdit && !gate && <button className={plainButton} onClick={() => edit()}>Edit plan</button>}
@@ -199,6 +204,29 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
       const review = decisions.filter(d => d.kind === "milestone" && d.target === m.id).at(-1);
       const prerequisites = prerequisitePending(m,list);
       const locked = !!gate || m.done || !!m.inReview || prerequisites;
+      const pending: {label:string; panel?:Panel; dependency?:string}[]=[];
+      if(scoped && !m.done && !m.inReview){
+        for(const id of m.dependsOn || []){
+          const previous=list.find(n=>n.id===id);
+          if(!previous?.done)pending.push(previous ? {label:"Complete milestone · "+previous.title,dependency:id} : {label:"Complete the earlier milestone."});
+        }
+        if(prerequisites && !pending.length)pending.push({label:"Complete the earlier milestones.",panel:"Overview"});
+        for(const issue of issues)pending.push({label:"Resolve issue · "+issue.title,panel:"Overview"});
+        m.checklist?.forEach((text,i)=>{
+          if(!m.checked?.includes(i))pending.push({label:"Complete checklist item · "+text,panel:"Checklist"});
+        });
+        for(const t of work.active){
+          const action=t.status!=="completed" ? (t.correction?"Update and resubmit task":"Finish task") :
+            !t.technicalApproval ? "Get technical approval" : !t.confirmed ? "Get manager approval" : "";
+          if(action)pending.push({label:action+" · "+t.title,panel:"Tasks"});
+        }
+        for(const f of remaining){
+          const version=f.versions?.at(-1);
+          const action=f.kind!=="Deliverable"?"Complete field":!version?"Submit deliverable":version.review?"Resubmit deliverable":"Get approval";
+          pending.push({label:action+" · "+f.label,panel:data.member||rights.manage?"Custom sections":undefined});
+        }
+        if(space?.privatePending)pending.push({label:"Management needs to complete its remaining requirements."});
+      }
       const lead = m.lead && data.people.find(person => person.positionId === m.lead);
       const responsible = uniquePeople(data.people.filter(person => (!lead || person.id !== lead.id) && m.responsible?.includes(person.positionId || person.id)));
       const planning=canPlanTasks(p,rights);
@@ -248,7 +276,7 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
               Overview:true, Checklist:!!m.checklist?.length, Files:!!m.files?.length || !!editable,
               "Custom sections":scoped && !!(data.member || rights.manage) && (!!space?.sections.length || (rights.manage && openProject(p) && !m.done && !m.inReview && !gate)),
               Tasks:scoped && (!!work.linked.length || !!(rights.manage && !tasksLocked && !m.hiddenSections?.includes("Tasks") && (rights.execute || planning))),
-              "Sign-off":(scoped && !m.done) || !!m.finishedAt || !!m.evidence,
+              "Sign-off":scoped || !!m.finishedAt || !!m.evidence,
               Updates:!!posts.length, History:scoped && !m.hiddenSections?.includes("History"),
               Discussion:!!(data.member || rights.manage)
             }} items={{
@@ -312,24 +340,26 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
             "Tasks": <>
               {scoped && <MilestoneTasks focusTask={detail?.task} save={save} m={m} tasks={work.linked} data={data} locked={tasksLocked} busy={busy} refresh={refresh} updateTask={updateTask}/>}
             </>,
-            "Sign-off": <>
-              {scoped && !m.done && <section className="space-y-2 rounded-lg bg-blue-50 p-4 text-sm">
-                <h3 className="font-semibold">Sign-off</h3>
-                {prerequisites && <p>Finish the earlier milestones first.</p>}
-                {!!work.checks && <p>Checklist · {work.checked}/{work.checks}</p>}
-                {!!work.active.length && <>
-                  <p>Tasks completed · {work.completed.length}/{work.active.length}</p>
-                  <p>Technical approvals · {work.technical.length}/{work.active.length}</p>
-                  <p>Manager approvals · {work.confirmed.length}/{work.active.length}</p>
-                </>}
-                {!!issues.length && <p className="text-red-700">Resolve {issues.length} open issue(s) before sign-off.</p>}
-                {remaining.map(f => <p key={f.id} className="break-words text-amber-900">{f.label} · {f.kind === "Deliverable" ? "Approval required" : "Value required"}</p>)}
-                {space?.privatePending && <p>Management has outstanding requirements.</p>}
-                {m.inReview ? <p>Awaiting sign-off.</p> : !ready ? <p>Finish the items above first.</p>
-                  : !locked && <p>{editable ? "Ready for review." : "The project team can submit evidence."}</p>}
+            "Sign-off": go => <>
+              {!!pending.length && <section className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+                <h3 className="font-semibold">Finish the items below first.</h3>
+                <ul className="mt-2 divide-y divide-amber-200">
+                  {pending.map(({label,panel,dependency},i)=><li key={i} className="break-words">
+                    {dependency || panel ? <button type="button" className="flex w-full items-center justify-between gap-3 py-2.5 text-left hover:underline"
+                      onClick={()=>dependency?select(dependency):panel && go(panel)}>
+                      <span className="min-w-0">{label}</span><span aria-hidden="true">→</span>
+                    </button> : <p className="py-2">{label}</p>}
+                  </li>)}
+                </ul>
+              </section>}
+              {scoped && <CompletedTasks data={data} id={m.id}/>}
+              {scoped && !m.done && <section className="space-y-3 text-sm">
+                {m.inReview ? <p className="font-medium text-blue-800">Awaiting approval.</p> :
+                  gate ? <p>The project plan is under review.</p> :
+                  ready && !locked && !editable && openProject(p) && <p>The assigned team or a manager can request completion.</p>}
                 {review && (review.state === "Pending" || !m.inReview && review.state === "Rejected") && <DecisionCard inline decision={review} data={data} busy={busy} send={send}/>}
                 {editable && ready && <p>{data.managers?.some(a=>a.id !== data.userId) ?
-              "Another manager can sign." : "No other manager is available."} <Link className="underline" href="?tab=Management">See reviewers</Link></p>}
+              "A manager must approve your request before the milestone is complete." : "No other manager is available to approve this request."} <Link className="underline" href="?tab=Management">See reviewers</Link></p>}
                 {editable && ready && <form className="space-y-2 pt-3" onSubmit={async e=>{
                   e.preventDefault();
                   const form=e.currentTarget;
@@ -343,11 +373,11 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
                     <option value="">Any eligible manager</option>
                     {uniquePeople(data.managers||[]).filter(a=>a.id!==data.userId).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}
                   </select></label>
-                  <button className={mainButton} disabled={busy}>Request sign-off</button>
+                  <button className={mainButton} disabled={busy}>Mark milestone as complete</button>
                 </form>}
               </section>}
               {m.proof && <a className="text-blue-700 underline" href={m.proof} target="_blank" rel="noopener noreferrer">Open evidence</a>}
-              {m.finishedAt && <p>Signed by {m.signedBy} · {dates(m.finishedAt)}</p>}
+              {m.finishedAt && <p>Approved by {m.signedBy} · {dates(m.finishedAt)}</p>}
               {m.evidence && <p className="text-sm whitespace-pre-wrap">{m.evidence}</p>}
             </>,
             "Updates": <>

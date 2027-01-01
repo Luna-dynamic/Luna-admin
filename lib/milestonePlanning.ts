@@ -11,7 +11,7 @@ export function workSummary(data: ProjectDetail, m: Milestone) {
   return { space, remaining, work, issues, ready: work.ready && !issues.length };
 }
 
-export const stages = ["Upcoming","Open","In progress","Blocked","Ready for sign-off","In review","Complete"] as const;
+export const stages = ["Upcoming","Open","In progress","Blocked","Ready for approval","In review","Complete"] as const;
 export function prerequisitePending(m: Milestone, list: Milestone[]) {
   return !!m.blocked || !!m.dependsOn?.some(id => !list.find(n => n.id === id)?.done);
 }
@@ -23,7 +23,7 @@ export function milestoneStage(data: ProjectDetail, m: Milestone, today: string)
   if (data.rights.tier !== 5 && (!data.workstreams || data.workstreams.includes(m.id))) {
     const { work, issues } = workSummary(data,m);
     if (issues.length) return "Blocked";
-    if (work.progress === 100) return "Ready for sign-off";
+    if (work.progress === 100) return "Ready for approval";
     if (work.progress || work.active.some(t => t.status !== "pending")) return "In progress";
   }
   return m.start && m.start > today ? "Upcoming" : "Open";
@@ -31,8 +31,8 @@ export function milestoneStage(data: ProjectDetail, m: Milestone, today: string)
 
 export function nextStep(data:ProjectDetail,m:Milestone) {
   if(data.rights.tier===5 || (data.workstreams && !data.workstreams.includes(m.id)))return;
-  if(m.done)return {label:"View sign-off",panel:"Sign-off"} as const;
-  if(m.inReview)return {label:"Track sign-off",panel:"Sign-off"} as const;
+  if(m.done)return {label:"View completion",panel:"Sign-off"} as const;
+  if(m.inReview)return {label:"Track approval",panel:"Sign-off"} as const;
   if(canPlanTasks(data.project,data.rights) && !data.planPending && !m.hiddenSections?.includes("Tasks") &&
       !data.tasks.some(t=>t.milestoneId===m.id && t.status!=="cancelled"))
     return {label:"Add a task",panel:"Tasks",task:"new"} as const;
@@ -49,7 +49,7 @@ export function nextStep(data:ProjectDetail,m:Milestone) {
   if(!work.checks && !work.active.length && !space?.sections.length && data.rights.manage && data.rights.execute && !m.hiddenSections?.includes("Tasks") && !data.planPending)
     return {label:"Add a task",panel:"Tasks",task:"new"} as const;
   const assigned=data.rights.manage || (data.member && data.selected && (m.lead===data.selected || m.responsible?.includes(data.selected)));
-  return {label:assigned && !data.planPending && openProject(data.project)?"Submit evidence":"View sign-off",panel:"Sign-off"} as const;
+  return {label:assigned && !data.planPending && openProject(data.project)?"Mark milestone as complete":"View completion",panel:"Sign-off"} as const;
 }
 
 export function weightedWork(data: ProjectDetail) {
