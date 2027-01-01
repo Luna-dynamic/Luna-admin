@@ -8,7 +8,7 @@ import { changeProject, projectFailure, requireProject } from "@/lib/projectMuta
 import { readFiles, download } from "@/lib/projectFiles";
 import { notifyMilestones } from "@/lib/projectNotifications";
 import { openProject } from "@/lib/projects";
-import { panels, fieldKinds, mayFill, type MilestoneSpace } from "@/lib/milestoneSections";
+import { freshSections, starterTemplates, panels, fieldKinds, mayFill, type MilestoneSpace } from "@/lib/milestoneSections";
 import Task from "@/models/Task";
 import type { IUser } from "@/models/User";
 
@@ -21,6 +21,8 @@ const field = section.extend({ field: uuid });
 const config = z.object({ name: label, visibility: z.enum(["Team", "Management"]), editors: z.enum(["Team","Leads","Management"]) });
 const action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("layout"), panel: z.enum(panels), direction: z.enum(["up","down"]) }),
+  z.object({ action: z.literal("saveTemplate"), name: label }),
+  z.object({ action: z.literal("applyTemplate"), template: label }),
   config.extend({ action: z.literal("section"), section: uuid.optional() }),
   section.extend({ action: z.literal("move"), field: uuid.optional(), direction: z.enum(["up","down"]) }),
   section.extend({ action: z.literal("remove"), field: uuid.optional() }),
@@ -77,7 +79,7 @@ export const POST = withAuth(async (request: Request) => {
       const lead = !!selected && (selected === m.lead || !!m.responsible?.includes(selected));
       requireProject(openProject(p) && !m.done && !p.decisions?.some(d => d.state === "Pending" &&
         (["gate","plan"].includes(d.kind) || d.kind === "milestone" && d.target === milestone)), "Milestone locked.", 409);
-      const configure = ["layout","section","field","remove","move"].includes(input.action);
+      const configure = ["saveTemplate","applyTemplate","layout","section","field","remove","move"].includes(input.action);
       if (configure) requireProject(manager, "Only project management can configure sections.");
       else requireProject(!m.dependsOn?.some(id => !p.milestones.some(n => n.id === id && n.done)), "Complete prerequisites first.", 409);
       const key = project + ":" + milestone;
@@ -92,7 +94,21 @@ export const POST = withAuth(async (request: Request) => {
         return uploads.map(f => ({ id: f.id, name: f.name, size: f.bytes.length }));
       };
       let description = "Configured milestone sections";
-      if (input.action === "layout") {
+      if (input.action === "saveTemplate") {
+        const templates = p.sectionTemplates || [];
+        requireProject(templates.length < 30 && ![...starterTemplates(), ...templates].some(t => t.name.toLowerCase() === input.name.toLowerCase()),
+          "Use a unique name. Each project supports up to 30 saved templates.", 400);
+        const template = { id: randomUUID(), name: input.name, checklist: m.checklist, acceptance: m.acceptance, layout: space.layout || [...panels], sections: freshSections(sections,randomUUID) };
+        requireProject(JSON.stringify([...templates,template]).length < 1000000, "Project template storage is full.", 409);
+        return { fields: { sectionTemplates: [...templates,template] }, milestoneId: milestone, description: "Saved milestone template" };
+      }
+      if (input.action === "applyTemplate") {
+        const template = [...starterTemplates(), ...(p.sectionTemplates || [])].find(t => t.id === input.template);
+        requireProject(template && !sections.length, "Apply a template to a milestone with no custom sections.", 409);
+        sections.push(...freshSections(template.sections,randomUUID));
+        space.layout = template.layout;
+        description = "Applied milestone template";
+      } else if (input.action === "layout") {
         const layout = space.layout || [...panels];
         const i = layout.indexOf(input.panel);
         const next = i + (input.direction === "up" ? -1 : 1);

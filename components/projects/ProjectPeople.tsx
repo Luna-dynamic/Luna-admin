@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Building2 } from "lucide-react";
+import { starterTemplates } from "@/lib/milestoneSections";
 import { optionalSections, departmentThemes, openProject, type ProjectDepartment, type ProjectDetail, type Member, type Milestone } from "@/lib/projects";
 import { SectionOptions, Drawer, field, mainButton, plainButton, request } from "./ProjectForms";
 import { FilePicker } from "./Attachments";
@@ -185,6 +186,9 @@ export function MilestoneComposer({ data, close, publish, errorMessage }: {
   const [search, setSearch] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
+  const templates = [...starterTemplates(), ...(data.templates || [])];
+  const [templateId,setTemplateId] = useState("");
+  const template = templates.find(t => t.id === templateId);
   const shown = people.filter(a => (a.name + " " + a.title).toLowerCase().includes(search.trim().toLowerCase()));
   const added = people.filter(a => (a.positionId === lead || responsible.includes(a.positionId)) && !p.members.includes(a.id));
   return <Drawer title="New milestone" close={close}>
@@ -201,6 +205,18 @@ export function MilestoneComposer({ data, close, publish, errorMessage }: {
       try { if (await publish(form)) close(); }
       finally { setBusy(false); }
     }}>
+      {data.rights.manage && <label className="block">Start from a template<select name="template" className={field} value={templateId} onChange={e => {
+        const form = e.currentTarget.form!;
+        const criteria = form.elements.namedItem("acceptance") as HTMLTextAreaElement;
+        const checks = form.elements.namedItem("checklist") as HTMLTextAreaElement;
+        if ((criteria.value !== (template?.acceptance || "") || checks.value !== (template?.checklist || []).join("\n")) &&
+          !confirm("Replace the current checklist and acceptance criteria with this template?")) return;
+        setTemplateId(e.target.value);
+      }}>
+        <option value="">Blank milestone</option>
+        {templates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+      </select></label>}
+      {template && <p>{template.sections.map(s => s.name + " (" + s.fields.length + " fields)").join(" · ")}</p>}
       <label className="block">Milestone name<input name="title" className={field} required maxLength={200}/></label>
       <div className="grid sm:grid-cols-2 gap-3">
         <label>Start date<input type="date" name="start" className={field} min={p.start} max={p.end}/></label>
@@ -222,8 +238,8 @@ export function MilestoneComposer({ data, close, publish, errorMessage }: {
         </div>
         {added.length > 0 && <p className="text-blue-800">New project members · {added.map(a => a.name).join(", ")}</p>}
       </fieldset>
-      <label className="block">Acceptance criteria<textarea name="acceptance" className={field} rows={3} maxLength={1500}/></label>
-      <label className="block">Checklist (one item per line)<textarea name="checklist" className={field} rows={3}/></label>
+      <label className="block">Acceptance criteria<textarea key={templateId} defaultValue={template?.acceptance} name="acceptance" className={field} rows={3} maxLength={1500}/></label>
+      <label className="block">Checklist (one item per line)<textarea key={templateId} defaultValue={template?.checklist?.join("\n")} name="checklist" className={field} rows={3}/></label>
       <SectionOptions/>
       {p.milestones.length > 0 && <details className="space-y-2">
         <summary className="cursor-pointer font-medium">Prerequisites</summary>

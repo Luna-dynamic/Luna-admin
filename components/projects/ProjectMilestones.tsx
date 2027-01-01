@@ -13,6 +13,7 @@ import { panels, type Panel } from "@/lib/milestoneSections";
 import { PanelOrder, MilestoneSections, type WorkSave } from "./MilestoneSections";
 import { Capacity, Planning } from "./MilestonePlanning";
 import { workSummary, weightedWork } from "@/lib/milestonePlanning";
+import { MilestoneBoard, ReportButtons } from "./MilestoneBoard";
 import { MilestoneTimeline } from "./MilestoneTimeline";
 
 type Props = Actions & TaskActions & { saveWork: WorkSave; selected?: string; commentId?: string; edit: (id?: string) => void; create: () => void; comment: (form: FormData) => Promise<boolean>; post: (id: string) => void };
@@ -27,12 +28,14 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
   useEffect(() => {
     if (selected) document.getElementById("milestone-" + selected)?.scrollIntoView({ block: "start" });
   }, [selected]);
+  const [board,setBoard] = useState(false);
   const [filter, setFilter] = useState("");
   const [search, setSearch] = useState("");
   const today = businessDate();
   const list = p.milestones.slice().sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999"));
   const select = (id: string) => {
     if (!rows.some(m => m.id === id)) { setFilter(""); setSearch(""); }
+    setBoard(false);
     setFocus(id);
     requestAnimationFrame(() => document.getElementById("milestone-" + id)?.scrollIntoView({ block: "start" }));
   };
@@ -70,9 +73,17 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
     {list.length > 0 && <input className={field} type="search" placeholder="Find a milestone" aria-label="Find a milestone" value={search} onChange={e => setSearch(e.target.value)}/>}
     {gate && <p className="text-red-900">The plan is awaiting review. {decisions.some(d => d.state === "Pending" && ["gate","plan"].includes(d.kind)) && <Link className="underline" href="?tab=Governance">View decision</Link>}</p>}
     {!rows.length && <p>{list.length ? "No matching milestones." : "No milestones yet."}</p>}
-    {!external && <MilestoneTimeline tasks={tasks} rows={rows} project={p} select={select}/>}
+    {!external && !!list.length && <div className="flex flex-wrap justify-between gap-3">
+      <div className="flex gap-1">
+        {["List","Kanban"].map((label,i)=><button key={label} aria-pressed={board===!!i} onClick={()=>setBoard(!!i)}
+          className={plainButton+(board===!!i?" bg-blue-100":"")}>{label}</button>)}
+      </div>
+      <ReportButtons data={data} rows={rows} status={status}/>
+    </div>}
+    {board && !external && !!rows.length && <MilestoneBoard data={data} rows={rows} status={status} select={select}/>}
+    {!board && !external && <MilestoneTimeline tasks={tasks} rows={rows} project={p} select={select}/>}
     {!external && <Capacity data={data} select={select}/>}
-    {rows.map(m => {
+    {(!board || external) && rows.map(m => {
       const state = status(m);
       const scoped = !external && (!data.workstreams || data.workstreams.includes(m.id));
       const { space, remaining, work, issues, ready } = workSummary(data,m);

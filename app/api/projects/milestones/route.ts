@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import Project from "@/models/Project";
+import { freshSections, starterTemplates, type MilestoneSpace } from "@/lib/milestoneSections";
 import { saveComment } from "@/lib/projectConversations";
 import { randomUUID } from "node:crypto";
 import type { IUser } from "@/models/User";
@@ -65,6 +67,15 @@ export const POST = withAuth(async (request: Request) => {
       const milestones = [...p.milestones, milestone];
       requireProject(milestones.length <= 250, "The project has reached its milestone limit.", 400);
       validatePlan({ ...p, milestones }, membership.memberPositions, p, true);
+      const templateId = form.get("template");
+      if (templateId) {
+        const template = [...starterTemplates(), ...(p.sectionTemplates || [])].find(t => t.id === templateId);
+        requireProject(rights.manage && template, "Choose an available project template.");
+        await Project.db.collection<MilestoneSpace & { _id:string }>("milestone_spaces").insertOne({
+          _id: project + ":" + id, project, milestone: id, attachments: [], layout: template.layout,
+          sections: freshSections(template.sections,randomUUID),
+        }, { session });
+      }
       return { fields: { ...membership, milestones }, description: "Created milestone · " + milestone.title,
         evidence: milestone, milestoneEvents: [id], result: { milestoneId: id } };
     }, 201);

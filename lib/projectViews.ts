@@ -89,7 +89,7 @@ async function directory(user: IUser, projects: StoredProject[], detail = false)
 
 export async function portfolio(user: IUser): Promise<Portfolio> {
   const rights = rightsFor(user);
-  const rows = await ProjectModel.find(projectFilter(user)).select("-activity -baseline -definition")
+  const rows = await ProjectModel.find(projectFilter(user)).select("-activity -baseline -definition -sectionTemplates")
     .sort({ updatedAt: -1 }).lean<StoredProject[]>();
   const inbox: Portfolio["inbox"] = [];
   if (rights.tier === 5) return { rights, admin: false, people: [], inbox, projects: rows.map(p => publicProject(p, user)) };
@@ -187,6 +187,7 @@ export async function projectDetail(user: IUser, p: StoredProject): Promise<Proj
   project.assignments = p.assignments;
   project.departments = p.departments;
   return { ...common, project, people, externalPeople, documents, folders, audit, decisions, ledger,
+    templates: rights.manage ? p.sectionTemplates || [] : [],
     workstreams: streams, milestoneActivity, taskAssignees, spaces: spaces.map(s => visibleSpace(s, rights.manage)),
     planPending: p.decisions?.some(d => d.state === "Pending" && ["gate", "plan"].includes(d.kind)),
     readiness: rights.manage ? await gateReadiness(p) : undefined,

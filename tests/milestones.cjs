@@ -266,3 +266,34 @@ test("relative milestone weights, task estimates, scoped spend and capacity are 
   assert.equal(group.hours,8);
   assert.equal(group.late,1);
 });
+
+test("template copies preserve requirements but strip owners, values and evidence", () => {
+  const source = sections.starterTemplates()[0].sections;
+  Object.assign(source[0].fields[2], { owner: "private", value:"private", versions:[{note:"private"}] });
+  const clone = sections.freshSections(source,randomUUID);
+  assert.notEqual(clone[0].id,source[0].id);
+  assert.equal(clone[0].fields[2].required,true);
+  assert.doesNotMatch(JSON.stringify(clone),/private/);
+});
+
+test("board and both export formats use only the allowed records", async () => {
+  const planning = load("../lib/milestonePlanning.ts", { "./projects":projects,"./milestoneSections":sections });
+  const reports = load("../lib/milestoneReports.ts", { "./projects":projects,"./milestonePlanning":planning });
+  const board = load("../components/projects/MilestoneBoard.tsx", {
+    "@/lib/projects":projects,"@/lib/milestonePlanning":planning,"./ProjectForms": { dates:s=>s,Progress:()=>null },
+  });
+  const data = { project:{ ...p, name:"Test",budgetCurrency:"KES" },people:[],rights:{finance:false},workstreams:[m.id],
+    tasks:[{ ...t,status:"in_progress" }],blockers:[],ledger:[] };
+  const rows = [{ ...m,title:"=10+1 & notes" },{ ...m,id:"outside",title:"Excluded" }];
+  const html = renderToStaticMarkup(React.createElement(board.MilestoneBoard,{ data,rows,status:()=> "Open" }));
+  assert.match(html,/In progress · 1/);
+  const report = reports.milestoneReport(data,rows,()=> "Open");
+  assert.doesNotMatch(JSON.stringify(report),/Excluded|Budget/);
+  const files = require("fflate").unzipSync(await reports.excelBytes(report));
+  const xml = Buffer.from(files["xl/worksheets/sheet1.xml"]).toString();
+  assert.match(xml,/=10\+1 &amp; notes/);
+  assert.doesNotMatch(xml,/<f>/);
+  const pdf = await reports.pdfDocument(report);
+  assert.equal(pdf.getNumberOfPages(),2);
+  assert.ok(pdf.output().startsWith("%PDF"));
+});

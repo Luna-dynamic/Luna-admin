@@ -14,6 +14,7 @@ const event = new Schema({
   at: Date, actor: String, description: String,
 }, { _id: false });
 const schema = new Schema({
+  sectionTemplates: { type: [Schema.Types.Mixed], default: undefined },
   workstreams: { type: [{ position: String, milestone: String, _id: false }], default: undefined },
   departments: { type: [{ id: String, name: String, theme: String, members: [String], roles: { type: [Schema.Types.Mixed], default: undefined }, _id: false }], default: undefined },
   assignments: { type: [Schema.Types.Mixed], default: undefined },

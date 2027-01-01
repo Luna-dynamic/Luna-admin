@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Trash2 } from "lucide-react";
-import { panels, fieldKinds, mayFill, satisfied, type CustomField, type WorkSection } from "@/lib/milestoneSections";
+import { starterTemplates, panels, fieldKinds, mayFill, satisfied, type CustomField, type WorkSection } from "@/lib/milestoneSections";
 import { openProject, type Milestone, type ProjectDetail } from "@/lib/projects";
 import { field, mainButton } from "./ProjectForms";
 import { Attachments, FilePicker } from "./Attachments";
@@ -154,6 +154,19 @@ export function MilestoneSections(props: Props & { locked: boolean }) {
   const lead = !!data.selected && (m.lead === data.selected || !!m.responsible?.includes(data.selected));
   if (!configure && !sections.length) return null;
   return <div className="space-y-3">
+    {configure && <details className="rounded-lg border p-3 text-sm space-y-3">
+      <summary className="cursor-pointer font-medium text-blue-700">Milestone templates</summary>
+      <p>Templates reuse section order, visibility, field definitions and requirements within this project. New milestones also inherit the checklist and acceptance criteria. Field values, assignments, files and decisions stay with the original milestone.</p>
+      {!sections.length ? <WorkForm save={save} busy={busy} action="applyTemplate" button="Apply template">
+        <label className="block">Choose a template<select className={field} name="template" required defaultValue="">
+          <option value="">Choose a layout</option>
+          {[...starterTemplates(), ...(data.templates || [])].map(t => <option key={t.id} value={t.id}>{t.name} · {t.sections.length} sections</option>)}
+        </select></label>
+      </WorkForm> : <p>Apply a template on a milestone with no custom sections to keep saved work intact.</p>}
+      <WorkForm save={save} busy={busy} action="saveTemplate" title="Save current layout as a template" button="Save project template">
+        <label className="block">Template name<input className={field} name="name" maxLength={100} required/></label>
+      </WorkForm>
+    </details>}
     {sections.map((s,i) => <section key={s.id} className="border border-slate-200 rounded-xl p-4 space-y-3">
       <div className="flex justify-between items-center gap-2">
         <h3 className="font-semibold break-words min-w-0">{s.name}{s.visibility === "Management" && " · Management only"}</h3>

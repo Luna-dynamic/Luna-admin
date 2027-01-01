@@ -95,6 +95,7 @@ export type ProjectRights = {
 export type ProjectAudit = { at: string; actor: string; role: string; description: string; revision: number };
 export type GateCheck = { label: string; ready: boolean; tab: string };
 export type ProjectDetail = {
+  templates?: import("./milestoneSections").SectionTemplate[];
   spaces?: import("./milestoneSections").MilestoneSpace[];
   taskAssignees?: string[];
   workstreams?: string[];

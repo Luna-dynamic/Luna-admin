@@ -8,6 +8,7 @@ import type { IUser } from "@/models/User";
 import type { ClientSession } from "mongoose";
 
 export type StoredProject = Omit<Project, "id" | "managed"> & {
+  sectionTemplates?: import("./milestoneSections").SectionTemplate[];
   _id: string; shareholderPolicy?: import("./projects").ShareholderPolicy; activity: Activity[]; decisions?: Decision[]; shares?: Share[]; blockers?: Blocker[];
   ledger?: LedgerRow[]; forecast?: Forecast; contract?: number; capital?: number;
 };
