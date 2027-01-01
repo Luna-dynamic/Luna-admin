@@ -65,7 +65,6 @@
   flex: none;
 }
 .control:hover, .header button:hover { background: #ffffff14; color: white; }
-.staticLabel { display: none; }
 @keyframes scrollLeft {
   from { transform: translateX(0); }
   to { transform: translateX(-50%); }
@@ -92,10 +91,6 @@
   .statement { gap: .75rem; padding-inline: 1rem; }
   .footer { font-size: 13px; }
   .track { animation-duration: 56s; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .footer:not([data-motion="play"]) .track { display: none; animation: none; }
-  .footer:not([data-motion="play"]) .staticLabel { display: block; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 }
 @media print {
   .footer { display: none; }

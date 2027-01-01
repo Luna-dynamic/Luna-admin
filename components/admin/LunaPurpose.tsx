@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Compass, Eye, Pause, Play, X } from "lucide-react";
 import styles from "./LunaPurpose.module.css";
 
@@ -20,29 +20,9 @@ const statements = [
 export default function LunaPurpose() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [paused, setPaused] = useState(false);
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => {
-      setReduced(preference.matches);
-      setPaused(preference.matches);
-    };
-    update();
-    try {
-      const saved = localStorage.getItem("luna.purpose.motion");
-      if (saved === "play" || saved === "pause") setPaused(saved === "pause");
-    } catch { /* Motion controls still work without browser storage. */ }
-    preference.addEventListener("change", update);
-    return () => preference.removeEventListener("change", update);
-  }, []);
-  function toggleScroll() {
-    setPaused(!paused);
-    try { localStorage.setItem("luna.purpose.motion", paused ? "play" : "pause"); }
-    catch { /* Keep the choice for this page. */ }
-  }
   const control = paused ? "Resume scrolling" : "Pause scrolling";
 
-  return <footer data-motion={reduced && !paused ? "play" : undefined} className={styles.footer} aria-label="Luna vision and mission">
+  return <footer className={styles.footer} aria-label="Luna vision and mission">
     <button type="button" className={styles.reader} aria-haspopup="dialog"
       aria-label="Read Luna’s vision and mission" onClick={() => dialog.current?.showModal()}>
       <span className={styles.brand}>LUNA</span>
@@ -57,11 +37,10 @@ export default function LunaPurpose() {
             )}
           </span>)}
         </span>
-        <span className={styles.staticLabel}>Our Vision &amp; Mission</span>
       </span>
     </button>
     <button type="button" className={styles.control} aria-label={control} title={control}
-      onClick={toggleScroll}>
+      onClick={() => setPaused(value => !value)}>
       {paused ? <Play size={15} fill="currentColor"/> : <Pause size={15} fill="currentColor"/>}
     </button>
     <dialog ref={dialog} className={styles.dialog} aria-label="Luna’s vision and mission">

@@ -19,7 +19,11 @@ function renderFooter(){
 
 test("the dashboard footer scrolls identical copies with a single readable dialog and pause control",()=>{
   const html=renderFooter();
-  const groups=[...html.matchAll(/<span class="group">([\s\S]*?)(?=<span class="group">|<\/span><span class="staticLabel">)/g)];
+  const groups=[...html.matchAll(/<span class="group">([\s\S]*?)(?=<span class="group">|<\/span><\/span><\/button>)/g)];
+  assert.match(html,/animation-play-state:running/);
+  const css=fs.readFileSync(require.resolve("../components/admin/LunaPurpose.module.css"),"utf8");
+  assert.match(css,/animation: scrollLeft 48s linear infinite/);
+  assert.doesNotMatch(css,/animation: none|animation-play-state: paused/);
   assert.equal(groups.length,2);
   assert.equal(groups[0][1],groups[1][1]);
   assert.match(html,/aria-label="Pause scrolling"/);
