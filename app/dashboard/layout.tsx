@@ -1,5 +1,5 @@
 "use client";
-// import AuthenticationRequired from "@/components/admin/AuthRequired";
+import LunaPurpose from "@/components/admin/LunaPurpose";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import Link from "next/link";
@@ -19,7 +19,10 @@ const layout = ({
   const [activeTab, setActiveTab] = useState("dashboard");
   const { user } = useAuth();
   const pathname = usePathname();
-  if (pathname === "/dashboard/position") return <div className="min-h-dvh bg-slate-50 p-4">{children}</div>;
+  if (pathname === "/dashboard/position") return <div className="flex h-dvh flex-col bg-slate-50 print:h-auto">
+    <div className="min-h-0 flex-1 overflow-y-auto p-4 print:overflow-visible">{children}</div>
+    <LunaPurpose/>
+  </div>;
 
   return (
     <div className="h-dvh flex flex-col bg-gray-50 print:h-auto">
@@ -61,6 +64,7 @@ const layout = ({
           </div>
         </div>
       </div>
+      <LunaPurpose/>
     </div>
   );
 };
