@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { charterFields, phases, sharesMilestone, type AutomaticSharing, type ProjectDetail, type Decision, type Charter } from "@/lib/projects";
+import { uniquePeople, charterFields, phases, sharesMilestone, type AutomaticSharing, type ProjectDetail, type Decision, type Charter } from "@/lib/projects";
 import { mainButton, field, panel, plainButton, dates } from "./ProjectForms";
 import { money } from "./PortfolioMetrics";
 import { useDirectory } from "./ProjectPeople";
@@ -364,8 +364,8 @@ export function Sharing({ data, busy, send }: Actions) {
     <input className={field} type="search" placeholder="Find a partner, stakeholder, advisor or consultancy" value={filter} onChange={e => setFilter(e.target.value)}/>
       <label className={label}>Recipient<select className={field} value={selection} onChange={e => select(e.target.value)}>
         <option value="">Choose a recipient</option>
-        {directory.people.filter(a => (a.guestRole !== "Shareholder" || shareholderPolicy === "selected") &&
-          (a.positionId === selection || a.name.toLowerCase().includes(filter.trim().toLowerCase())))
+        {uniquePeople(directory.people.filter(a => (a.guestRole !== "Shareholder" || shareholderPolicy === "selected") &&
+          (a.positionId === selection || a.name.toLowerCase().includes(filter.trim().toLowerCase()))),[selection,...shares.map(s=>s.position)])
           .map(a => <option key={a.positionId} value={a.positionId}>{a.name}</option>)}
       </select></label>
       {selection && <ShareEditor key={selection} data={data} position={selection} shareholder={shareholder} busy={busy}

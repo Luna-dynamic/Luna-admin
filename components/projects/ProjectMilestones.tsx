@@ -5,7 +5,7 @@ import { CalendarDays, CheckCircle2, ChevronDown, Columns3, List, Search } from 
 import Link from "next/link";
 import { Conversation } from "./ProjectDiscussion";
 import { Attachments } from "./Attachments";
-import { businessDate, openProject, type Milestone } from "@/lib/projects";
+import { uniquePeople, businessDate, openProject, type Milestone } from "@/lib/projects";
 import { type Actions, DecisionCard, NoteForm } from "./ProjectGovernance";
 import { Drawer, panel, dates, mainButton, plainButton, Progress } from "./ProjectForms";
 import { PostCard } from "./ProjectUpdates";
@@ -129,7 +129,7 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
       const prerequisites = prerequisitePending(m,list);
       const locked = !!gate || m.done || !!m.inReview || prerequisites;
       const lead = m.lead && data.people.find(person => person.positionId === m.lead);
-      const responsible = data.people.filter(person => m.responsible?.includes(person.positionId || person.id));
+      const responsible = uniquePeople(data.people.filter(person => (!lead || person.id !== lead.id) && m.responsible?.includes(person.positionId || person.id)));
       const editable = scoped && openProject(p) && !locked && (rights.manage || data.member && !!data.selected &&
         (m.lead === data.selected || m.responsible?.includes(data.selected)));
       const baseline = p.baseline?.milestones.find(n => n.id === m.id);
@@ -186,7 +186,7 @@ export function Milestones({ data, busy, send, refresh, updateTask, saveWork, ed
               </div>}
               {m.createdBy && <p className="text-sm text-slate-600">Created by {m.createdBy} · {dates(m.createdAt || "")}</p>}
               {lead && <p className="text-sm">Lead · {lead.name}</p>}
-              {!!responsible.length && <p className="text-sm">Team · {[...new Set(responsible.map(a=>a.name))].join(", ")}</p>}
+              {!!responsible.length && <p className="text-sm">Team · {responsible.map(a=>a.name).join(", ")}</p>}
               {!external && <p className="text-sm text-slate-500">Weight · {m.weight || 1}{!!delta && " · " + Math.abs(delta) + " days " + (delta > 0 ? "later" : "earlier") + " than planned"}</p>}
               {!m.acceptance && !m.createdBy && !lead && !responsible.length && external && <p>{state}</p>}
             </>,

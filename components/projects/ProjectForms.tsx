@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { teamChoices } from "@/lib/projectTeam";
 import { X, Plus, Trash2, Layers3, Check } from "lucide-react";
-import { optionalSections, type Member, type Project, type Milestone, type ProjectDepartment, type ProjectAssignment, departmentThemes, type DepartmentTheme } from "@/lib/projects";
+import { uniquePeople, optionalSections, type Member, type Project, type Milestone, type ProjectDepartment, type ProjectAssignment, departmentThemes, type DepartmentTheme } from "@/lib/projects";
 
 export const field = "w-full rounded-lg border border-blue-300 px-3 py-2.5 bg-white text-sm text-blue-950 focus:outline-2 focus:outline-blue-500";
 export const mainButton = "inline-flex items-center justify-center gap-2 bg-blue-700 text-white hover:bg-blue-800 font-semibold rounded-lg px-4 py-2.5 shadow-sm disabled:opacity-50";
@@ -97,7 +97,8 @@ export function ProjectForm({ people: directory, close, saved, project, admin, i
   const key = (p: Member) => p.positionId || p.id;
   const label = (p: Member) => p.name;
   const { people, owner, members, unavailable } = teamChoices(directory, value);
-  const owners = people.filter(p => !p.positionId || p.positionId !== p.id);
+  const displayed = uniquePeople(people, [owner, value.leadPosition, ...members]);
+  const owners = uniquePeople(people.filter(p => !p.positionId || p.positionId !== p.id), [owner,...members]);
   const tabs = ["Details", "Schedule & budget", "Team", "Milestones", "Review"];
   const locked = !!project?.locked;
   const plan = (p: Partial<Project>) => ({
@@ -145,7 +146,9 @@ export function ProjectForm({ people: directory, close, saved, project, admin, i
   const editMilestone = (id: string, patch: Partial<Milestone>) => change({
     milestones: milestones.map(m => m.id === id ? { ...m, ...patch } : m),
   });
-  const memberChoices = people.filter(p => members.includes(key(p)) || owner === key(p));
+  const assigned = people.filter(p => members.includes(key(p)) || owner === key(p));
+  const memberChoices = uniquePeople(assigned,[owner,value.leadPosition,...members]);
+  const memberCount = memberChoices.length + unavailable.length;
   const ownerField = (
     <label className="block font-medium">
       Project owner <span className="text-red-700">*</span>
@@ -210,7 +213,7 @@ export function ProjectForm({ people: directory, close, saved, project, admin, i
         </select></label>
         <p className="text-xs text-slate-600">Add someone to the team below to make them available as Chief Specialist.</p>
         <fieldset className="space-y-2">
-          <legend className="font-semibold">Assigned members ({members.length})</legend>
+          <legend className="font-semibold">Assigned members ({memberCount})</legend>
           {unavailable.length > 0 && <div className="rounded-lg bg-amber-50 p-3 text-amber-950">
             <p>These assignments have no matching active position. To change the team, remove the old entries and select the correct positions below.</p>
             {unavailable.map(item => <div key={item.key} className="flex items-center justify-between gap-2 py-1">
@@ -221,10 +224,10 @@ export function ProjectForm({ people: directory, close, saved, project, admin, i
           </div>}
           <input className={field} type="search" placeholder="Find by name" value={search} onChange={e => setSearch(e.target.value)}/>
           <div className="max-h-48 overflow-y-auto divide-y">
-            {people.filter(p => label(p).toLowerCase().includes(search.toLowerCase())).map(p =>
+            {displayed.filter(p => label(p).toLowerCase().includes(search.toLowerCase())).map(p =>
               <label key={key(p)} className="flex items-center gap-2 py-2">
                 <input type="checkbox" disabled={owner === key(p)} checked={owner === key(p) || members.includes(key(p))}
-                  onChange={e => membership(owner || "", e.target.checked ? [...members, key(p)] : members.filter(m => m !== key(p)))}/>
+                  onChange={e => membership(owner || "", e.target.checked ? [...members, key(p)] : members.filter(m => !people.some(a=>a.id===p.id && key(a)===m)))}/>
                 {label(p)}
               </label>)}
           </div>
@@ -252,7 +255,7 @@ export function ProjectForm({ people: directory, close, saved, project, admin, i
             </div>
             <label className="block">Responsible lead<select className={field} value={m.lead || ""} onChange={e => editMilestone(m.id, { lead: e.target.value })}>
               <option value="">Project management</option>
-              {memberChoices.filter(p => p.positionId).map(p => <option key={key(p)} value={p.positionId}>{label(p)}</option>)}
+              {uniquePeople(assigned.filter(p => p.positionId),[m.lead,...members]).map(p => <option key={key(p)} value={p.positionId}>{label(p)}</option>)}
             </select></label>
             <label className="block">Acceptance criteria<textarea className={field} rows={3} maxLength={1500} value={m.acceptance || ""}
               placeholder="What evidence will demonstrate completion?" onChange={e => editMilestone(m.id, { acceptance: e.target.value })}/></label>
@@ -286,7 +289,7 @@ export function ProjectForm({ people: directory, close, saved, project, admin, i
         </div>
         <p>{value.category} · {dates(value.start || "")} to {dates(value.end || "")}</p>
         <p>{value.budgetCurrency} {value.budget?.toLocaleString() || "—"}</p>
-        <p>{memberChoices.find(p => key(p) === owner)?.name || project?.ownerName} · {members.length} members</p>
+        <p>{memberChoices.find(p => key(p) === owner)?.name || project?.ownerName} · {memberCount} members</p>
         {milestones.map(m => <p key={m.id}>{m.title} · {dates(m.due)}</p>)}
         {locked && planChanged && <label className="block">Reason for change<textarea className={field} value={reason} required minLength={3} maxLength={500} rows={3} onChange={e => setReason(e.target.value)}/></label>}
       </div>}
@@ -398,7 +401,7 @@ export function TaskForm({ people, close, saved, project, milestones, initialMil
       <label className="block">Instructions<textarea required className={field} name="description" rows={5} maxLength={2000}/></label>
       <label className="block">Assign to<select className={field} required name="to">
         <option value="">Choose member</option>
-        {people.map(p => <option key={p.positionId || p.id} value={p.positionId || p.id}>{p.name}</option>)}
+        {uniquePeople(people).map(p => <option key={p.positionId || p.id} value={p.positionId || p.id}>{p.name}</option>)}
       </select></label>
       <div className="grid grid-cols-2 gap-3">
         <label>Due date<input type="date" name="due" className={field} defaultValue={milestones?.find(m => m.id === initialMilestone)?.due}/></label>

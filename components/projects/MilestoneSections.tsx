@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Trash2 } from "lucide-react";
 import { starterTemplates, panels, fieldKinds, mayFill, satisfied, type CustomField, type WorkSection } from "@/lib/milestoneSections";
-import { openProject, type Milestone, type ProjectDetail } from "@/lib/projects";
+import { uniquePeople, openProject, type Milestone, type ProjectDetail } from "@/lib/projects";
 import { field, mainButton } from "./ProjectForms";
 import { Attachments, FilePicker } from "./Attachments";
 
@@ -89,8 +89,8 @@ function FieldForm({ data, m, save, busy, section, item }: Props & { section: Wo
     {kind === "Deliverable" && section.visibility === "Team" && section.editors !== "Management" &&
       <label className="block">Assigned submitter<select className={field} name="owner" defaultValue={item?.owner}>
         <option value="">Anyone allowed to edit this section</option>
-        {data.people.filter(a => a.positionId && p.memberPositions?.includes(a.positionId) &&
-          (!p.workstreams?.some(w => w.position === a.positionId) || p.workstreams.some(w => w.position === a.positionId && w.milestone === m.id)))
+        {uniquePeople(data.people.filter(a => a.positionId && p.memberPositions?.includes(a.positionId) &&
+          (!p.workstreams?.some(w => w.position === a.positionId) || p.workstreams.some(w => w.position === a.positionId && w.milestone === m.id))), [item?.owner,...(p.memberPositions || [])])
           .map(a => <option key={a.positionId} value={a.positionId}>{a.name}</option>)}
       </select></label>}
     <label className="block"><input type="checkbox" name="required" defaultChecked={item?.required}/> Required for sign-off</label>

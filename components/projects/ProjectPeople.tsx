@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Building2 } from "lucide-react";
 import { starterTemplates } from "@/lib/milestoneSections";
-import { optionalSections, departmentThemes, openProject, type ProjectDepartment, type ProjectDetail, type Member, type Milestone } from "@/lib/projects";
+import { uniquePeople, optionalSections, departmentThemes, openProject, type ProjectDepartment, type ProjectDetail, type Member, type Milestone } from "@/lib/projects";
 import { SectionOptions, Drawer, field, mainButton, plainButton, request } from "./ProjectForms";
 import { FilePicker } from "./Attachments";
 
@@ -41,8 +41,8 @@ export function ProjectTeam({ data, manage, edit, add, configure }: {
     }
   }
   const keyOf = (person: Member) => person.positionId || person.id;
-  const members = people.filter(person => p.memberPositions && person.positionId ?
-    p.memberPositions.includes(person.positionId) : p.members.includes(person.id));
+  const members = uniquePeople(people.filter(person => p.memberPositions && person.positionId ?
+    p.memberPositions.includes(person.positionId) : p.members.includes(person.id)), [p.ownerPosition, p.leadPosition, ...(p.departments || []).flatMap(d=>d.members)]);
   const owner = members.find(m => p.ownerPosition ? keyOf(m) === p.ownerPosition : m.id === p.owner);
   const chief = members.find(m => keyOf(m) === p.leadPosition);
   const departments = p.departments || [];
@@ -118,7 +118,7 @@ export function MemberEditor({ data, selected, close, save, errorMessage }: {
   const role = data.project.assignments?.find(a => a.key === key);
   const departments = data.project.departments || [];
   const assignable = key !== (data.project.ownerPosition || data.project.owner) && key !== data.project.leadPosition;
-  const options = people.filter(a => a.positionId === key || a.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const options = uniquePeople(people, [key, ...(data.project.memberPositions || [])]).filter(a => a.positionId === key || a.name.toLowerCase().includes(search.trim().toLowerCase()));
   return <Drawer title={selected ? "Edit project role" : "Add member"} close={close}>
     <form className="space-y-4" onSubmit={async e => {
       e.preventDefault();
@@ -177,7 +177,7 @@ export function MilestoneComposer({ data, close, publish, errorMessage }: {
   data: ProjectDetail; close: () => void; publish: (form: FormData) => Promise<boolean>;
 }) {
   const { project: p } = data;
-  const { people, error } = useDirectory(p.id);
+  const { people: directory, error } = useDirectory(p.id);
   const [lead, setLead] = useState("");
   const [responsible, setResponsible] = useState<string[]>([]);
   const [search, setSearch] = useState("");
@@ -186,6 +186,7 @@ export function MilestoneComposer({ data, close, publish, errorMessage }: {
   const templates = [...starterTemplates(), ...(data.templates || [])];
   const [templateId,setTemplateId] = useState("");
   const template = templates.find(t => t.id === templateId);
+  const people = uniquePeople(directory, [lead, ...responsible, ...(p.memberPositions || []), data.selected]);
   const shown = people.filter(a => a.name.toLowerCase().includes(search.trim().toLowerCase()));
   const added = people.filter(a => (a.positionId === lead || responsible.includes(a.positionId)) && !p.members.includes(a.id));
   return <Drawer title="New milestone" close={close}>

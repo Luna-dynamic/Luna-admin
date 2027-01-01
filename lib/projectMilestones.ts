@@ -63,6 +63,8 @@ export function validatePlan(plan: ProjectPlan, positions: string[], existing?: 
     visit(m);
     const old = existing?.milestones.find(a => a.id === m.id);
     requireProject(m.done || (m.responsible || []).every(key => positions.includes(key)), "Keep responsible people on the project.", 400);
+    // Appending a milestone reuses the stored rows. Leave signed records untouched.
+    if (old === m && old.done) continue;
     if (old) {
       m.files = old.files;
       m.createdBy = old.createdBy;
@@ -74,7 +76,8 @@ export function validatePlan(plan: ProjectPlan, positions: string[], existing?: 
     }
     requireProject(!!old?.done === m.done, "Use the Milestones tab to record completion.", 409);
     if (old?.done) {
-      requireProject(JSON.stringify(milestoneInput.parse(old)) === JSON.stringify(m), "Completed milestones are locked.", 409);
+      requireProject(JSON.stringify(milestoneInput.parse(old)) === JSON.stringify(milestoneInput.parse(m)),
+        "Reopen “" + old.title + "” before editing it.", 409);
     }
     m.finishedAt = old?.finishedAt;
     m.signedBy = old?.signedBy;

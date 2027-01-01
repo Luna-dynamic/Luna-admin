@@ -1,5 +1,18 @@
 export const statuses = ["Draft", "Planning", "Active", "On Hold", "Completed", "Archived"] as const;
 export type Status = typeof statuses[number];
+// Pick one eligible position per account for display. Keep all stored assignments intact.
+export function uniquePeople<T extends { id: string; positionId?: string }>(people: T[], preferred: (string | undefined)[] = []): T[] {
+  const priority = new Map<string, number>();
+  preferred.forEach((key, i) => { if (key && !priority.has(key)) priority.set(key, i); });
+  const score = (p: T) => priority.get(p.positionId || p.id) ?? Infinity;
+  const chosen = new Map<string, T>();
+  for (const person of people) {
+    const current = chosen.get(person.id);
+    if (!current || score(person) < score(current)) chosen.set(person.id, person);
+  }
+  return [...chosen.values()];
+}
+
 export type Member = { projectRole?: string; responsibilities?: string; rank?: number; id: string; positionId?: string; title?: string; name: string };
 export const optionalSections = ["Tasks", "Timeline", "History"] as const;
 export type Milestone = {

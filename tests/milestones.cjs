@@ -381,7 +381,7 @@ test("the override form is separate from normal sign-off and only renders with s
 
 test("project cards show names only, with one manager entry per account", () => {
   const person = {id:worker,name:"Taylor Doe",positionId:"pos",title:"Secret job",pfNumber:"PF-900"};
-  const data = {project:{...p,owner:worker,assignments:[{key:"pos",title:"Secret role"}]},people:[person],
+  const data = {project:{...p,owner:worker,assignments:[{key:"pos",title:"Secret role"}]},people:[person,{...person,positionId:"second"}],
     decisions:[],managers:[person,person],rights:{}};
   const deps = {"@/lib/projects":projects,"@/lib/milestoneSections":sections,"./ProjectForms":{},"./Attachments":{},"./ProjectGovernance":{}};
   const {ProjectTeam} = load("../components/projects/ProjectPeople.tsx",deps);
@@ -443,4 +443,42 @@ test("board task cards follow the review sequence and respect milestone visibili
   assert.equal(taskMove(approved,"Complete",{...data,userId:worker}),undefined);
   assert.deepEqual(taskMove(approved,"Complete",data),{action:"confirm"});
   assert.equal(taskMove(approved,"Complete",{...data,rights:{execute:false}}),undefined);
+});
+
+test("new milestone creation preserves signed milestones even when stored fields are in a different order",async()=>{
+  const lib=load("../lib/projectMilestones.ts",{
+    "./milestoneSections":sections,"./projects":projects,"./projectAccess":access,"./projectMutation":{requireProject},"@/models/Task":{}
+  });
+  const signed={title:"Design",id:randomUUID(),done:true,due:"2027-01-02",signedBy:"Pat",finishedAt:"2027-01-02",
+    checklist:["Draw"],checked:[0],weight:2,files:[{size:10,name:"plan",id:randomUUID()}],evidence:"Signed design"};
+  const before=structuredClone(signed);
+  const existing={...p,status:"Active",milestones:[signed]};
+  const api=load("../app/api/projects/milestones/route.ts",{
+    "next/server":{},"@/models/Project":{},"@/lib/milestoneSections":sections,"@/lib/projectConversations":{},
+    "@/lib/api-middleware":{withAuth:fn=>fn},"@/lib/db":{},"@/lib/projectAccess":access,
+    "@/lib/projectDirectory":{memberFields:async()=>({memberPositions:[]})},
+    "@/lib/projectMutation":{requireProject,changeProject:async(user,id,revision,apply)=>apply(existing,{})},
+    "@/lib/projectMilestones":lib,"@/lib/projectFiles":{readFiles:async()=>[],storeFiles:async()=>[]},
+    "@/lib/projectUpdates":{},"@/lib/projects":projects
+  });
+  const form=new FormData();
+  for(const [k,v] of Object.entries({action:"create",project,revision:"1",title:"Build",due:"2027-04-30",dependsOn:signed.id}))form.set(k,v);
+  const result=await api.POST({user:manager,formData:async()=>form});
+  assert.deepEqual(result.fields.milestones[0],before);
+  assert.equal(result.fields.milestones[1].title,"Build");
+  assert.equal(result.fields.milestones[1].done,false);
+  const validate=patch=>lib.validatePlan({...existing,milestones:[{...before,...patch},m]},[],existing);
+  assert.doesNotThrow(()=>validate({inReview:false}));
+  for(const patch of [{title:"Changed"},{due:"2027-02-01"},{evidence:"New"},{checked:[]},{signedBy:"Other"},{weight:3}])
+    assert.throws(()=>validate(patch),/Reopen/);
+  assert.throws(()=>lib.validatePlan({...existing,milestones:[m]},[],existing),/cannot be removed/);
+});
+
+test("member choices use the selected or assigned position and keep separate accounts with identical names",()=>{
+  const a={id:worker,name:"Pat",positionId:"first"},b={...a,positionId:"second"},c={...a,id:"another",positionId:"third"};
+  const all=[a,b,c];
+  assert.deepEqual(projects.uniquePeople(all),[a,c]);
+  assert.deepEqual(projects.uniquePeople(all,["second","first"]),[b,c]);
+  assert.deepEqual(projects.uniquePeople(all,["first","second"]),[a,c]);
+  assert.deepEqual(all,[a,b,c]);
 });

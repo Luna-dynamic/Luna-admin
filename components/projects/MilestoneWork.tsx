@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { businessDate, type Milestone, type ProjectDetail, type ProjectTask, type Activity } from "@/lib/projects";
+import { uniquePeople, businessDate, type Milestone, type ProjectDetail, type ProjectTask, type Activity } from "@/lib/projects";
 import { field, TaskForm, plainButton, mainButton, dates } from "./ProjectForms";
 import { Attachments } from "./Attachments";
 import { TaskUpload, type WorkSave } from "./MilestoneSections";
@@ -39,7 +39,7 @@ export function MilestoneTasks({ focusTask, data, m, save, tasks, locked, busy, 
       const open = ["pending", "in_progress"].includes(t.status);
       const review = t.status === "completed" && !t.confirmed;
       const independent = enabled && review && t.assignedTo.userId !== data.userId;
-      const alternatives = people.filter(a => (a.positionId || a.id) !== (t.positionId || t.assignedTo.userId));
+      const alternatives = uniquePeople(people.filter(a => a.id !== t.assignedTo.userId),p.memberPositions);
       const canWork = enabled && t.canUpdate;
       const change = (payload: object) => updateTask({ task: t._id, ...payload });
       const status = t.correction && open ? "Changes requested" : t.confirmed ? "Confirmed" : review ? t.technicalApproval ? "Awaiting management" : "Awaiting technical review"

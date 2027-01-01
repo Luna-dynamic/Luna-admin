@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { businessDate, type Milestone, type ProjectDetail } from "@/lib/projects";
+import { uniquePeople, businessDate, type Milestone, type ProjectDetail } from "@/lib/projects";
 import { milestoneCosts, workload } from "@/lib/milestonePlanning";
 import { money } from "./PortfolioMetrics";
 import { NoteForm, type Actions } from "./ProjectGovernance";
@@ -56,7 +56,7 @@ export function Planning({ data, m, busy, send, locked }: Actions & { m: Milesto
         <label>Severity<select name="severity" className={field} defaultValue="Medium">{["Low","Medium","High","Critical"].map(s => <option key={s}>{s}</option>)}</select></label>
         <label className="sm:col-span-2">Description<input className={field} required name="title" minLength={3} maxLength={500}/></label>
         <label>Responsible<select className={field} name="owner"><option value="">Project management</option>
-          {people.map(a => <option key={a.positionId} value={a.positionId}>{a.name}</option>)}</select></label>
+          {uniquePeople(people,p.memberPositions).map(a => <option key={a.positionId} value={a.positionId}>{a.name}</option>)}</select></label>
         <label>Respond by<input type="date" name="due" className={field} required/></label>
         <label className="sm:col-span-2">Response plan<textarea name="mitigation" className={field} minLength={3} maxLength={500} required/></label>
         <label><input type="checkbox" name="escalated"/> Escalate for executive resolution</label>
