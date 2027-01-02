@@ -19,6 +19,7 @@ export function LabDesk({id,info}:{id:string;info:LabInfo}){
   const [release,latest]=useState(info.release);
   const [active,current]=useState(info.release);
   const [revision,setRevision]=useState(0);
+  const pinned=useRef(false), lastAttempt=useRef(0);
 
   function schedule(){
     clearTimeout(timer.current);
@@ -52,7 +53,8 @@ export function LabDesk({id,info}:{id:string;info:LabInfo}){
     if(dirty.current && !upgrade && !confirm('Leave without saving your latest changes?'))return;
     if(upgrade && dirty.current){tell('Save your changes before switching versions.');return}
     const old=token.current;
-    token.current='';clearTimeout(timer.current);lock(true);tell('Opening…');
+    if(!upgrade)token.current='';
+    clearTimeout(timer.current);lock(true);tell('Opening…');
     try{
       const w=upgrade?{...work.current,release}:blank(release);
       if(entry){
@@ -64,10 +66,18 @@ export function LabDesk({id,info}:{id:string;info:LabInfo}){
       }
       const code=await request(api+'&key=code&v='+w.release);
       const channel=crypto.randomUUID();
+      if(upgrade) w.data=work.current.data;
       const html=await labFrame(code.data,w.data,channel);
+      // Keep listening to the old frame during the download. Never discard edits made in flight.
+      if(upgrade && (dirty.current || writing.current || blocked.current || work.current.data!==w.data)){
+        tell('New lab available. Waiting for your changes to save.');
+        lastAttempt.current=0;
+        return;
+      }
+      pinned.current=original;
       token.current=channel;work.current=w;dirty.current=false;blocked.current=false;
       current(w.release);label(w.title);setRevision(w.base);display(html);list(null);
-      tell(w.base?'Saved · v'+w.base:copy?'Version opened as a new copy':'Autosave on');
+      tell(upgrade?'Updated to lab v'+w.release:w.base?'Saved · v'+w.base:copy?'Version opened as a new copy':'Autosave on');
     }catch(e){token.current=old;tell((e as Error).message)}
     finally{lock(false)}
   }
@@ -92,10 +102,33 @@ export function LabDesk({id,info}:{id:string;info:LabInfo}){
     window.addEventListener('beforeunload',leave);
     document.addEventListener('visibilitychange',hide);
     void open();
-    const poll=setInterval(()=>{if(!document.hidden)request(api).then(r=>latest(r.release)).catch(()=>{})},30000);
-    return ()=>{clearInterval(poll);clearTimeout(timer.current);window.removeEventListener('message',receive);
+    let checking=false;
+    async function refresh(){
+      if(document.hidden||checking)return;
+      checking=true;
+      try{const r=await request(api);latest(v=>Math.max(v,r.release))}
+      catch{/* A later poll will retry without interrupting the current design. */}
+      finally{checking=false}
+    }
+    const channel=typeof BroadcastChannel==='function'?new BroadcastChannel('project-lab-'+id):null;
+    if(channel)channel.onmessage=refresh;
+    document.addEventListener('visibilitychange',refresh);
+    window.addEventListener('focus',refresh);
+    const poll=setInterval(refresh,15000);
+    return ()=>{channel?.close();document.removeEventListener('visibilitychange',refresh);window.removeEventListener('focus',refresh);
+      clearInterval(poll);clearTimeout(timer.current);window.removeEventListener('message',receive);
       window.removeEventListener('beforeunload',leave);document.removeEventListener('visibilitychange',hide)};
   },[id]);
+
+  useEffect(()=>{
+    if(!src || busy || works || pinned.current || active>=release || lastAttempt.current===release)return;
+    const timer=setTimeout(()=>{
+      if(dirty.current || writing.current || blocked.current)return;
+      lastAttempt.current=release;
+      void open(undefined,false,false,true);
+    },1100);
+    return ()=>clearTimeout(timer);
+  },[release,active,busy,src,works,revision]);
 
   async function browse(past:boolean){
     try{

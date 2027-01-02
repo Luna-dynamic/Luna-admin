@@ -13,8 +13,10 @@ export function LabEditor({id,info}:{id:string;info:LabInfo}){
   const [message,status]=useState(''),[dirty,change]=useState(false),[busy,lock]=useState(false);
   const [ready,loaded]=useState(!info.latest),[history,list]=useState<Entry[]|null>(null);
   const [preview,show]=useState(''),[filter,search]=useState('');
+  const [saved,baseline]=useState<Files>({});
+  const changed=Object.keys({...saved,...files}).filter(n=>saved[n]!==files[n]);
   useEffect(()=>{
-    if(info.latest) request(api+'&key=code&v='+info.latest).then(r=>{set(r.data);loaded(true)}).catch(e=>status(e.message));
+    if(info.latest) request(api+'&key=code&v='+info.latest).then(r=>{set(r.data);baseline(r.data);loaded(true)}).catch(e=>status(e.message));
   },[api,info.latest]);
   useEffect(()=>{
     function guard(e:BeforeUnloadEvent){if(dirty){e.preventDefault();e.returnValue=true}}
@@ -34,13 +36,25 @@ export function LabEditor({id,info}:{id:string;info:LabInfo}){
     try{await fn()}catch(e){status((e as Error).message)}finally{lock(false)}
   }
   function save(publish:boolean){
-    const title=prompt(publish?'Describe this release':'Draft description',base?'Lab update':'Initial lab');
+    if(!changed.length && (!publish || base===live)){
+      status(publish?'No changes to publish. Your files match live v'+live+'.':'No changes to save.');
+      return;
+    }
+    const summary=changed.length?changed.slice(0,3).join(', ')+(changed.length>3?' +'+(changed.length-3)+' more':''):'Publish draft v'+base;
+    const title=prompt(publish?'Describe this release':'Draft description',base?summary.slice(0,120):'Initial lab');
     if(!title?.trim())return;
     void action(async()=>{
       if(publish) await labFrame(files,{},'preview');
       const r=await request(api,{key:'code',base,title:title.trim(),publish,data:files});
-      version(r.version);if(publish)published(r.version);change(false);
-      status((publish?'Published':'Saved draft')+' · v'+r.version);
+      version(r.version);baseline(files);change(false);
+      if(publish){
+        published(r.version);
+        if(typeof BroadcastChannel==='function'){
+          const channel=new BroadcastChannel('project-lab-'+id);
+          channel.postMessage(r.version);channel.close();
+        }
+      }
+      status((publish?'Published · v':'Draft only · v')+r.version+' · '+summary);
     });
   }
   return <>
@@ -61,7 +75,7 @@ export function LabEditor({id,info}:{id:string;info:LabInfo}){
         <div className="p-3 space-y-2"><b>Files · {Object.keys(files).length}</b>
         <input value={filter} onChange={e=>search(e.target.value)} placeholder="Filter files" className="w-full rounded border px-2 py-1.5"/></div>
         <div className="overflow-auto flex-1">{Object.keys(files).sort().filter(n=>n.toLowerCase().includes(filter.toLowerCase())).map(n=>
-          <button key={n} title={n} className={'w-full text-left px-3 py-1.5 flex gap-2 items-center text-xs break-all '+(name===n?'bg-blue-100 text-blue-900 font-semibold':'hover:bg-slate-100')} onClick={()=>select(n)}><FileCode2 size={15} className="shrink-0"/>{n}</button>)}</div>
+          <button key={n} title={n} className={'w-full text-left px-3 py-1.5 flex gap-2 items-center text-xs break-all '+(name===n?'bg-blue-100 text-blue-900 font-semibold':'hover:bg-slate-100')} onClick={()=>select(n)}><FileCode2 size={15} className="shrink-0"/>{n}{ready&&changed.includes(n)&&<span className="text-blue-700" aria-label="Changed">●</span>}</button>)}</div>
         <div className="border-t p-3 text-xs space-y-2 text-slate-600">
           <label className="cursor-pointer block text-blue-700">Import lab JSON<input className="hidden" disabled={busy||!ready} type="file" accept=".json" onChange={e=>{
             const f=e.target.files?.[0];if(!f)return;
