@@ -64,6 +64,8 @@ function Details() {
     try {
       const result = await request(path, payload, method);
       await load();
+      if(path==="/milestones" && result.deletedId===search.get("milestone"))
+        router.replace("?tab=Milestones",{scroll:false});
       if(path==="/milestones" && result.milestoneId && payload instanceof FormData && !payload.has("stay") && ["edit","create"].includes(String(payload.get("action"))))
         router.replace("?tab=Milestones&milestone="+encodeURIComponent(result.milestoneId),{scroll:false});
       return true;

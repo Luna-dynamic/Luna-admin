@@ -8,7 +8,7 @@ import { sameRoster } from "@/lib/projectTeam";
 import { canManageProjects, projectPeople, event, getProject, rightsFor, type StoredProject } from "@/lib/projectAccess";
 import { candidates } from "@/lib/projectDirectory";
 import { numberMilestones } from "@/lib/projects";
-import { milestoneInput, validatePlan } from "@/lib/projectMilestones";
+import { checkMilestoneRemoval, milestoneInput, validatePlan } from "@/lib/projectMilestones";
 import { portfolio, projectDetail } from "@/lib/projectViews";
 import { changeProject, requireProject, projectFailure, recordProjectAction } from "@/lib/projectMutation";
 import type { ClientSession } from "mongoose";
@@ -132,17 +132,9 @@ async function save(request: Request) {
     }
     if (existing) {
       const excluded = existing.milestones.filter(m => !fields.milestones.some(n => n.id === m.id)).map(m => m.id);
-      requireProject(!excluded.length || !await Task.db.collection("project_updates").findOne({
-        project: String(existing._id), milestone: { $in: excluded },
-      }, { session }), "This milestone has linked updates.", 409);
-      requireProject(!excluded.length || !await Task.db.collection("milestone_spaces").findOne({
-        project: String(existing._id), milestone: { $in: excluded },
-      }, { session }), "This milestone has custom sections or attachments.", 409);
-      const active = await Task.exists({ pathwayId: String(existing._id), $or: [
-        { milestoneId: { $in: excluded } },
-        { status: { $in: ["pending", "in_progress"] }, $or: [
-          { positionId: { $in: removedPositions } }, { "assignedTo.userId": { $in: removed } },
-        ] },
+      await checkMilestoneRemoval(existing,excluded,session);
+      const active = await Task.exists({ pathwayId:String(existing._id), status:{$in:["pending","in_progress"]}, $or:[
+        {positionId:{$in:removedPositions}}, {"assignedTo.userId":{$in:removed}},
       ] }).session(session);
       requireProject(!active, "Reassign open work before removing members or milestones.", 409);
     }

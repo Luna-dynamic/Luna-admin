@@ -648,13 +648,17 @@ test("edit and copy forms show unique names and never copy dates, assignments or
     "./ProjectForms":{Drawer:({children})=>children,SectionOptions:empty},"./Attachments":{FilePicker:empty}
   });
   const source={...m,lead:"first",checklist:["Inspect"],checked:[0],acceptance:"Green light"};
-  const data={project:{...p,memberPositions:["first","second"],milestones:[source]},rights:manager,
+  const data={project:{...p,memberPositions:["first","second"],milestones:[source]},rights:{...manager,edit:true},
     people:["first","second"].map(positionId=>({positionId,id:worker,name:"Taylor Doe",title:"Hidden title",pfNumber:"PF-900"}))};
   const render=editing=>renderToStaticMarkup(React.createElement(MilestoneComposer,{data,source,editing}));
   const edit=render(true),copy=render(false);
   assert.equal(edit.match(/Taylor Doe/g).length,1);
   assert.doesNotMatch(edit,/Hidden title|PF-900/);
   assert.match(edit,/Save changes/);
+  assert.match(edit,/Delete milestone/);
+  assert.doesNotMatch(copy,/Delete milestone/);
+  data.rights.edit=false;
+  assert.doesNotMatch(render(true),/Delete milestone/);
   assert.match(edit,/2027-04-30/);
   assert.match(copy,/Copy of Build/);
   assert.match(copy,/Green light/);
@@ -825,4 +829,50 @@ test("update cards pair names with photos and open an editor with the previous t
   const editor=renderToStaticMarkup(React.createElement(UpdateComposer,{data,original:post}));
   for(const value of ["Build report","Original message","Verify","https://example.com/report","Save changes"])assert.ok(editor.includes(value));
   assert.doesNotMatch(editor,/name="audiences"|name="milestone"|Publish update/);
+});
+
+test("milestone deletion protects linked records, approvals and dependencies", async()=>{
+  let linked="";
+  const taskModel={exists:()=>({session:async()=>linked==="task"}),db:{collection:name=>({findOne:async()=>name===linked})}};
+  const lib=load("../lib/projectMilestones.ts",{
+    "./milestoneSections":sections,"./projects":projects,"./projectAccess":access,"./projectMutation":{requireProject},"@/models/Task":{default:taskModel}
+  });
+  const target={...m,sequence:1};
+  const plan={...p,status:"Draft",milestones:[target]};
+  const api=load("../app/api/projects/milestones/route.ts",{
+    "next/server":{},"@/models/Project":{},"@/lib/milestoneSections":sections,"@/lib/projectConversations":{},
+    "@/lib/api-middleware":{withAuth:f=>f},"@/lib/db":{},"@/lib/projectAccess":access,
+    "@/lib/projectDirectory":{},"@/lib/projectMutation":{requireProject,changeProject:async(u,id,rev,fn)=>fn(plan,{})},
+    "@/lib/projectMilestones":lib,"@/lib/projectFiles":{readFiles:async()=>[]},
+    "@/lib/projectUpdates":{},"@/lib/projects":projects
+  });
+  const remove=(user={...manager,edit:true})=>{
+    const form=new FormData();
+    for(const [key,value] of Object.entries({project,revision:"1",action:"delete",milestone:m.id}))form.set(key,value);
+    return api.POST({user,formData:async()=>form});
+  };
+  await assert.rejects(remove(manager),/approved plan/);
+  for(linked of ["task","project_updates","milestone_spaces","milestone_comments"])await assert.rejects(remove(),/cannot be deleted/);
+  linked="";
+  target.files=[{id:randomUUID()}];
+  await assert.rejects(remove(),/attached files/);
+  delete target.files;
+  plan.decisions=[{kind:"milestone",target:m.id,state:"Pending"}];
+  await assert.rejects(remove(),/review/);
+  plan.decisions=[];
+  target.done=true;
+  await assert.rejects(remove(),/signed off/);
+  target.done=false;
+  const other={...m,id:randomUUID(),title:"QA",dependsOn:[m.id]};
+  plan.milestones.push(other);
+  await assert.rejects(remove(),/QA/);
+  other.dependsOn=[];
+  other.done=true;
+  const result=await remove();
+  assert.deepEqual(result.fields.milestones,[other]);
+  assert.equal(result.fields.progress,100);
+  assert.equal(result.result.deletedId,m.id);
+  assert.equal(result.evidence.removed.title,m.title);
+  plan.milestones=[target];
+  assert.equal((await remove()).fields.progress,0);
 });

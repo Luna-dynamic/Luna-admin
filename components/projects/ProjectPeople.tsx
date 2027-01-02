@@ -2,7 +2,7 @@
 import { PersonName, PersonPhoto } from "./PersonName";
 
 import { useEffect, useState } from "react";
-import { Building2 } from "lucide-react";
+import { Building2, Trash2 } from "lucide-react";
 import { starterTemplates } from "@/lib/milestoneSections";
 import { milestoneCode, uniquePeople, optionalSections, departmentThemes, openProject, type ProjectDepartment, type ProjectDetail, type Member, type Milestone } from "@/lib/projects";
 import { SectionOptions, Drawer, field, mainButton, plainButton, request } from "./ProjectForms";
@@ -201,6 +201,22 @@ export function MilestoneComposer({ data, close, publish, errorMessage, source, 
   const shown = people.filter(a => a.positionId !== lead && a.name.toLowerCase().includes(search.trim().toLowerCase()));
   const added = people.filter(a => (a.positionId === lead || responsible.includes(a.positionId || "")) && !p.members.includes(a.id));
   const dismiss = () => {if(!busy && (!dirty || confirm("Discard these changes?")))close();};
+  const canDelete=editing && source && data.rights.edit && !source.done && !source.inReview && !data.planPending;
+  const [deleting,setDeleting]=useState(false);
+  async function deleteMilestone(){
+    if(!source || !canDelete || busy)return;
+    if(!confirm("Delete “"+source.title+"”? This cannot be undone."))return;
+    const form=new FormData();
+    form.set("action","delete");
+    form.set("project",p.id);
+    form.set("revision",String(p.revision));
+    form.set("milestone",source.id);
+    warn("");
+    setBusy(true);
+    setDeleting(true);
+    try {if(await publish(form))close();}
+    finally {setBusy(false);setDeleting(false);}
+  }
   const title = editing ? "Edit milestone" : source ? "Copy milestone" : "New milestone";
   return <Drawer title={title} close={dismiss}>
     <form key={batch} className="space-y-5 text-sm" onChange={()=>setDirty(true)} onSubmit={async e => {
@@ -290,8 +306,12 @@ export function MilestoneComposer({ data, close, publish, errorMessage, source, 
       </details>
       <div className="sticky bottom-0 border-t bg-white py-3 space-y-2">
         {(warning || (!editing && error) || errorMessage) && <p role="alert" className="text-red-700">{warning || errorMessage || error}</p>}
-        <div className="flex flex-wrap justify-end gap-2"><button type="button" className={plainButton} disabled={busy} onClick={dismiss}>Cancel</button>
-          <button className={mainButton} disabled={busy}>{busy?"Saving…":editing?"Save changes":"Create milestone"}</button>
+        <div className="flex flex-wrap justify-end gap-2">
+          {canDelete && <button type="button" className="mr-auto inline-flex items-center gap-1.5 rounded-lg px-2 py-2 font-medium text-red-700 hover:bg-red-50 disabled:opacity-50" disabled={busy} onClick={deleteMilestone}>
+            <Trash2 size={16} aria-hidden="true"/>{deleting?"Deleting…":"Delete milestone"}
+          </button>}
+          <button type="button" className={plainButton} disabled={busy} onClick={dismiss}>Cancel</button>
+          <button className={mainButton} disabled={busy}>{busy && !deleting?"Saving…":editing?"Save changes":"Create milestone"}</button>
           {!source && <button className={plainButton} disabled={busy} value="again">Save & add another</button>}</div>
       </div>
     </form>

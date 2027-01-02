@@ -283,9 +283,13 @@ export function ProjectForm({ people: directory, close, saved, project, admin, i
                   dependsOn: e.target.checked ? [...(m.dependsOn || []), other.id] : m.dependsOn?.filter(id => id !== other.id),
                 })}/> {other.title || "Untitled milestone"}</label>)}
             </fieldset>}
-            <button type="button" className="flex gap-1 text-red-700" onClick={() => change({ milestones: milestones.filter(a => a.id !== m.id)
-              .map(a => a.dependsOn?.includes(m.id) ? { ...a, dependsOn: a.dependsOn.filter(id => id !== m.id) } : a) })}>
-              <Trash2 size={16}/>Remove milestone</button>
+            <button type="button" className="flex items-center gap-1 text-red-700" onClick={() => {
+              const dependent=milestones.find(other=>other.dependsOn?.includes(m.id));
+              if(dependent)return alert("Remove this prerequisite from “"+dependent.title+"” first.");
+              if(project?.milestones.some(old=>old.id===m.id) && !confirm("Remove “"+m.title+"” from this plan? "+(locked?"Deletion requires approval.":"The change takes effect when you save.")))return;
+              change({milestones:milestones.filter(a=>a.id!==m.id)});
+            }}>
+              <Trash2 size={16}/>{locked?"Request milestone deletion":"Delete milestone"}</button>
           </fieldset>}
         </div>)}
       </>}

@@ -93,17 +93,31 @@ export function validatePlan(plan: ProjectPlan, positions: string[], existing?: 
   }
 }
 
+export async function checkMilestoneRemoval(p:StoredProject, removed:string[], session:ClientSession) {
+  if (!removed.length) return;
+  const project=String(p._id);
+  const filter={project,milestone:{$in:removed}};
+  requireProject(!p.milestones.some(m=>removed.includes(m.id) && m.files?.length),
+    "This milestone has attached files and cannot be deleted.",409);
+  requireProject(!p.shares?.some(s=>s.milestones.some(id=>removed.includes(id))),
+    "Remove this milestone from project sharing before deleting it.",409);
+  requireProject(!p.workstreams?.some(w=>removed.includes(w.milestone)),
+    "Update member access to this milestone before deleting it.",409);
+  requireProject(!await Task.exists({pathwayId:project,milestoneId:{$in:removed}}).session(session),
+    "This milestone has linked tasks and cannot be deleted.",409);
+  for(const [collection,label] of [["milestone_spaces","custom sections or attachments"],["project_updates","linked updates"],["milestone_comments","discussion messages"]]){
+    requireProject(!await Task.db.collection(collection).findOne(filter,{session,projection:{_id:1}}),
+      "This milestone has "+label+" and cannot be deleted.",409);
+  }
+}
+
 export async function checkPlan(p: StoredProject, plan: ProjectPlan, session: ClientSession) {
   requireProject(plan.start && plan.end && plan.end >= plan.start && plan.description && plan.category &&
     plan.budget !== undefined && plan.milestones.length && plan.milestones.every(m => m.due),
     "An approved plan needs dates, a description, a category, a budget and dated milestones.", 400);
   validatePlan(plan, p.memberPositions || [], p);
   const removed = p.milestones.filter(m => !plan.milestones.some(n => n.id === m.id)).map(m => m.id);
-  requireProject(!removed.length || (!p.shares?.some(s => s.milestones.some(id => removed.includes(id))) &&
-    !await Task.exists({ pathwayId: String(p._id), milestoneId: { $in: removed } }).session(session) &&
-    !await Task.db.collection("milestone_spaces").findOne({ project: String(p._id), milestone: { $in: removed } }, { session }) &&
-    !await Task.db.collection("project_updates").findOne({ project: String(p._id), milestone: { $in: removed } }, { session })),
-    "Remove linked tasks, shares or updates before removing the milestone.", 409);
+  await checkMilestoneRemoval(p,removed,session);
 }
 
 export async function milestoneAction(user: IUser, p: StoredProject, session: ClientSession, input: {

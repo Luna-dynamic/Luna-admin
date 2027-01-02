@@ -11,10 +11,10 @@ import { connectDB } from "@/lib/db";
 import { getProject, projectMember, rightsFor, visibleWorkstreams } from "@/lib/projectAccess";
 import { memberFields } from "@/lib/projectDirectory";
 import { changeProject, projectFailure, requireProject } from "@/lib/projectMutation";
-import { milestoneInput, validatePlan } from "@/lib/projectMilestones";
+import { checkMilestoneRemoval, milestoneInput, validatePlan } from "@/lib/projectMilestones";
 import { readFiles, storeFiles, download } from "@/lib/projectFiles";
 import { updateFiles } from "@/lib/projectUpdates";
-import { openProject } from "@/lib/projects";
+import { openProject, projectProgress } from "@/lib/projects";
 
 
 type Request = NextRequest & { user: IUser };
@@ -48,7 +48,7 @@ export const POST = withAuth(async (request: Request) => {
   const project = String(form.get("project") || "");
   const revision = Number(form.get("revision"));
   const action = form.get("action");
-  if (!["comment","create","edit","files","import","reschedule","saveTemplate","removeTemplate"].includes(String(action)) || !form.has("revision") || !Number.isSafeInteger(revision) || revision < 0) {
+  if (!["comment","create","edit","delete","files","import","reschedule","saveTemplate","removeTemplate"].includes(String(action)) || !form.has("revision") || !Number.isSafeInteger(revision) || revision < 0) {
     return NextResponse.json({ message: "Check the milestone request." }, { status: 400 });
   }
   try {
@@ -100,7 +100,7 @@ export const POST = withAuth(async (request: Request) => {
         return {fields:{milestones},description:"Imported "+added.length+" milestones",evidence:{ids},result:{count:added.length}};
       }
       const target = p.milestones.find(m => m.id === form.get("milestone"));
-      if (action === "files" || action === "edit" || action==="reschedule") {
+      if (action === "files" || action === "edit" || action==="delete" || action==="reschedule") {
         requireProject(target && visibleWorkstreams(user,p)?.includes(target.id) !== false, "Milestone unavailable.");
         requireProject(!target.done && !p.decisions?.some(d => d.state === "Pending" && d.kind === "milestone" && d.target === target.id),
           "This milestone has been signed off or is under review.",409);
@@ -115,6 +115,16 @@ export const POST = withAuth(async (request: Request) => {
             milestoneId:target.id,description:"Added files to " + target.title,evidence:{files}};
         }
         requireProject(rights.edit, "Use Edit plan to request a change to the approved plan.");
+        if(action==="delete"){
+          requireProject(!uploads.length,"Do not include files when deleting a milestone.",400);
+          const dependent=p.milestones.find(m=>m.dependsOn?.includes(target.id));
+          requireProject(!dependent,"Remove this milestone from the prerequisites for “"+dependent?.title+"” first.",409);
+          const milestones=p.milestones.filter(m=>m.id!==target.id);
+          validatePlan({...p,milestones},p.memberPositions||[],p);
+          await checkMilestoneRemoval(p,[target.id],session);
+          return {fields:{milestones,progress:milestones.length?projectProgress({...p,milestones}):0},milestoneId:target.id,
+            description:"Deleted milestone · "+target.title,evidence:{removed:target},result:{deletedId:target.id}};
+        }
         if(action==="reschedule"){
           const due=z.string().date().safeParse(form.get("due"));
           const reason=String(form.get("reason")||"").trim();
@@ -163,6 +173,6 @@ export const POST = withAuth(async (request: Request) => {
       }
       return { fields: { ...membership, milestones }, milestoneId: id, description: "Created milestone · " + milestone.title,
         evidence: milestone, milestoneEvents: [id], result: { milestoneId: id } };
-    }, 201);
+    }, action==="create" || action==="comment" || action==="import" ? 201 : 200);
   } catch (error) { return projectFailure(error); }
 });
