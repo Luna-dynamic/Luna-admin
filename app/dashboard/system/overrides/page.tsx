@@ -12,7 +12,7 @@ import type { Review } from "@/lib/approvalQueue";
 const path = "/api/system/overrides";
 const button = "rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium disabled:opacity-50";
 const labels = { finance: "Finance", assign: "Registration", personnel: "Personnel", position: "Position", registration: "Registration", handover: "Handover",
-  decision: "Project", technical: "Technical review", confirm: "Management review" };
+  decision: "Project", projectDeletion: "Project deletion", technical: "Technical review", confirm: "Management review" };
 type Entry = Pick<Review, "title" | "context" | "action"> & { at: string; actor: string; reason: string };
 type Queue = { departmentNames?: string[]; rows: Review[]; waiting: Waiting[]; choices: ReturnType<typeof assignmentRows>["choices"]; history: Entry[] };
 

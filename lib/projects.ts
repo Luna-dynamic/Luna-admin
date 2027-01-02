@@ -125,6 +125,7 @@ export type Financials = { currency: string; budget: number; actual: number; bur
   grossMargin?: number | null; netMargin?: number | null; ebitda?: number; forecast?: Forecast;
   commitments: number; otherCurrencies: string[] };
 export type ProjectRights = {
+  deletion?: "direct" | "request" | "pending";
   tier: number; role: string; manage: boolean; edit: boolean; execute: boolean; board: boolean;
   executive: boolean; finance: boolean; technical: boolean; share: boolean; readOnly: boolean;
   rawFinance: boolean; canGate: boolean; canRequest: boolean; canChange: boolean;

@@ -8,6 +8,7 @@ import type { IUser } from "@/models/User";
 import type { ClientSession } from "mongoose";
 
 export type StoredProject = Omit<Project, "id" | "managed"> & {
+  deletionRequest?: { id: string; actor: string; requester: string; reason: string } | null;
   sectionTemplates?: import("./milestoneSections").SectionTemplate[];
   _id: string; shareholderPolicy?: import("./projects").ShareholderPolicy; activity: Activity[]; decisions?: Decision[]; shares?: Share[]; blockers?: Blocker[];
   ledger?: LedgerRow[]; forecast?: Forecast; contract?: number; capital?: number;
@@ -107,6 +108,11 @@ export function manageProject(user: IUser, project: StoredProject) {
     (project.ownerPosition ? branch.some(p => p.id === project.ownerPosition) : legacyHolders.includes(project.owner));
 }
 
+export function canDeleteProject(user: IUser) {
+  const access = user.organization;
+  return access?.mode === "position" && (access.current?.rank === 0 || access.current?.rank === 1);
+}
+
 export function rightsFor(user: IUser, project?: StoredProject): ProjectRights {
   const { tier, role, board, executive, finance, technical, readOnly, rank } = projectRole(user);
   const limited = readOnly && project?.shareholderPolicy === "selected";
@@ -119,6 +125,8 @@ export function rightsFor(user: IUser, project?: StoredProject): ProjectRights {
   const scoped = !project || manage || board || readOnly || (tier === 2 && rank === 3 && !!user.organization?.branch.some(p => project.memberPositions?.includes(p.id)));
   return { tier: limited ? 5 : tier, role, board, executive, finance: finance && !limited && scoped, technical, readOnly, manage, execute,
     rawFinance: scoped && tier <= 2 && !readOnly && user.organization?.mode !== "special",
+    deletion: !project || !canDeleteProject(user) ? undefined :
+      project.deletionRequest ? "pending" : pending.length ? "request" : "direct",
     edit: manage && open && !project?.baseline && !pending.length,
     share: board || user.organization?.current?.rank === 1,
     canGate: manage && open && !pending.length,

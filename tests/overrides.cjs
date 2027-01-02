@@ -63,7 +63,8 @@ test("handover authorization requires release and never transfers ownership",asy
   assert.equal(position.holder,"member");
 });
 test("server rechecks revision, role and reason and commits an audit entry with the mutation",async()=>{
-  const records=[], updates=[];
+  const records=[], updates=[], deletions=[];
+  const deletionRequest = {id:"request", actor:"Owner", requester:"owner", reason:"Duplicate project"};
   class ProjectError extends Error { constructor(message,status){super(message);this.status=status;} }
   const route=load("../app/api/system/overrides/route.ts",{
     "@/lib/projectAssignmentEmails":{sendProjectAssignments:async()=>{}},
@@ -75,9 +76,10 @@ test("server rechecks revision, role and reason and commits an audit entry with 
     "@/lib/positionWorkflow":{PolicyError:Error},"@/lib/positionRemoval":{},"@/lib/reconcileWork":{},"@/lib/registrationProjects":{},
     "@/lib/registrations":{},"@/lib/projectGovernance":{govern:async()=>({description:"milestone"})},
     "@/lib/projectMutation":{ProjectError,requireProject:(condition,msg,status)=>{if(!condition)throw new ProjectError(msg,status)},
+      deleteProject:async(session,user,project,reason)=>deletions.push({session,user,project,reason}),
       saveProjectMutation:async(session,user,project,mutation)=>updates.push({session,mutation})},
     "@/models/Notification":{},"@/models/Task":{},"@/models/User":{},
-    "@/models/Project":{default:{findById:()=>({session:()=>({lean:()=>({...p,decisions:[d]})})})}}
+    "@/models/Project":{default:{findById:()=>({session:()=>({lean:()=>({...p,decisions:[d],deletionRequest})})})}}
   });
   const post=(patch={},user=admin)=>route.POST({user,json:async()=>({kind:"decision",project:p._id,id:"d",revision:8,
     approve:true,reason:"The reviewer is unavailable",...patch})});
@@ -91,6 +93,62 @@ test("server rechecks revision, role and reason and commits an audit entry with 
   assert.equal(records[0].entry.by,me);
   assert.equal(records[0].entry.reason,"The reviewer is unavailable");
   assert.equal(records[0].opts.session,updates[0].session);
+  const removal = {kind:"projectDeletion",id:deletionRequest.id};
+  assert.equal((await post(removal,{...admin,role:"admin"})).status,403);
+  assert.equal((await post(removal,{...admin,_id:"owner"})).status,409);
+  assert.equal((await post({...removal,id:"other"})).status,409);
+  assert.equal((await post({...removal,revision:7})).status,409);
+  assert.equal((await post({...removal,approve:false})).status,200);
+  assert.equal(updates.at(-1).mutation.fields.deletionRequest,null);
+  assert.equal(deletions.length,0);
+  assert.equal((await post(removal)).status,200);
+  assert.equal(deletions.length,1);
+  assert.equal(deletions[0].session,records.at(-1).opts.session);
+  assert.equal(deletions[0].project._id,p._id);
+});
+
+test("project deletion requires an active founder or CEO and a current revision",async()=>{
+  const access={fullAdmin:()=>false,external:()=>false,activeAssignments:()=>[]};
+  const calls=[],audit=[],session={};
+  const collection=name=>({deleteMany:(filter,opts)=>calls.push({name,filter,opts}),
+    insertOne:(entry,opts)=>audit.push({entry,opts})});
+  const project={...p,name:"Example",members:[],owner:"owner",ledger:[{amount:15}]};
+  const model={default:{db:{collection},deleteOne:(filter,opts)=>{
+    calls.push({name:"projects",filter,opts});return {deletedCount:1};
+  }}};
+  const rights=load("../lib/projectAccess.ts",{"@/lib/access":access,
+    "@/lib/organization":org,"@/lib/organizationStore":{},"@/models/Project":model,"@/lib/projects":projects});
+  const deps={"@/lib/projectAccess":{...rights,getProject:async()=>project},"@/models/Project":model,
+    "@/models/Task":{default:collection("tasks")},"@/models/Notification":{default:collection("notifications")},
+    "@/lib/db":{connectDB:async()=>({connection:{transaction:fn=>fn(session)}})}};
+  const mutation=load("../lib/projectMutation.ts",{...deps,"./projects":projects,"./projectAssignmentEmails":{},
+    "./projectMentionEmails":{},"./projectNotifications":{}});
+  let referral;
+  const route=load("../app/api/projects/route.ts",{...deps,"@/lib/api-middleware":{withAuth:fn=>fn},
+    "@/lib/projectAssignmentEmails":{},"@/lib/projects":projects,"@/lib/projectTeam":{},"@/lib/projectDirectory":{},
+    "@/lib/projectMilestones":{},"@/lib/projectViews":{},"@/models/User":{},
+    "@/lib/projectMutation":{...mutation,saveProjectMutation:async(s,u,p,m)=>{referral=m.fields.deletionRequest}}});
+  const remove=(rank,patch={},mode="position")=>route.DELETE({
+    user:{_id:"u",role:"normal",name:"Owner",organization:{mode,current:{rank},branch:[],legacyHolders:[]}},
+    json:async()=>({id:p._id,revision:8,action:"delete",reason:"Duplicate project",...patch})});
+  for(const rank of [2,3,4,5,6,7,8]) assert.equal((await remove(rank)).status,403);
+  assert.equal((await remove(0,{},"special")).status,403);
+  assert.equal((await remove(1,{revision:7})).status,409);
+  project.decisions=[{state:"Pending"}];
+  assert.equal((await remove(1)).status,409);
+  assert.equal((await remove(0,{action:"request"})).status,200);
+  assert.equal(referral.actor,"Owner");
+  project.deletionRequest=referral;
+  project.decisions=[];
+  assert.equal((await remove(1)).status,409);
+  assert.equal(calls.length,0);
+  project.deletionRequest=null;
+  assert.equal((await remove(1)).status,200);
+  assert.deepEqual(calls[0].filter,{_id:p._id,revision:8});
+  assert.deepEqual(calls[1].filter,{pathwayId:p._id});
+  assert.ok(calls.every(c=>c.opts.session===session));
+  assert.equal(audit[0].entry.revision,9);
+  assert.deepEqual(audit[0].entry.evidence.ledger,project.ledger);
 });
 
 test("registration overrides only advance validated VP cases to available HR reviewers", async () => {

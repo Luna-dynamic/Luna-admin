@@ -22,6 +22,7 @@ const schema = new Schema({
   assignments: { type: [Schema.Types.Mixed], default: undefined },
   phase: { type: Number, min: 1, max: 5 }, department: String, leadPosition: String,
   definition: Schema.Types.Mixed, baseline: Schema.Types.Mixed, update: String, cancelled: Boolean,
+  deletionRequest: Schema.Types.Mixed,
   decisions: { type: [Schema.Types.Mixed], default: undefined },
   blockers: { type: [Schema.Types.Mixed], default: undefined },
   shareholderPolicy: { type: String, enum: ["full", "selected", "hidden"] },

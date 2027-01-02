@@ -82,6 +82,7 @@ function Details() {
   const external = rights.tier === 5;
   const open = openProject(p);
   const manage = rights.manage && open;
+  const canEdit = manage && !data.decisions.some(d => d.state === "Pending");
   const tabs = external ? ["Overview", "Milestones", "Updates", "Conversations", "Documents", ...(!rights.readOnly ? ["Governance"] : [])] :
     ["Overview", "Milestones", ...(rights.manage || data.member || data.decisions.some(d=>d.kind==="milestone") ? ["Management"] : []), "Updates", ...(data.member || rights.manage || rights.board || rights.readOnly ? ["Conversations"] : []), "Charter", ...(rights.finance || data.decisions.length ? ["Governance"] : []), ...(rights.finance ? ["Expenditure"] : []),
       "Members", "Documents", ...(rights.share ? ["Sharing"] : []), ...(rights.finance ? ["Activity History"] : [])];
@@ -107,7 +108,7 @@ function Details() {
       <div className="flex flex-wrap gap-2 items-center max-sm:text-sm">
         {p.cancelled ? <span className="text-red-700">Cancelled</span> : <Badge status={p.status}/>}
         {rights.share && <Link href="?tab=Sharing" className={plainButton + " max-sm:px-2"}>Project visibility</Link>}
-        {manage && !data.decisions.some(d => d.state === "Pending") && <button className={plainButton + " max-sm:px-2"} onClick={() => openEditor("Details")}><Pencil size={16}/>Edit project</button>}
+        {(canEdit || rights.deletion) && <button className={plainButton + " max-sm:px-2"} onClick={() => openEditor("Details")}><Pencil size={16}/>Edit project</button>}
       </div>
       {!external && !rights.readOnly && <LabGate key={id} id={id} name={p.name}/>}
     </header>}
@@ -117,6 +118,7 @@ function Details() {
         {t === "Management" ? "Project Management" + (data.decisions.some(d=>d.kind==="milestone" && d.canDecide) ? " (" + data.decisions.filter(d=>d.kind==="milestone" && d.canDecide).length + ")" : "") : t === "Expenditure" ? "Financial ledger" : t === "Activity History" ? "Audit log" : t === "Governance" && external ? "Acceptance" : t}
       </Link>)}
     </nav>
+    {rights.deletion === "pending" && <p role="status" className="rounded-lg bg-amber-50 p-4 text-amber-900">Project deletion is awaiting Super Admin review.</p>}
     {message && !drawer && <div className="p-4 bg-red-50 text-red-900 rounded-lg border border-red-200" role="alert">{message}</div>}
     {tab==="Overview" && !!attention.length && <aside className="flex flex-wrap gap-3 rounded-xl bg-rose-50 p-4 text-sm text-rose-900">
       <strong>Needs attention · {attention.length}</strong>
@@ -189,7 +191,9 @@ function Details() {
       {data.audit.map((a, i) => <div key={i} className="border-b pb-3"><p className="font-medium break-words">{a.description}</p>
         <p className="text-sm text-slate-500">{a.actor} · {new Date(a.at).toLocaleString()}</p></div>)}
     </section>}
-    {drawer === "project" && <ProjectForm viewUpdates={viewUpdates} project={p} people={people} admin={manage} initialTab={editorTab} initialMilestone={target} close={() => setDrawer("")} saved={refresh}/>}
+    {drawer === "project" && <ProjectForm deletion={rights.deletion} deletionOnly={!canEdit && !!rights.deletion}
+      viewUpdates={viewUpdates} project={p} people={people} admin={manage} initialTab={editorTab} initialMilestone={target}
+      close={() => setDrawer("")} saved={refresh}/>}
     {drawer === "update" && <UpdateComposer data={data} milestone={target} close={() => { setDrawer(""); setMessage(""); }}
       publish={form => save("/updates", form)} errorMessage={message}/> }
     {(drawer === "milestone" || drawer==="editMilestone") && <MilestoneComposer viewUpdates={viewUpdates} editing={drawer==="editMilestone"} source={p.milestones.find(m=>m.id===target)} data={data} publish={form => save("/milestones", form)}

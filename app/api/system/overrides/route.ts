@@ -18,7 +18,7 @@ import Partner from "@/models/Partner";
 import FinancialRecord, { type IFinancialRecord } from "@/models/FinancialRecord";
 import { eligibleRegistration, awaitingAssignments, reportingVP } from "@/lib/registrations";
 import { govern } from "@/lib/projectGovernance";
-import { ProjectError, requireProject, saveProjectMutation } from "@/lib/projectMutation";
+import { deleteProject, ProjectError, requireProject, saveProjectMutation } from "@/lib/projectMutation";
 
 import type { Audit } from "@/lib/organization";
 import type { StoredProject } from "@/lib/projectAccess";
@@ -150,8 +150,8 @@ export const GET = withAuth(async ({ user, nextUrl }: Request) => {
     if (!groups.has(task.pathwayId)) groups.set(task.pathwayId, []);
     groups.get(task.pathwayId)!.push(task);
   }
-  const projects = await Project.find({ $or: [{ "decisions.state": "Pending" }, { _id: { $in: [...groups.keys()] } }] })
-    .select("name status phase revision decisions milestones budget").lean<StoredProject[]>();
+  const projects = await Project.find({ $or: [{ deletionRequest: { $ne: null } }, { "decisions.state": "Pending" }, { _id: { $in: [...groups.keys()] } }] })
+    .select("name status phase revision decisions milestones budget deletionRequest").lean<StoredProject[]>();
   for (const p of projects) {
     const tasks = groups.get(String(p._id)) || [];
     const actionable = projectQueue(p, tasks, me);
@@ -189,7 +189,11 @@ async function projectOverride(user: IUser, input: Override, session: ClientSess
     ? await Task.find({ ...completed, _id: input.id, pathwayId: input.project }).session(session).lean<ProjectTask[]>() : [];
   const row = selected(projectQueue(p, tasks, String(user._id)), input);
   const note = "Super Admin override - " + input.reason;
-  if (input.kind === "decision") {
+  if (input.kind === "projectDeletion") {
+    if (input.approve) await deleteProject(session, user, p, input.reason);
+    else await saveProjectMutation(session, user, p, { fields: { deletionRequest: null },
+      description: "Super Admin rejected project deletion", evidence: input });
+  } else if (input.kind === "decision") {
     const mutation = await govern(user, p, session, { action: "decide", id: input.id, approve: input.approve, note }, true);
     await saveProjectMutation(session, user, p, { ...mutation, description: "Super Admin override - " + mutation.description });
   } else {

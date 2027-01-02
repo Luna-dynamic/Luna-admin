@@ -8,6 +8,8 @@ import { notifyProjectChange } from "./projectNotifications";
 import { getProject, projectRole, event, type StoredProject } from "@/lib/projectAccess";
 import type { IUser } from "@/models/User";
 import Project from "@/models/Project";
+import Task from "@/models/Task";
+import Notification from "@/models/Notification";
 
 export class ProjectError extends Error {
   constructor(message: string, readonly status = 403) { super(message); }
@@ -27,6 +29,25 @@ export async function recordProjectAction(session: ClientSession, user: IUser, i
   const entry = { _id: id + ":" + revision, ...event(user, description), project: id, revision, role, tier, position: user.organization?.selected,
     actorId: String(user._id), milestoneId, schedule, evidence };
   await Project.db.collection<typeof entry>("project_audit").insertOne(entry, { session });
+}
+
+export async function deleteProject(session: ClientSession, user: IUser, p: StoredProject, reason: string) {
+  const project = String(p._id);
+  const removed = await Project.deleteOne({ _id: project, revision: p.revision ?? { $exists: false } }, { session });
+  requireProject(removed.deletedCount, "The project changed. Reload and try again.", 409);
+  await Task.deleteMany({ pathwayId: project }, { session });
+  for (const name of ["project_documents", "project_folders", "project_update_files", "project_updates",
+    "milestone_spaces", "milestone_files", "milestone_comments", "projectLabVersions"]) {
+    await Project.db.collection(name).deleteMany({ project }, { session });
+  }
+  await Notification.deleteMany({ $or: [
+    { "metadata.project": project, type: /^project_/ },
+    { actionUrl: new RegExp("^/dashboard/projects/" + project + "(?:[/?#]|$)") },
+  ] }, { session });
+  await recordProjectAction(session, user, project, (p.revision ?? 0) + 1,
+    (p.deletionRequest ? "Super Admin override - " : "") + "Deleted project " + p.name,
+    { reason, request: p.deletionRequest, ledger: p.ledger, budget: p.budget, currency: p.budgetCurrency,
+      contract: p.contract, capital: p.capital, forecast: p.forecast });
 }
 
 export type Mutation = { milestoneId?: string; description: string; fields?: object; evidence?: object; result?: object; milestoneEvents?: string[]; mentionComment?: string };

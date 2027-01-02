@@ -10,7 +10,7 @@ import { overridableChange, overridableDecision, taskReview } from "./overridePo
 import User, { type IUser } from "@/models/User";
 
 export const overrideInput = z.object({
-  kind: z.enum(["position", "handover", "registration", "decision", "technical", "confirm", "assign", "personnel", "finance"]),
+  kind: z.enum(["position", "handover", "registration", "decision", "projectDeletion", "technical", "confirm", "assign", "personnel", "finance"]),
   id: z.string().min(1).max(100), project: z.string().regex(/^[a-f0-9]{24}$/).optional(),
   replacement: z.string().uuid().optional(),
   assignment: z.object({ supervisor: z.string().uuid(), rank: z.number().int().min(3).max(7),
@@ -26,6 +26,12 @@ export type Review = Omit<Override, "approve" | "reason"> & {
 export function projectQueue(p: StoredProject, tasks: ProjectTask[], me: string) {
   const common = { project: String(p._id), revision: p.revision ?? 0, context: p.name };
   const rows: Review[] = [];
+  if (p.deletionRequest && p.deletionRequest.requester !== me) {
+    const { id, actor, reason } = p.deletionRequest;
+    rows.push({ ...common, kind: "projectDeletion", id, title: p.name, context: p.status,
+      action: "Delete project", deletion: true, reject: true,
+      details: [actor, reason, "Permanently removes the project, tasks, files, discussions, updates and Lab versions, including any pending decisions."].join("\n") });
+  }
   for (const d of p.decisions || []) {
     if (!overridableDecision(p, d, me)) continue;
     const changes = d.plan || d.definition;

@@ -3,6 +3,7 @@ import { PersonName, PersonPhoto } from "./PersonName";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { teamChoices } from "@/lib/projectTeam";
+import type { ProjectRights } from "@/lib/projects";
 import { X, Plus, Trash2, Layers3, Check } from "lucide-react";
 import { linkedUpdatesWarning, uniquePeople, optionalSections, type Member, type Project, type Milestone, type ProjectDepartment, type ProjectAssignment, departmentThemes, type DepartmentTheme } from "@/lib/projects";
 
@@ -91,10 +92,52 @@ export function EditorWarning({message,ids,viewUpdates}:{
 }
 
 type Props = { people: Member[]; close: () => void; saved: (id: string) => void };
-export function ProjectForm({ people: directory, close, saved, project, admin, initialTab, initialMilestone, viewUpdates }: Props & {
+function ProjectDeletion({ project, mode, cancel, saved }: {
+  project: Project; mode: NonNullable<ProjectRights["deletion"]>; cancel: () => void; saved: Props["saved"];
+}) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  if (mode === "pending") return <p role="status">Deletion of <strong>{project.name}</strong> is awaiting Super Admin review.</p>;
+  async function submit(action: "delete" | "request") {
+    if (busy || reason.trim().length < 10) return;
+    if (action === "delete" && !window.confirm("Permanently delete “" + project.name + "” and its linked work? This cannot be undone.")) return;
+    setBusy(true);
+    try {
+      const result = await request("", { id: project.id, revision: project.revision, action, reason }, "DELETE");
+      if (result.requested) saved(project.id);
+      else window.location.replace("/dashboard/projects");
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+  return <section className="space-y-4 text-sm">
+    <h3 className="text-lg font-semibold">Delete {project.name}?</h3>
+    <p>This permanently removes the project, its tasks, files, discussions, updates and Lab versions.
+      Audit history and financial records are retained.</p>
+    <p>{mode === "request" ? "Pending decisions require another account with Super Admin access to complete deletion." :
+      "You can delete directly or send a request to a different Super Admin account for review."}</p>
+    <label className="block">Reason for deletion (10–400 characters)
+      <textarea className={field + " mt-2"} rows={3} maxLength={400} disabled={busy} value={reason} onChange={e => setReason(e.target.value)}/>
+    </label>
+    {error && <p role="alert" className="text-red-700">{error}</p>}
+    <div className="flex flex-wrap gap-2">
+      <button className={plainButton} disabled={busy} onClick={cancel}>Cancel</button>
+      <button className={plainButton + " disabled:opacity-50"} disabled={busy || reason.trim().length < 10}
+        onClick={() => submit("request")}>Request Super Admin deletion</button>
+      {mode === "direct" && <button className="rounded-lg bg-red-700 px-4 py-2 font-semibold text-white disabled:opacity-50"
+        disabled={busy || reason.trim().length < 10} onClick={() => submit("delete")}>Delete permanently</button>}
+    </div>
+  </section>;
+}
+
+export function ProjectForm({ people: directory, close, saved, project, admin, initialTab, initialMilestone, viewUpdates, deletion, deletionOnly }: Props & {
+  deletion?: ProjectRights["deletion"]; deletionOnly?: boolean;
   viewUpdates?:(ids:string[])=>void;
   project?: Project; admin: boolean; initialTab?: string; initialMilestone?: string;
 }) {
+  const [deleting, setDeleting] = useState(false);
   const [value, set] = useState<Partial<Project>>(project ?? {
     name: "", category: "", description: "", owner: "", members: [], start: "", end: "", objectives: "",
     milestones: [], status: "Draft", progress: 0, budgetCurrency: "KES",
@@ -173,6 +216,9 @@ export function ProjectForm({ people: directory, close, saved, project, admin, i
       </select>
     </label>
   );
+  if (project && deletion && (deleting || deletionOnly)) return <Drawer title="Edit project" close={close}>
+    <ProjectDeletion project={project} mode={deletion} saved={saved} cancel={deletionOnly ? close : () => setDeleting(false)}/>
+  </Drawer>;
   return <Drawer title={project ? "Edit project" : "Create new project"} close={close}>
     <form className="space-y-4 text-sm" onSubmit={e => { e.preventDefault(); void submit(); }}>
       <nav className="flex flex-wrap gap-1 border-b pb-3" aria-label="Project editor">
@@ -322,6 +368,10 @@ export function ProjectForm({ people: directory, close, saved, project, admin, i
         {tab !== "Details" && <button type="button" className={plainButton} onClick={() => select(tabs[tabs.indexOf(tab) - 1])}>Back</button>}
         {tab !== "Review" && <button type="button" className={plainButton} onClick={() => select(tabs[tabs.indexOf(tab) + 1])}>Next</button>}
         <button disabled={busy || processing || !!invalid} className={mainButton}>{busy ? "Saving…" : locked && planChanged ? "Request approval" : project ? "Save changes" : "Create project"}</button>
+        {project && deletion && (deletion === "pending" ? <span className="self-center">Deletion awaiting Super Admin review</span> :
+          <button type="button" disabled={busy || processing} onClick={() => setDeleting(true)}
+            className="ml-auto inline-flex items-center gap-2 rounded-lg border border-red-200 px-3 py-2 font-medium text-red-700 hover:bg-red-50">
+            <Trash2 size={16}/>Delete project</button>)}
       </div>
     </form>
   </Drawer>;

@@ -5,12 +5,12 @@ import { queueProjectAssignments, sendProjectAssignments } from "@/lib/projectAs
 import { connectDB } from "@/lib/db";
 import { departmentThemes, openProject, projectProgress, statuses } from "@/lib/projects";
 import { sameRoster } from "@/lib/projectTeam";
-import { canManageProjects, projectPeople, event, getProject, rightsFor, type StoredProject } from "@/lib/projectAccess";
+import { canDeleteProject, canManageProjects, projectPeople, event, getProject, rightsFor, type StoredProject } from "@/lib/projectAccess";
 import { candidates } from "@/lib/projectDirectory";
 import { numberMilestones } from "@/lib/projects";
 import { checkMilestoneRemoval, milestoneInput, validatePlan } from "@/lib/projectMilestones";
 import { portfolio, projectDetail } from "@/lib/projectViews";
-import { changeProject, requireProject, projectFailure, recordProjectAction } from "@/lib/projectMutation";
+import { changeProject, deleteProject, requireProject, projectFailure, recordProjectAction, saveProjectMutation } from "@/lib/projectMutation";
 import type { ClientSession } from "mongoose";
 import User, { IUser } from "@/models/User";
 import Project from "@/models/Project";
@@ -162,3 +162,36 @@ async function save(request: Request) {
 
 export const GET = withAuth(list);
 export const POST = withAuth(save);
+
+const deletion = z.object({
+  id, revision: z.number().int().nonnegative(), reason: z.string().trim().min(10).max(400),
+  action: z.enum(["delete", "request"]),
+}).strict();
+
+export const DELETE = withAuth(async (request: Request) => {
+  const { user } = request;
+  if (!canDeleteProject(user)) return fail("Select a Founder / Owner or CEO position.", 403);
+  const input = deletion.safeParse(await request.json().catch(() => null));
+  if (!input.success) return fail("Check the project and enter a reason of 10 to 400 characters.");
+  const { id, revision, reason, action } = input.data;
+  const { connection } = await connectDB();
+  try {
+    await connection.transaction(async session => {
+      const project = await getProject(user, id, session);
+      requireProject(project, "Project unavailable.", 404);
+      requireProject((project.revision ?? 0) === revision, "The project changed. Reload and try again.", 409);
+      const mode = rightsFor(user, project).deletion;
+      requireProject(mode !== "pending", "Deletion is awaiting Super Admin review.", 409);
+      if (action === "delete") {
+        requireProject(mode === "direct", "Pending decisions require a Super Admin override.", 409);
+        await deleteProject(session, user, project, reason);
+      } else {
+        const deletionRequest = { id: crypto.randomUUID(), actor: user.name, requester: String(user._id), reason };
+        await saveProjectMutation(session, user, project, {
+          fields: { deletionRequest }, description: "Requested project deletion", evidence: deletionRequest,
+        });
+      }
+    });
+    return NextResponse.json({ id, requested: action === "request" });
+  } catch (error) { return projectFailure(error); }
+});
