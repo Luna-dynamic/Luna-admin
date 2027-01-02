@@ -1,4 +1,5 @@
 "use client";
+import { LabGate } from '@/components/projects/LabGate';
 import { PersonName } from "@/components/projects/PersonName";
 
 import { useEffect, useRef, useState, Suspense } from "react";
@@ -108,6 +109,7 @@ function Details() {
         {rights.share && <Link href="?tab=Sharing" className={plainButton + " max-sm:px-2"}>Project visibility</Link>}
         {manage && !data.decisions.some(d => d.state === "Pending") && <button className={plainButton + " max-sm:px-2"} onClick={() => openEditor("Details")}><Pencil size={16}/>Edit project</button>}
       </div>
+      {!external && !rights.readOnly && <LabGate key={id} id={id} name={p.name}/>}
     </header>}
     <nav className="flex overflow-x-auto gap-x-3 border-b border-slate-200" aria-label="Project sections">
       {tabs.map(t => <Link key={t} href={"?tab=" + encodeURIComponent(t)} aria-current={t === tab ? "page" : undefined}
