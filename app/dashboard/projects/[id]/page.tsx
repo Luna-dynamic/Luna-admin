@@ -14,7 +14,7 @@ import ProjectLogo from "@/components/projects/ProjectLogo";
 import { Conversation } from "@/components/projects/ProjectDiscussion";
 import { ManagementPanel } from "@/components/projects/ManagementPanel";
 import { Milestones } from "@/components/projects/ProjectMilestones";
-import { UpdateComposer, Updates } from "@/components/projects/ProjectUpdates";
+import { LinkedUpdates, UpdateComposer, Updates } from "@/components/projects/ProjectUpdates";
 import { ProjectDocuments } from "@/components/projects/ProjectDocuments";
 import { Ledger } from "@/components/projects/ProjectLedger";
 
@@ -26,6 +26,7 @@ function Details() {
   const id = useParams().id as string;
   const search = useSearchParams();
   const [data, setData] = useState<ProjectDetail>();
+  const [linkedIds,viewUpdates]=useState<string[]>([]);
   const [drawer, setDrawer] = useState("");
   const [target, setTarget] = useState("");
   const [editorTab, setEditorTab] = useState("Details");
@@ -48,7 +49,7 @@ function Details() {
       } else setMessage("Refresh failed. "+e.message);
     });
   };
-  useEffect(() => { setData(undefined); setDrawer(""); setMessage(""); void load(); }, [id]);
+  useEffect(() => { viewUpdates([]); setData(undefined); setDrawer(""); setMessage(""); void load(); }, [id]);
   const refresh = () => { setDrawer(""); setTarget(""); void load(); };
   useEffect(() => {
     if (drawer || busy || !["Milestones", "Management", "Updates", "Documents", "Conversations", "Governance"].includes(search.get("tab") || "")) return;
@@ -186,11 +187,12 @@ function Details() {
       {data.audit.map((a, i) => <div key={i} className="border-b pb-3"><p className="font-medium break-words">{a.description}</p>
         <p className="text-sm text-slate-500">{a.actor} · {new Date(a.at).toLocaleString()}</p></div>)}
     </section>}
-    {drawer === "project" && <ProjectForm project={p} people={people} admin={manage} initialTab={editorTab} initialMilestone={target} close={() => setDrawer("")} saved={refresh}/>}
+    {drawer === "project" && <ProjectForm viewUpdates={viewUpdates} project={p} people={people} admin={manage} initialTab={editorTab} initialMilestone={target} close={() => setDrawer("")} saved={refresh}/>}
     {drawer === "update" && <UpdateComposer data={data} milestone={target} close={() => { setDrawer(""); setMessage(""); }}
       publish={form => save("/updates", form)} errorMessage={message}/> }
-    {(drawer === "milestone" || drawer==="editMilestone") && <MilestoneComposer editing={drawer==="editMilestone"} source={p.milestones.find(m=>m.id===target)} data={data} publish={form => save("/milestones", form)}
-      close={() => setDrawer("")} errorMessage={message}/>}
+    {(drawer === "milestone" || drawer==="editMilestone") && <MilestoneComposer viewUpdates={viewUpdates} editing={drawer==="editMilestone"} source={p.milestones.find(m=>m.id===target)} data={data} publish={form => save("/milestones", form)}
+      close={() => {setDrawer("");setMessage("");}} errorMessage={message}/>}
+    {!!linkedIds.length && <LinkedUpdates data={data} ids={linkedIds} close={()=>viewUpdates([])}/>}
     {drawer === "member" && <MemberEditor data={data} selected={target} save={send} close={() => setDrawer("")} errorMessage={message}/>}
   </main>;
 }

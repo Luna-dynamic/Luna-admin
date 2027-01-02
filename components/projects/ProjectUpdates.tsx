@@ -10,7 +10,23 @@ import { Attachments, FilePicker } from "./Attachments";
 const types = ["Progress", "Decision", "Risk", "Handover"];
 const audienceLabels: Record<string, string> = { team: "Project team", management: "Management and board", guests: "Selected guests" };
 
-export function PostCard({ post, data, refresh }: { post: UpdatePost; data: ProjectDetail; refresh:()=>void }) {
+export function LinkedUpdates({data,ids,close}:{data:ProjectDetail;ids:string[];close:()=>void}){
+  const groups=data.project.milestones.filter(m=>ids.includes(m.id)).map(m=>({
+    milestone:m, posts:data.posts.filter(post=>post.milestone===m.id)
+  })).filter(group=>group.posts.length);
+  return <Drawer title="Linked updates" close={close} wide>
+    <div className="space-y-6">
+      {groups.map(({milestone,posts})=><section key={milestone.id} className="space-y-4">
+        <h3 className="break-words font-semibold text-blue-900">{milestone.title} · {posts.length} {posts.length===1?"update":"updates"}</h3>
+        {posts.map(post=><PostCard key={post.id} post={post} data={data}/>)}
+      </section>)}
+      {!groups.length && <p className="text-sm text-slate-600">No linked updates are visible with your current access.</p>}
+      <div className="sticky bottom-0 border-t bg-white py-3"><button type="button" className={plainButton} onClick={close}>Back to editing</button></div>
+    </div>
+  </Drawer>;
+}
+
+export function PostCard({ post, data, refresh }: { post: UpdatePost; data: ProjectDetail; refresh?:()=>void }) {
   const [editing,edit]=useState<UpdatePost>();
   const [error,warn]=useState("");
   const milestone = data.project.milestones.find(m => m.id === post.milestone);
@@ -24,12 +40,12 @@ export function PostCard({ post, data, refresh }: { post: UpdatePost; data: Proj
       <div className="flex flex-wrap items-center gap-2">
         <time dateTime={post.at}>{new Date(post.at).toLocaleString()}</time>
         {post.editedAt && <span title={new Date(post.editedAt).toLocaleString()}>Edited</span>}
-        {post.canEdit && <button type="button" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50"
+        {refresh && post.canEdit && <button type="button" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50"
           onClick={()=>{warn("");edit(post);}}><Pencil size={15}/>Edit</button>}
       </div>
     </div>
     <h3 className="font-semibold break-words">{post.title}</h3>
-    {milestone && <a className="text-blue-700 text-sm" href={"?tab=Milestones&milestone=" + milestone.id}>{milestone.title}</a>}
+    {refresh && milestone && <a className="text-blue-700 text-sm" href={"?tab=Milestones&milestone=" + milestone.id}>{milestone.title}</a>}
     <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{post.message}</p>
     {post.nextSteps && <div className="rounded-lg bg-sky-50 p-3 text-sm"><b>Next steps</b>
       <p className="whitespace-pre-wrap break-words">{post.nextSteps}</p></div>}
@@ -41,7 +57,7 @@ export function PostCard({ post, data, refresh }: { post: UpdatePost; data: Proj
         <ExternalLink size={16} className="shrink-0"/><span><b>{label}</b> · <span className="break-all">{url}</span></span>
       </a>;
     })}
-    {editing && post.canEdit && <UpdateComposer data={data} original={editing} errorMessage={error} close={()=>edit(undefined)}
+    {refresh && editing && post.canEdit && <UpdateComposer data={data} original={editing} errorMessage={error} close={()=>edit(undefined)}
       publish={async form=>{
         warn("");
         try{await request("/updates",form,"PUT");refresh();return true;}

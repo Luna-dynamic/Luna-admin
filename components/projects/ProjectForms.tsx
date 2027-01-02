@@ -4,7 +4,7 @@ import { PersonName, PersonPhoto } from "./PersonName";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { teamChoices } from "@/lib/projectTeam";
 import { X, Plus, Trash2, Layers3, Check } from "lucide-react";
-import { uniquePeople, optionalSections, type Member, type Project, type Milestone, type ProjectDepartment, type ProjectAssignment, departmentThemes, type DepartmentTheme } from "@/lib/projects";
+import { linkedUpdatesWarning, uniquePeople, optionalSections, type Member, type Project, type Milestone, type ProjectDepartment, type ProjectAssignment, departmentThemes, type DepartmentTheme } from "@/lib/projects";
 
 export const field = "w-full rounded-lg border border-blue-300 px-3 py-2.5 bg-white text-sm text-blue-950 focus:outline-2 focus:outline-blue-500";
 export const mainButton = "inline-flex items-center justify-center gap-2 bg-blue-700 text-white hover:bg-blue-800 font-semibold rounded-lg px-4 py-2.5 shadow-sm disabled:opacity-50";
@@ -78,8 +78,21 @@ export function Drawer({ title, close, children, wide }: { wide?: boolean; title
   </dialog>;
 }
 
+export function EditorWarning({message,ids,viewUpdates}:{
+  message:string; ids:string[]; viewUpdates?:(ids:string[])=>void;
+}){
+  return <div role="alert" className="text-sm text-red-700">
+    {message===linkedUpdatesWarning && ids.length>0 && viewUpdates ?
+      <button type="button" className="w-full rounded-lg bg-red-50 px-3 py-2 text-left hover:bg-red-100 focus-visible:outline-2"
+        onClick={()=>viewUpdates(ids)}>
+        {message} <span className="inline-block font-semibold underline underline-offset-2">View updates →</span>
+      </button> : message}
+  </div>;
+}
+
 type Props = { people: Member[]; close: () => void; saved: (id: string) => void };
-export function ProjectForm({ people: directory, close, saved, project, admin, initialTab, initialMilestone }: Props & {
+export function ProjectForm({ people: directory, close, saved, project, admin, initialTab, initialMilestone, viewUpdates }: Props & {
+  viewUpdates?:(ids:string[])=>void;
   project?: Project; admin: boolean; initialTab?: string; initialMilestone?: string;
 }) {
   const [value, set] = useState<Partial<Project>>(project ?? {
@@ -303,7 +316,8 @@ export function ProjectForm({ people: directory, close, saved, project, admin, i
         {milestones.map(m => <p key={m.id}>{m.title} · {dates(m.due)}</p>)}
         {locked && planChanged && <label className="block">Reason for change<textarea className={field} value={reason} required minLength={3} maxLength={500} rows={3} onChange={e => setReason(e.target.value)}/></label>}
       </div>}
-      {(error || invalid) && <p role="alert" className="text-red-700">{error || invalid}</p>}
+      {(error || invalid) && <EditorWarning message={error || invalid} viewUpdates={viewUpdates}
+        ids={project?.milestones.filter(m=>!milestones.some(row=>row.id===m.id)).map(m=>m.id) || []}/>}
       <div className="sticky bottom-0 flex flex-wrap gap-2 border-t bg-white py-4">
         {tab !== "Details" && <button type="button" className={plainButton} onClick={() => select(tabs[tabs.indexOf(tab) - 1])}>Back</button>}
         {tab !== "Review" && <button type="button" className={plainButton} onClick={() => select(tabs[tabs.indexOf(tab) + 1])}>Next</button>}

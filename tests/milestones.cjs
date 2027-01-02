@@ -812,13 +812,13 @@ test("update edits verify the original author, preserve sharing and files, and r
 });
 
 test("update cards pair names with photos and open an editor with the previous text and links",()=>{
-  const {PostCard,UpdateComposer}=load("../components/projects/ProjectUpdates.tsx",{
+  const {PostCard,UpdateComposer,LinkedUpdates}=load("../components/projects/ProjectUpdates.tsx",{
     "@/lib/projects":projects,"./ProjectForms":{Drawer:({children})=>children},"./Attachments":{Attachments:()=>null}
   });
   const data={project:p,rights:manager,shares:[]};
   const post={id:randomUUID(),canEdit:true,author:"Taylor Doe",authorId:worker,title:"Build report",kind:"Risk",
     at:"2027-01-01",message:"Original message",nextSteps:"Verify",links:["https://example.com/report"],files:[]};
-  const render=props=>renderToStaticMarkup(React.createElement(PostCard,{data,post:{...post,...props}}));
+  const render=props=>renderToStaticMarkup(React.createElement(PostCard,{data,refresh:()=>{},post:{...post,...props}}));
   const html=render({});
   assert.match(html,/Edit<\/button>/);
   assert.ok(html.includes("/api/user/photo?id="+worker));
@@ -826,6 +826,13 @@ test("update cards pair names with photos and open an editor with the previous t
   const fallback=render({authorId:undefined,canEdit:false});
   assert.doesNotMatch(fallback,/api\/user\/photo|Edit<\/button>/);
   assert.match(fallback,/>TD</);
+  const preview=renderToStaticMarkup(React.createElement(LinkedUpdates,{ids:[m.id],data:{...data,posts:[
+    {...post,milestone:m.id},{...post,id:"other",milestone:"another",title:"Unrelated"},{...post,id:"general",title:"General"}
+  ]}}));
+  assert.match(preview,/Build report/);
+  assert.match(preview,/Original message/);
+  assert.match(preview,/Back to editing/);
+  assert.doesNotMatch(preview,/Unrelated|General|Edit<\/button>|tab=Milestones/);
   const editor=renderToStaticMarkup(React.createElement(UpdateComposer,{data,original:post}));
   for(const value of ["Build report","Original message","Verify","https://example.com/report","Save changes"])assert.ok(editor.includes(value));
   assert.doesNotMatch(editor,/name="audiences"|name="milestone"|Publish update/);
@@ -875,4 +882,17 @@ test("milestone deletion protects linked records, approvals and dependencies", a
   assert.equal(result.evidence.removed.title,m.title);
   plan.milestones=[target];
   assert.equal((await remove()).fields.progress,0);
+});
+
+test("only the linked updates warning opens the milestone preview without submitting the editor",()=>{
+  const {EditorWarning}=load("../components/projects/ProjectForms.tsx",{"@/lib/projects":projects,"@/lib/projectTeam":{}});
+  let opened;
+  const props={ids:[m.id],message:projects.linkedUpdatesWarning,viewUpdates:ids=>{opened=ids;}};
+  const warning=EditorWarning(props);
+  assert.match(renderToStaticMarkup(warning),/linked updates and cannot be deleted.*View updates/);
+  const button=warning.props.children;
+  assert.equal(button.props.type,"button");
+  button.props.onClick();
+  assert.deepEqual(opened,[m.id]);
+  assert.doesNotMatch(renderToStaticMarkup(EditorWarning({...props,message:"This milestone has linked tasks and cannot be deleted."})),/<button/);
 });

@@ -54,6 +54,7 @@ export type DepartmentTheme = keyof typeof departmentThemes;
 export type ProjectDepartment = { id: string; name: string; members: string[]; theme?: DepartmentTheme; roles?: ProjectAssignment[] };
 export type ProjectAssignment = { key: string; title: string; responsibilities: string };
 export type UpdateLink = { label: string; url: string };
+export const linkedUpdatesWarning = "This milestone has linked updates and cannot be deleted.";
 export type UpdatePost = {
   authorId?:string; canEdit?:boolean; editedAt?:string; editVersion?:number;
   id: string; project: string; title: string; message: string; at: string; author: string; role: string;

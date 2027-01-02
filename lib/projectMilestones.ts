@@ -6,7 +6,7 @@ import type { IUser } from "@/models/User";
 import Task from "@/models/Task";
 import { requireProject, type Mutation } from "./projectMutation";
 import { rightsFor, projectMember, type StoredProject } from "./projectAccess";
-import { optionalSections } from "./projects";
+import { linkedUpdatesWarning, optionalSections } from "./projects";
 import type { Decision, Milestone, ProjectPlan } from "./projects";
 
 const id = z.string().uuid();
@@ -107,7 +107,7 @@ export async function checkMilestoneRemoval(p:StoredProject, removed:string[], s
     "This milestone has linked tasks and cannot be deleted.",409);
   for(const [collection,label] of [["milestone_spaces","custom sections or attachments"],["project_updates","linked updates"],["milestone_comments","discussion messages"]]){
     requireProject(!await Task.db.collection(collection).findOne(filter,{session,projection:{_id:1}}),
-      "This milestone has "+label+" and cannot be deleted.",409);
+      collection==="project_updates" ? linkedUpdatesWarning : "This milestone has "+label+" and cannot be deleted.",409);
   }
 }
 

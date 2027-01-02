@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Building2, Trash2 } from "lucide-react";
 import { starterTemplates } from "@/lib/milestoneSections";
 import { milestoneCode, uniquePeople, optionalSections, departmentThemes, openProject, type ProjectDepartment, type ProjectDetail, type Member, type Milestone } from "@/lib/projects";
-import { SectionOptions, Drawer, field, mainButton, plainButton, request } from "./ProjectForms";
+import { EditorWarning, SectionOptions, Drawer, field, mainButton, plainButton, request } from "./ProjectForms";
 import { FilePicker } from "./Attachments";
 
 type Choice = Member & { positionId: string; guestRole?: string };
@@ -171,7 +171,8 @@ function DepartmentRole({ department, member, fallback }: {
   </div>;
 }
 
-export function MilestoneComposer({ data, close, publish, errorMessage, source, editing=false }: {
+export function MilestoneComposer({ data, close, publish, errorMessage, source, editing=false, viewUpdates }: {
+  viewUpdates?:(ids:string[])=>void;
   errorMessage: string; source?: Milestone; editing?: boolean;
   data: ProjectDetail; close: () => void; publish: (form: FormData) => Promise<boolean>;
 }) {
@@ -305,7 +306,8 @@ export function MilestoneComposer({ data, close, publish, errorMessage, source, 
         {!editing && <FilePicker files={files} change={setFiles}/>}
       </details>
       <div className="sticky bottom-0 border-t bg-white py-3 space-y-2">
-        {(warning || (!editing && error) || errorMessage) && <p role="alert" className="text-red-700">{warning || errorMessage || error}</p>}
+        {(warning || (!editing && error) || errorMessage) && <EditorWarning message={warning || errorMessage || error}
+          viewUpdates={viewUpdates} ids={editing && source?[source.id]:[]}/>}
         <div className="flex flex-wrap justify-end gap-2">
           {canDelete && <button type="button" className="mr-auto inline-flex items-center gap-1.5 rounded-lg px-2 py-2 font-medium text-red-700 hover:bg-red-50 disabled:opacity-50" disabled={busy} onClick={deleteMilestone}>
             <Trash2 size={16} aria-hidden="true"/>{deleting?"Deleting…":"Delete milestone"}
